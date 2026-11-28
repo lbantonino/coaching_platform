@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 
-import { isPhone } from "./helpers";
+import { isPhone, sessionWindow } from "./helpers";
 import {
   chooseAthlete,
   chooseNewAthlete,
@@ -120,7 +120,7 @@ test("téléphone : feuille façon iPhone, toutes les 2 semaines, et sans titre 
   await expect(may.getByRole("link", { name: new RegExp(`^2 : .*${name}`) })).toHaveCount(1);
 });
 
-test("« Jour entier » : sans heure, dans la rangée du haut de la grille, et « Toute la journée » sur sa page", async ({
+test("« Jour entier » : sans heure, dans la rangée du haut de la grille, et « Toute la journée » dans sa fenêtre", async ({
   page,
 }, testInfo) => {
   const title = `Stage ${testInfo.project.name}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
@@ -145,8 +145,10 @@ test("« Jour entier » : sans heure, dans la rangée du haut de la grille, et �
     .getByRole("link", { name: new RegExp(title) })
     .first()
     .click();
-  await expect(page.getByRole("heading", { name: title, level: 1 })).toBeVisible();
+  // La fenêtre de la séance (28/11/2026 : plus de page) : « Toute la journée », sans heures à régler.
+  const window = await sessionWindow(page, title);
   await expect(
-    page.getByRole("region", { name: "Cette séance" }).getByText("Toute la journée"),
+    window.getByRole("region", { name: "Cette séance" }).getByText("Toute la journée"),
   ).toBeVisible();
+  await expect(window.getByLabel("Début", { exact: true })).toHaveCount(0);
 });

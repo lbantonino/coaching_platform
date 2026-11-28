@@ -2272,6 +2272,15 @@ export type Database = {
         Args: { p_currency: string; p_organization_id: string; p_rate: number };
         Returns: Json;
       };
+      change_session_kind: {
+        Args: {
+          p_athlete_id?: string;
+          p_athlete_ids?: string[];
+          p_kind: string;
+          p_session_id: string;
+        };
+        Returns: undefined;
+      };
       complete_signup: {
         Args: {
           p_country?: string;

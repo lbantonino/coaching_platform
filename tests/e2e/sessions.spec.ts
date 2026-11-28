@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 
-import { isPhone, setAgendaFilter } from "./helpers";
+import { deleteFromSessionWindow, isPhone, sessionWindow, setAgendaFilter } from "./helpers";
 import {
   chooseAthlete,
   chooseDiscipline,
@@ -13,8 +13,9 @@ import {
 } from "./new-session";
 
 // Séances encadrées du coach (P2-05b, D-27, D-35) : collective hebdomadaire avec inscrits,
-// individuelle, nouveau sportif (fiche minimale), fenêtre « Nouvelle séance » commune, page Séances,
-// modification, suppression, isolation. Dates fixées en 2027 : le test ne dépend pas du jour où il tourne.
+// individuelle, nouveau sportif (fiche minimale), fenêtre « Nouvelle séance » commune, fenêtre de la
+// séance (28/11/2026 : plus de page), modification, suppression, isolation. Dates fixées en 2027 : le
+// test ne dépend pas du jour où il tourne.
 const ORG_A = "0a000000-0000-4000-8000-0000000000a1";
 const ORG_B = "0b000000-0000-4000-8000-0000000000b1";
 const SESSION_OF_B = "cb000000-0000-4000-8000-000000000001";
@@ -33,24 +34,6 @@ async function openNewSession(page: Page) {
   const dialog = page.getByRole("dialog", { name: "Nouvelle séance" });
   await expect(dialog.getByLabel("Titre")).toBeVisible();
   return dialog;
-}
-
-async function deleteOpenSession(page: Page, title: string) {
-  // Ordinateur : « ••• » puis « Supprimer » ; téléphone : « Supprimer la séance » en bas de page (02/11).
-  if ((page.viewportSize()?.width ?? 1280) < 1024) {
-    await page.getByRole("button", { name: "Supprimer la séance" }).click();
-  } else {
-    await page.getByRole("button", { name: "Plus d'actions" }).click();
-    await page
-      .getByRole("dialog", { name: title })
-      .getByRole("button", { name: "Supprimer" })
-      .click();
-  }
-  await page
-    .getByRole("dialog", { name: "Supprimer cette séance ?" })
-    .getByRole("button", { name: "Supprimer" })
-    .click();
-  await expect(page).toHaveURL(new RegExp(`/coach/o/${ORG_A}/agenda$`));
 }
 
 const unique = (testInfo: { project: { name: string } }) =>
@@ -97,20 +80,26 @@ test("le coach crée une séance collective chaque semaine, la retrouve, la modi
     .getByRole("link", { name: new RegExp(title) })
     .click();
 
-  // Page de la séance : rythme, période et inscrits.
-  await expect(page.getByRole("heading", { name: title, level: 1 })).toBeVisible();
-  const details = page.getByRole("region", { name: "Détails", exact: true });
-  await expect(details).toContainText("Chaque mercredi à 19:00 · 1 h 30");
-  await expect(details).toContainText("Depuis le 6 janvier 2027, jusqu'au 27 janvier 2027");
-  // Séance collective : les participants se déplient depuis la carte de la séance (03/11).
-  await expect(page.getByText("2 inscrits", { exact: true })).toBeVisible();
-  await page.locator("summary", { hasText: "Participants" }).click();
-  await expect(
-    page.getByRole("list", { name: "Sportifs de la séance" }).getByRole("link"),
-  ).toHaveCount(2);
-  const price = page.getByRole("region", { name: "Prix et paiements" });
+  // La fenêtre de la séance (28/11) : chaque valeur dans sa puce (heure, rythme, fin, lieu, inscrits,
+  // prix et paiement).
+  let window = await sessionWindow(page, title);
+  await expect(window.getByLabel("Date", { exact: true })).toHaveValue("2027-01-06");
+  await expect(window.getByLabel("Début", { exact: true })).toHaveValue("19:00");
+  await expect(window.getByLabel("Fin", { exact: true })).toHaveValue("20:30");
+  await expect(window.getByRole("button", { name: "Récurrence : Chaque semaine" })).toBeVisible();
+  await expect(window.getByLabel("Fin de la répétition")).toHaveValue("2027-01-27");
+  await expect(window.getByLabel("Lieu", { exact: true })).toHaveValue("Stade de test");
+  // La discipline : en haut de la fenêtre et dans ses détails.
+  await expect(window.getByRole("button", { name: "Discipline : Running" })).toHaveCount(2);
+  await expect(window.getByRole("button", { name: "Type de séance : Collective" })).toBeVisible();
+  await expect(window.getByText("2 inscrits", { exact: true })).toBeVisible();
+  const price = window.getByRole("region", { name: "Prix et paiement" });
+  await expect(price.getByLabel("Prix", { exact: true })).toHaveValue("80");
+  await expect(price.getByRole("radio", { name: "Espèces" })).toHaveAttribute(
+    "aria-checked",
+    "true",
+  );
   await expect(price).toContainText(/80,00\s€ TVAC · 66,12\s€ HTVA/);
-  await expect(price).toContainText("Espèces");
 
   // Dans l'agenda de janvier 2027 : quatre mercredis, pas un de plus (chaque case du mois nomme
   // ses séances).
@@ -118,45 +107,49 @@ test("le coach crée une séance collective chaque semaine, la retrouve, la modi
   const month = page.getByRole("region", { name: "Janvier 2027" });
   await expect(month.getByRole("link", { name: new RegExp(title) })).toHaveCount(4);
 
-  // Modification depuis la journée du 13 : nouvelle heure, un inscrit en moins.
+  // Modification depuis la journée du 13 : un inscrit en moins, puis une nouvelle heure.
   await page.goto(`/coach/o/${ORG_A}/agenda?vue=jour&date=2027-01-13`);
   // La grille contient plusieurs semaines : la séance de ce mercredi-là.
   await page
     .locator('[data-drop-date="2027-01-13"]')
     .getByRole("link", { name: new RegExp(title) })
     .click();
-  // Ordinateur : « Modifier » en haut et dans la barre d'actions du bas (même page).
-  await page.getByRole("link", { name: "Modifier", exact: true }).first().click();
-  await expect(page.getByLabel(/^Prix pour toute la séance/)).toHaveValue("80");
-  await page.getByLabel("Heure de début").fill("19:30");
-  // Kit « Coory Pages », 06 / 12 (D-123) : le récapitulatif (ordinateur) et la ligne du prix suivent
-  // la saisie ; le prix par inscrit est un simple calcul (TVA de la séance : 21 %).
-  if (testInfo.project.name === "ordinateur") {
-    await expect(
-      page.getByRole("complementary", { name: "Récapitulatif de la séance" }),
-    ).toContainText("Chaque mercredi, 19:30");
-  }
-  const priceLine = page.locator("p[aria-live]").filter({ hasText: "par inscrit" });
+  window = await sessionWindow(page, title);
+  // « Tout modifier » : le formulaire complet, dans la même fenêtre. Kit « Coory Pages », 06 / 12
+  // (D-123) : la ligne du prix suit la saisie ; le prix par inscrit est un simple calcul (TVA : 21 %).
+  await window.getByRole("button", { name: "Tout modifier" }).click();
+  const editing = page.getByRole("dialog", { name: "Modifier la séance" });
+  await expect(editing.getByLabel(/^Prix pour toute la séance/)).toHaveValue("80");
+  const priceLine = editing.locator("p[aria-live]").filter({ hasText: "par inscrit" });
   await expect(priceLine).toHaveText(/80,00\s€ TTC pour la séance, soit 40,00\s€ par inscrit\./);
-  // Page façon Apple (D-206) : « Sportifs inscrits » ouvre la liste sur place ; on décoche Thomas.
-  await enrollAthletes(page.locator("main"), ["Thomas Peeters"]);
+  // Façon Apple (D-206) : « Sportifs inscrits » ouvre la liste sur place ; on décoche Thomas.
+  await enrollAthletes(editing, ["Thomas Peeters"]);
   await expect(priceLine).toHaveText(/soit 80,00\s€ par inscrit\./);
-  // Supprimer depuis « Modifier » demande toujours une confirmation ; « Annuler » ne supprime rien.
-  await page.getByRole("button", { name: "Supprimer la séance" }).click();
+  await editing.getByRole("button", { name: "Enregistrer" }).click();
+  await expect(page.getByText("Séance enregistrée.")).toBeVisible();
+  await expect(window.getByText("1 inscrit", { exact: true })).toBeVisible();
+
+  // L'heure, dans la fenêtre : « Enregistrer » demande pour quelles dates ; toute la série.
+  await window.getByLabel("Début", { exact: true }).fill("19:30");
+  await expect(window.getByLabel("Fin", { exact: true })).toHaveValue("21:00");
+  await window.getByRole("button", { name: "Enregistrer" }).click();
+  await page
+    .getByRole("dialog", { name: `Déplacer « ${title} »` })
+    .getByRole("button", { name: "Toute la série · chaque mercredi à 19:30" })
+    .click();
+  await expect(window.getByRole("button", { name: "Enregistrer" })).toHaveCount(0);
+  await window.getByText("Prochaines dates").click();
+  await expect(window.getByRole("link", { name: /^Mercredi 20 janvier/ })).toContainText("19:30");
+
+  // Supprimer demande toujours une confirmation ; « Annuler » ne supprime rien.
+  await window.getByRole("button", { name: "Supprimer", exact: true }).click();
   const confirmDelete = page.getByRole("dialog", { name: "Supprimer cette séance ?" });
   await expect(confirmDelete).toContainText("toutes ses dates seront supprimées");
   await confirmDelete.getByRole("button", { name: "Annuler" }).click();
   await expect(confirmDelete).toBeHidden();
-  await page.getByRole("button", { name: "Enregistrer" }).click();
-  await expect(details).toContainText("19:30");
-  // Dans la carte de la séance : la page « Modifier » quittée reste cachée dans le DOM (Next), avec
-  // son récapitulatif « 1 inscrit ».
-  await expect(
-    page.getByRole("region", { name: "Cette séance" }).getByText("1 inscrit", { exact: true }),
-  ).toBeVisible();
 
-  // Suppression par le menu « ••• », après confirmation : retour à l'agenda, la séance n'y est plus.
-  await deleteOpenSession(page, title);
+  // Suppression, après confirmation : retour à l'agenda, la séance n'y est plus.
+  await deleteFromSessionWindow(page, title);
   await page.goto(`/coach/o/${ORG_A}/agenda?vue=mois&date=2027-01-01`);
   await expect(month.getByRole("link", { name: new RegExp(title) })).toHaveCount(0);
 });
@@ -190,19 +183,17 @@ test("une séance individuelle demande son sportif (ou un nouveau client), et la
 
   await page.goto(`/coach/o/${ORG_A}/agenda?vue=jour&date=2027-01-13`);
   await page.getByRole("link", { name: new RegExp(title) }).click();
-  await expect(page.getByRole("heading", { name: title, level: 1 })).toBeVisible();
-  // Séance unique : sa date et son heure sont dans la carte de la séance (pas de carte Détails, 03/11).
-  const hero = page.getByRole("region", { name: "Cette séance" });
-  await expect(hero).toContainText("Mercredi 13 janvier");
-  await expect(hero).toContainText("07:30");
-  await expect(page.getByRole("region", { name: "Détails", exact: true })).toHaveCount(0);
-  // Séance individuelle : le sportif sur une ligne dans la carte de la séance (03/11).
-  await expect(
-    page
-      .getByRole("region", { name: "Cette séance" })
-      .getByRole("link", { name: /Nadia El Amrani/ }),
-  ).toBeVisible();
-  await deleteOpenSession(page, title);
+  const window = await sessionWindow(page, title);
+  // Séance unique : sa date et son heure dans la carte de la séance, sans répétition ni prochaines
+  // dates.
+  const hero = window.getByRole("region", { name: "Cette séance" });
+  await expect(hero.getByLabel("Date", { exact: true })).toHaveValue("2027-01-13");
+  await expect(hero.getByLabel("Début", { exact: true })).toHaveValue("07:30");
+  await expect(window.getByRole("button", { name: "Récurrence : Jamais" })).toBeVisible();
+  await expect(window.getByText("Prochaines dates")).toHaveCount(0);
+  // Séance individuelle : le sportif sur une ligne, vers sa fiche.
+  await expect(window.getByRole("link", { name: /Nadia El Amrani/ })).toBeVisible();
+  await deleteFromSessionWindow(page, title);
 });
 
 test("un nouveau sportif tapé dans « Nouvelle séance » a aussitôt sa fiche, signalée à compléter", async ({
@@ -248,11 +239,9 @@ test("un nouveau sportif tapé dans « Nouvelle séance » a aussitôt sa fiche,
   await expect(session).toContainText(name);
   await session.click();
   await expect(
-    page
-      .getByRole("region", { name: "Cette séance" })
-      .getByRole("link", { name: new RegExp(name) }),
+    (await sessionWindow(page, title)).getByRole("link", { name: new RegExp(name) }),
   ).toBeVisible();
-  await deleteOpenSession(page, title);
+  await deleteFromSessionWindow(page, title);
 });
 
 // Une date de séance se marque « payée » (D-52) : un vrai paiement reçu, visible dans la
@@ -282,15 +271,20 @@ test("une date de séance se marque payée, compte dans la comptabilité, puis s
   const dayText = longDay.format(new Date(`${date}T00:00:00Z`));
   const when = `${capitalize(dayText)} · 07:00`;
   await loginAsCoachA(page);
+  // L'adresse de la séance (liens, notifications) : l'agenda, sa fenêtre par-dessus (28/11).
   await page.goto(`/coach/o/${ORG_A}/agenda/seances/ca000000-0000-4000-8000-000000000201`);
-  const price = page.getByRole("region", { name: "Prix et paiements" });
-  // Par virement, sans TVA (séance de démonstration, D-163) : 65 € payés.
-  await expect(price).toContainText(/65,00\s€ · Virement/);
-  // Les dates à encaisser : sous « Voir plus » sur téléphone ; sur ordinateur, autant que la carte
-  // en contient, « Toutes les dates » montrant les autres (03/11).
+  const window = await sessionWindow(page, "Coaching force");
+  await expect(page.getByRole("heading", { name: "Agenda", level: 1 })).toBeAttached();
+  const price = window.getByRole("region", { name: "Prix et paiement" });
+  // Par virement, sans TVA (séance de démonstration, D-163) : 65 €.
+  await expect(price.getByLabel("Prix", { exact: true })).toHaveValue("65");
+  await expect(price.getByRole("radio", { name: "Virement" })).toHaveAttribute(
+    "aria-checked",
+    "true",
+  );
+  // La date affichée d'abord ; les autres dates à encaisser sous « Les autres dates ».
   const showPaymentDates = async () => {
-    if (isPhone(page)) await price.getByRole("button", { name: "Voir plus" }).click();
-    else await price.getByRole("button", { name: "Toutes les dates" }).click();
+    await price.getByText("Les autres dates").click();
   };
   await showPaymentDates();
   const row = price.getByRole("listitem").filter({ hasText: when });
@@ -351,8 +345,8 @@ test("une séance à 21 % : le prix HTVA plus la TVA, et le paiement garde ce ta
 
   await page.goto(`/coach/o/${ORG_A}/agenda?vue=jour&date=${date}`);
   await page.getByRole("link", { name: new RegExp(title) }).click();
-  await expect(page.getByRole("heading", { name: title, level: 1 })).toBeVisible();
-  const price = page.getByRole("region", { name: "Prix et paiements" });
+  const window = await sessionWindow(page, title);
+  const price = window.getByRole("region", { name: "Prix et paiement" });
   await expect(price).toContainText(/65,00\s€ HTVA · 78,65\s€ TVAC \(21 %\)/);
   const row = price.getByRole("listitem").filter({ hasText: when });
   await row.getByRole("button", { name: `Marquer payée : ${when}` }).click();
@@ -372,6 +366,7 @@ test("une séance à 21 % : le prix HTVA plus la TVA, et le paiement garde ce ta
   // Rangement : le paiement s'annule, puis la séance se supprime.
   await page.goto(`/coach/o/${ORG_A}/agenda?vue=jour&date=${date}`);
   await page.getByRole("link", { name: new RegExp(title) }).click();
+  await sessionWindow(page, title);
   await price
     .getByRole("listitem")
     .filter({ hasText: when })
@@ -384,7 +379,7 @@ test("une séance à 21 % : le prix HTVA plus la TVA, et le paiement garde ce ta
   );
   // Confirmation du serveur avant de supprimer la séance (le paiement resterait sinon).
   await expect(page.getByText("Paiement annulé.")).toBeVisible();
-  await deleteOpenSession(page, title);
+  await deleteFromSessionWindow(page, title);
 });
 
 test("la vue Liste de l'Agenda montre les séances jour par jour, avec ses filtres (remplace la page Séances)", async ({
@@ -411,8 +406,10 @@ test("la vue Liste de l'Agenda montre les séances jour par jour, avec ses filtr
 
 test("le coach A ne voit ni ne modifie de séance de l'organisation B", async ({ page }) => {
   await loginAsCoachA(page);
+  // Son adresse dans l'agenda de A : « Séance introuvable », rien de la séance de B.
   await page.goto(`/coach/o/${ORG_A}/agenda/seances/${SESSION_OF_B}`);
-  await expect(page.getByRole("heading", { name: "Page introuvable" })).toBeVisible();
+  const missing = await sessionWindow(page, "Séance introuvable");
+  await expect(missing.getByRole("region", { name: "Cette séance" })).toHaveCount(0);
   await page.goto(`/coach/o/${ORG_B}/agenda/seances/${SESSION_OF_B}/modifier`);
   await expect(page).toHaveURL(/\/acces-refuse$/);
 });

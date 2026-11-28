@@ -2,7 +2,7 @@ import { spawnSync } from "node:child_process";
 
 import { expect, test, type Page } from "@playwright/test";
 
-import { isPhone, openSettings } from "./helpers";
+import { isPhone, openSettings, sessionWindow } from "./helpers";
 import { chooseAlert, submitNewSession } from "./new-session";
 
 // Alertes des séances (D-205, phase C) : l'alerte se choisit dans la séance (comme Apple), se garde à
@@ -31,7 +31,7 @@ function sql(query: string): string {
   return result.stdout.trim();
 }
 
-test("la séance garde son alerte, affichée sur sa page et reprise par « Modifier »", async ({
+test("la séance garde son alerte, affichée dans sa fenêtre et reprise par « Tout modifier »", async ({
   page,
 }, testInfo) => {
   const title = `Alerte ${testInfo.project.name}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
@@ -54,10 +54,15 @@ test("la séance garde son alerte, affichée sur sa page et reprise par « Modif
     .getByRole("link", { name: new RegExp(title) })
     .filter({ visible: true })
     .click();
-  await expect(page.getByRole("heading", { name: title, level: 1 })).toBeVisible();
-  await expect(page.getByRole("region", { name: "Cette séance" })).toContainText("15 min avant");
-  await page.getByRole("link", { name: "Modifier", exact: true }).first().click();
-  await expect(page.getByRole("button", { name: "Alerte : 15 min avant" })).toBeVisible();
+  // Fenêtre de la séance (28/11) : l'alerte dans ses détails, puis dans le formulaire complet.
+  const window = await sessionWindow(page, title);
+  await expect(window.getByRole("button", { name: "Alerte : 15 min avant" })).toBeVisible();
+  await window.getByRole("button", { name: "Tout modifier" }).click();
+  await expect(
+    page
+      .getByRole("dialog", { name: "Modifier la séance" })
+      .getByRole("button", { name: "Alerte : 15 min avant" }),
+  ).toBeVisible();
 });
 
 test("Paramètres : notifications bloquées, l'explication sans bouton", async ({ page }) => {

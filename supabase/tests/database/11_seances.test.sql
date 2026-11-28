@@ -95,11 +95,13 @@ select lives_ok(
      where id = 'c1c1c1c1-0000-4000-8000-000000000001' $$,
   'Coach A change l''heure et arrête la récurrence à une date'
 );
+-- Depuis le 28/11/2026, le type se change (change_session_kind, test 56) ; une collective ne devient
+-- jamais individuelle sans son sportif.
 select throws_ok(
   $$ update public.coach_sessions set kind = 'individual'
      where id = 'c1c1c1c1-0000-4000-8000-000000000001' $$,
-  '42501', null,
-  'Le type d''une séance ne se modifie pas (on supprime et on recrée)'
+  '23514', null,
+  'Une collective ne devient pas individuelle sans son sportif'
 );
 select is_empty(
   $$ select 1 from public.coach_sessions where id = 'c2c2c2c2-0000-4000-8000-000000000002' $$,
@@ -120,11 +122,11 @@ select lives_ok(
              '11111111-1111-4111-8111-111111111111') $$,
   'Coach A crée une séance individuelle avec son sportif'
 );
-select throws_ok(
+-- Depuis le 28/11/2026, le sportif se change tant qu'aucun paiement n'est noté (détail : test 55).
+select lives_ok(
   $$ update public.coach_sessions set athlete_id = 'a2a2a2a2-0000-4000-8000-000000000002'
      where id = 'c3c3c3c3-0000-4000-8000-000000000003' $$,
-  '42501', null,
-  'Le sportif d''une séance individuelle ne se modifie pas'
+  'Le sportif d''une séance individuelle sans paiement se change'
 );
 select lives_ok(
   $$ delete from public.coach_sessions where id = 'c1c1c1c1-0000-4000-8000-000000000001' $$,

@@ -1,6 +1,5 @@
 "use client";
 
-import { Check } from "lucide-react";
 import { useOptimistic, useTransition } from "react";
 
 import { Badge } from "@/components/ui/badge";
@@ -111,55 +110,5 @@ export function PaymentRows({
         </li>
       ))}
     </ul>
-  );
-}
-
-// La date affichée (carte Prix depuis le 03/11) : « Marquer payée », ou ce qu'il en est (payée, comprise
-// dans un forfait). Même enregistrement que la liste ci-dessus. `className` : taille du bouton.
-export function DatePayment({
-  row,
-  priced,
-  amountLabel,
-  mark,
-  className = "",
-}: {
-  row: PaymentRow;
-  priced: boolean;
-  amountLabel: string;
-  mark: (date: string) => Promise<{ ok: boolean }>;
-  className?: string;
-}) {
-  const toast = useToast();
-  const [, startTransition] = useTransition();
-  const [shown, setShown] = useOptimistic(row, (state, paid: boolean) =>
-    paid
-      ? { ...state, state: "paid" as const, paidLabel: `Payée aujourd'hui · ${amountLabel}` }
-      : state,
-  );
-  if (shown.state === "paid" || shown.state === "covered") {
-    return (
-      <p className="flex items-center gap-2 text-[13.5px] text-ok">
-        <Check aria-hidden size={17} strokeWidth={2.2} className="shrink-0" />
-        {shown.state === "paid" ? shown.paidLabel : "Comprise dans le forfait du sportif"}
-      </p>
-    );
-  }
-  if (shown.state === "future" || !priced) return null;
-  return (
-    <button
-      type="button"
-      onClick={() =>
-        startTransition(async () => {
-          setShown(true);
-          const { ok } = await mark(row.date);
-          toast(ok ? "Paiement enregistré." : "Le paiement n'a pas pu être enregistré. Réessaie.");
-        })
-      }
-      aria-label={`Marquer cette date payée : ${row.long}`}
-      className={buttonClass({ variant: "outline", className })}
-    >
-      <Check aria-hidden size={16} strokeWidth={2.2} />
-      Marquer payée
-    </button>
   );
 }

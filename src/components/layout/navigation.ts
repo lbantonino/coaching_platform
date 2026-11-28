@@ -196,10 +196,9 @@ const coachTitles: [RegExp, string][] = [
   [/^\/coach\/o\/[^/]+\/sportifs\/[^/]+\/inviter$/, "Invitation"],
   [/^\/coach\/o\/[^/]+\/sportifs\/[^/]+\/nouveau-programme$/, "Nouveau programme"],
   [/^\/coach\/o\/[^/]+\/sportifs\/[^/]+$/, "Fiche sportif"],
-  [/^\/coach\/o\/[^/]+\/agenda$/, "Agenda"],
-  [/^\/coach\/o\/[^/]+\/agenda\/seances\/nouvelle$/, "Nouvelle séance"],
-  [/^\/coach\/o\/[^/]+\/agenda\/seances\/[^/]+\/modifier$/, "Modifier la séance"],
-  [/^\/coach\/o\/[^/]+\/agenda\/seances\/[^/]+$/, "Séance"],
+  // Une séance de l'agenda s'ouvre en fenêtre par-dessus l'agenda (28/11/2026) : son adresse reste
+  // l'Agenda.
+  [/^\/coach\/o\/[^/]+\/agenda(\/seances\/[^/]+(\/modifier)?)?$/, "Agenda"],
   [/^\/coach\/o\/[^/]+\/programmes$/, "Programmes"],
   [/^\/coach\/o\/[^/]+\/programmes\/nouveau$/, "Nouveau programme"],
   [/^\/coach\/o\/[^/]+\/programmes\/modeles\/[^/]+$/, "Modèle"],
@@ -224,4 +223,16 @@ export function pageTitle(space: Space, pathname: string): string {
   }
   if (pathname === "/admin") return "Vue d'ensemble";
   return moduleTitle(ADMIN_MODULES, "/admin/", pathname) ?? "Coory";
+}
+
+// Une séance de l'agenda n'est pas une page mais une fenêtre (28/11/2026) : y revenir, c'est revenir
+// à l'agenda, fenêtre fermée (…/agenda/seances/[id], …/modifier ou …/agenda?seance=[id]).
+export function withoutSessionWindow(href: string): string {
+  const [path, search = ""] = href.split("?");
+  const session = path.match(/^(\/coach\/o\/[^/]+\/agenda)\/seances\/[^/]+(\/modifier)?$/);
+  const params = new URLSearchParams(search);
+  if (!session && !params.has("seance")) return href;
+  for (const key of ["seance", "modifier", "inscriptions"]) params.delete(key);
+  const base = session ? session[1] : path;
+  return params.size > 0 ? `${base}?${params}` : base;
 }

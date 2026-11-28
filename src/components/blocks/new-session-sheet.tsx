@@ -13,6 +13,7 @@ import type { Discipline } from "@/domain/training/discipline";
 import type { SessionFormState } from "@/features/sessions/actions";
 import type { SessionFormInput } from "@/features/sessions/schemas";
 
+import { DESKTOP, popoverAnchor, type SlotRect } from "./popover-anchor";
 import type { SessionDraft } from "./session-apple-fields";
 import { SessionForm } from "./session-form";
 
@@ -36,7 +37,7 @@ type Slot = {
   // Créneau cliqué dans la grille (px, à l'écran) : sur ordinateur, la bulle s'y accroche (D-204).
   rect?: SlotRect;
 };
-export type SlotRect = { left: number; right: number; top: number };
+export type { SlotRect } from "./popover-anchor";
 type Athlete = { id: string; name: string };
 
 const OpenContext = createContext<((slot?: Partial<Slot>) => void) | null>(null);
@@ -53,21 +54,6 @@ export function useNewSessionDraft() {
 }
 
 const DEFAULT_TIME = "19:00";
-const DESKTOP = "(min-width: 1024px)";
-const POPOVER_WIDTH = 440;
-const EDGE = 16;
-
-// Bulle du Mac : à droite du créneau (à gauche s'il n'y a pas la place), alignée sur lui, sans sortir
-// de l'écran. Sa hauteur suit la fenêtre (720 px au plus, 24 px des bords : voir Overlay).
-function popoverAnchor(rect: SlotRect): MenuAnchor {
-  const width = Math.min(POPOVER_WIDTH, window.innerWidth - 2 * EDGE);
-  const right = rect.right + 8;
-  const x =
-    right + width <= window.innerWidth - EDGE ? right : Math.max(EDGE, rect.left - 8 - width);
-  const height = Math.min(720, window.innerHeight - 48);
-  const y = Math.max(24, Math.min(rect.top - 24, window.innerHeight - 24 - height));
-  return { x, y, side: "top", width };
-}
 const todayInBrussels = () =>
   new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Brussels" }).format(new Date());
 

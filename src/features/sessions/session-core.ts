@@ -2,6 +2,7 @@ import "server-only";
 
 import { revalidatePath } from "next/cache";
 
+import { listProgramsLinkedToCoachSession } from "@/features/programs/queries";
 import { createClient } from "@/lib/supabase/server";
 
 import type { CoachSession } from "./queries";
@@ -56,33 +57,85 @@ export async function allBelongToOrg(
   return !error && (data ?? []).length === athleteIds.length;
 }
 
-// « Modifier la séance » : toute la séance (toute la série si elle se répète), d'après le formulaire
-// complet. Le type et le sportif d'une séance individuelle ne changent pas.
+// Le type (individuelle ou collective) et le sportif d'une séance ne changent plus dès qu'un paiement
+// est noté pour elle (il appartient à qui a payé ; la base le refuse aussi) ou qu'un programme publié
+// la relie (ses séances « avec le coach » sont celles de ce sportif). null : le changement est permis.
+// Même texte dans la fenêtre de la séance et dans le refus de l'action.
+export function personLockText(paymentCount: number, linked: { title: string }[]): string | null {
+  if (paymentCount > 0) {
+    return "Un paiement est noté pour cette séance : son type et son sportif ne changent plus.";
+  }
+  if (linked.length === 0) return null;
+  return `Reliée ${linked.length > 1 ? "aux programmes" : "au programme"} ${linked
+    .map((program) => `« ${program.title} »`)
+    .join(", ")} : son type et son sportif ne changent pas.`;
+}
+
+export async function personChangeRefusal(
+  orgId: string,
+  sessionId: string,
+): Promise<string | null> {
+  const supabase = await createClient();
+  const { count, error } = await supabase
+    .from("athlete_payments")
+    .select("id", { count: "exact", head: true })
+    .eq("organization_id", orgId)
+    .eq("session_id", sessionId);
+  if (error) return "La séance n'a pas pu être enregistrée. Réessaie.";
+  if ((count ?? 0) > 0) return personLockText(count ?? 0, []);
+  return personLockText(0, await listProgramsLinkedToCoachSession(orgId, sessionId));
+}
+
+// « Modifier la séance » : toute la séance (toute la série si elle se répète), d'après le formulaire.
+// Avec `personChange` (fenêtre de la séance, 28/11/2026), le type et le sportif peuvent changer aussi,
+// revérifiés ici (personChangeRefusal) ; sinon (Assistant IA), ils restent ceux de la séance.
 export async function saveSessionChanges(
   orgId: string,
   userId: string,
   session: CoachSession,
   formData: FormData,
+  options: { personChange?: boolean } = {},
 ): Promise<{ ok: true } | { ok: false; error: string; values: SessionFormInput }> {
-  // Le type et le sportif d'une séance individuelle ne changent pas (droit refusé en base aussi).
-  const input = readForm(formData, session.kind);
-  if (session.kind === "individual") {
-    input.athleteId = session.athletes[0]?.id ?? "";
+  const asked = String(formData.get("kind") ?? "");
+  const kind =
+    options.personChange === true && (asked === "individual" || asked === "group")
+      ? asked
+      : session.kind;
+  const kindChanged = kind !== session.kind;
+  const input = readForm(formData, kind);
+  const currentAthlete = session.kind === "individual" ? (session.athletes[0]?.id ?? "") : "";
+  // Individuelle : le sportif choisi (obligatoire si elle était collective), sinon le sien.
+  const athleteChanged =
+    kind === "individual" &&
+    options.personChange === true &&
+    input.athleteId !== "" &&
+    input.athleteId !== currentAthlete;
+  if (kind === "individual") {
+    if (!athleteChanged) input.athleteId = currentAthlete;
     input.newClient = false;
   }
   const fail = (error: string) => ({ ok: false as const, error, values: input });
 
   const parsed = parseSessionForm(input);
   if (!parsed.ok) return fail(parsed.error);
-  const enrolled = session.athletes.map((athlete) => athlete.id);
+  const enrolled = session.kind === "group" ? session.athletes.map((athlete) => athlete.id) : [];
   if (!(await allBelongToOrg(orgId, newlyAddedAthletes(enrolled, parsed.athleteIds)))) {
     return fail("Sportif introuvable dans ton organisation.");
+  }
+  if (athleteChanged || kindChanged) {
+    const refusal = await personChangeRefusal(orgId, session.id);
+    if (refusal) return fail(refusal);
+    if (athleteChanged && !(await allBelongToOrg(orgId, [input.athleteId]))) {
+      return fail("Sportif introuvable dans ton organisation.");
+    }
   }
 
   const supabase = await createClient();
   const v = parsed.values;
-  // Seulement les colonnes modifiables (le type et le sportif restent ceux de la séance).
+  // Seulement les colonnes modifiables. Le type change par change_session_kind (avec les inscrits) ;
+  // le sportif seul, ici.
   const changes = {
+    ...(athleteChanged && !kindChanged ? { athlete_id: input.athleteId } : {}),
     title: v.title,
     discipline: v.discipline,
     location: v.location,
@@ -107,7 +160,23 @@ export async function saveSessionChanges(
     .eq("organization_id", orgId);
   if (error) return fail("La séance n'a pas pu être enregistrée. Réessaie.");
 
-  if (session.kind === "group") {
+  if (kindChanged) {
+    // La séance et ses inscrits en une seule transaction (migration 20261128140000).
+    const { error: kindError } = await supabase.rpc("change_session_kind", {
+      p_session_id: session.id,
+      p_kind: kind,
+      ...(kind === "individual"
+        ? { p_athlete_id: input.athleteId }
+        : { p_athlete_ids: parsed.athleteIds }),
+    });
+    if (kindError) {
+      return fail(
+        kindError.code === "23514"
+          ? (personLockText(1, []) ?? "")
+          : "La séance est enregistrée, mais son type n'a pas pu changer. Réessaie.",
+      );
+    }
+  } else if (session.kind === "group") {
     const before = new Set(session.athletes.map((athlete) => athlete.id));
     const after = new Set(parsed.athleteIds);
     const removed = [...before].filter((id) => !after.has(id));

@@ -5,6 +5,8 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { createContext, useContext, useEffect, useSyncExternalStore } from "react";
 
+import { withoutSessionWindow } from "./navigation";
+
 // Retour « là où j'étais » (demande d'Antonino du 29/10/2026) : une séance ouverte depuis le tableau
 // de bord ramène au tableau de bord, pas à l'agenda, et la flèche porte le nom de cette page
 // (« Tableau de bord »). L'app retient la page précédente de cet onglet (sessionStorage) ; si c'est
@@ -93,8 +95,9 @@ export function NavigationMemory() {
 function previousPage() {
   const path = window.location.pathname;
   const current = sessionStorage.getItem(CURRENT);
-  const previous =
+  const stored =
     current && current.split("?")[0] !== path ? current : sessionStorage.getItem(PREVIOUS);
+  const previous = stored ? withoutSessionWindow(stored) : null;
   const previousPath = previous?.split("?")[0];
   // Une page de création (« Créer un exercice », « Nouveau sportif »…) n'est jamais une destination de
   // retour : après l'enregistrement, revenir sur un formulaire vide n'a pas de sens.

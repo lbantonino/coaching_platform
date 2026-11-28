@@ -45,11 +45,6 @@ const allowed: { file: string; snippet: string; why: string }[] = [
     why: "frise du superset",
   },
   {
-    file: "app/(coach)/coach/o/[orgId]/agenda/seances/[sessionId]/page.tsx",
-    snippet: "size-2.5 rounded-full bg-surface inset-ring",
-    why: "frise du déroulé",
-  },
-  {
     file: "components/blocks/upcoming-days.tsx",
     snippet: "-left-[27px] size-3 rounded-full",
     why: "frise des prochains jours",

@@ -46,7 +46,14 @@ export async function chooseNewAthlete(dialog: Locator, name: string) {
   await dialog.getByLabel("Nom du nouveau sportif").fill(name);
 }
 
+// Feuille (téléphone, fenêtre centrée) : la liste, puis « OK ». Bulle de l'ordinateur : les sportifs
+// en boutons à cocher, sur place.
 export async function enrollAthletes(dialog: Locator, names: string[]) {
+  const toggles = dialog.getByRole("group", { name: /^Sportifs inscrits :/ });
+  if (await toggles.isVisible()) {
+    for (const name of names) await toggles.getByRole("button", { name, exact: true }).click();
+    return;
+  }
   await dialog.getByRole("button", { name: /^Sportifs inscrits :/ }).click();
   const list = dialog.getByRole("menu", { name: "Sportifs inscrits" });
   for (const name of names) {

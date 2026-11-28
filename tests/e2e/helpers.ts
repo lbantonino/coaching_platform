@@ -207,3 +207,25 @@ export async function signUpFreshCoach(
   await expect(page).toHaveURL(/\/coach$/);
   return email;
 }
+
+// Séance de l'agenda (demandes d'Antonino du 28/11/2026 : plus de page pour une séance) : touchée dans
+// l'agenda ou ouverte par son adresse (…/agenda?seance=), elle s'ouvre en fenêtre par-dessus l'agenda,
+// au nom de la séance.
+export async function sessionWindow(page: Page, name: string | RegExp) {
+  const dialog = page.getByRole("dialog", { name });
+  await expect(dialog).toBeVisible();
+  return dialog;
+}
+
+// La fenêtre ouverte, le coach supprime la séance (« Supprimer » puis la confirmation) : retour à
+// l'agenda, sans la séance.
+export async function deleteFromSessionWindow(page: Page, name: string | RegExp) {
+  const dialog = await sessionWindow(page, name);
+  await dialog.getByRole("button", { name: "Supprimer", exact: true }).click();
+  await page
+    .getByRole("dialog", { name: "Supprimer cette séance ?" })
+    .getByRole("button", { name: "Supprimer" })
+    .click();
+  await expect(dialog).toBeHidden();
+  await expect(page).toHaveURL(/\/coach\/o\/[0-9a-f-]+\/agenda$/);
+}

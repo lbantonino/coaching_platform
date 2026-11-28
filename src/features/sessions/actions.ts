@@ -1,7 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { redirect } from "next/navigation";
+import { RedirectType, redirect } from "next/navigation";
 import { z } from "zod";
 
 import { listAthletes } from "@/features/athletes/queries";
@@ -31,6 +31,9 @@ export type SessionFormState = {
   // Création depuis la fenêtre « Nouvelle séance » (champ « stay ») : la séance créée, sans changer de
   // page, et le nom du nouveau sportif dont la fiche minimale vient d'être créée.
   created?: { id: string; title: string; newAthleteName: string | null } | null;
+  // Modification depuis la fenêtre de la séance (champ « window », 28/11/2026) : enregistrée, sans
+  // changer de page.
+  saved?: boolean;
 };
 
 export async function createSession(
@@ -133,9 +136,18 @@ export async function updateSession(
   const session = z.uuid().safeParse(sessionId).success ? await getSession(orgId, sessionId) : null;
   if (!session)
     return { error: "Séance introuvable.", attempt: previous.attempt + 1, values: null };
-  // Le cœur partagé avec l'Assistant IA (lot 4) : session-core.ts.
-  const saved = await saveSessionChanges(orgId, user.id, session, formData);
+  // Le cœur partagé avec l'Assistant IA (lot 4) : session-core.ts. Ici seulement, le type et le
+  // sportif peuvent changer (fenêtre de la séance, 28/11/2026), s'il n'y a pas de paiement.
+  const saved = await saveSessionChanges(orgId, user.id, session, formData, {
+    personChange: true,
+  });
   if (!saved.ok) return { error: saved.error, attempt: previous.attempt + 1, values: saved.values };
+  // Fenêtre de la séance ouverte depuis l'agenda : on y reste, elle revient à sa fiche (à jour).
+  if (formData.get("window") === "1") {
+    revalidatePath(`/coach/o/${orgId}/agenda`);
+    revalidatePath(`/coach/o/${orgId}/agenda/seances/${session.id}`);
+    return { error: null, attempt: previous.attempt + 1, values: null, saved: true };
+  }
   redirect(`/coach/o/${orgId}/agenda/seances/${session.id}`);
 }
 
@@ -144,7 +156,8 @@ export async function deleteSession(organizationId: string, sessionId: string) {
   const orgId = membership.organizationId;
   if (!z.uuid().safeParse(sessionId).success) return;
   await removeCoachSession(orgId, sessionId);
-  redirect(`/coach/o/${orgId}/agenda`);
+  // Remplace l'adresse de la fenêtre (28/11/2026) : le retour ne rouvre pas une séance supprimée.
+  redirect(`/coach/o/${orgId}/agenda`, RedirectType.replace);
 }
 
 // Glisser-déposer dans l'agenda (D-35). `originalDate` : la date de la série dont vient le bloc.
@@ -154,8 +167,9 @@ export async function deleteSession(organizationId: string, sessionId: string) {
 const moveSchema = z.object({
   originalDate: z.iso.date(),
   newDate: z.iso.date().refine((day) => day >= "2000-01-01"),
-  // Quart d'heure, comme la grille.
-  newTime: z.string().regex(/^([01]\d|2[0-3]):(00|15|30|45)$/),
+  // N'importe quelle minute (28/11 : l'heure se change aussi dans la fenêtre de la séance) ; la grille,
+  // elle, glisse toujours au quart d'heure.
+  newTime: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),
   scope: z.enum(["single", "series"]),
 });
 
@@ -262,6 +276,8 @@ const sessionDateSchema = z.iso.date().refine((day) => day >= "2000-01-01");
 function revalidatePayments(orgId: string, sessionId: string) {
   revalidatePath("/coach");
   revalidatePath("/coach/comptabilite");
+  // La fenêtre de la séance vit sur l'agenda (28/11/2026).
+  revalidatePath(`/coach/o/${orgId}/agenda`);
   revalidatePath(`/coach/o/${orgId}/agenda/seances/${sessionId}`);
 }
 

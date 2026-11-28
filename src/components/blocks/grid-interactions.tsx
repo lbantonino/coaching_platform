@@ -14,6 +14,7 @@ import {
   type ReactNode,
 } from "react";
 
+import { rememberSessionOrigin } from "@/components/blocks/popover-anchor";
 import { ActionMenu } from "@/components/ui/overlay";
 import { useToast } from "@/components/ui/toast";
 import { dayLabel } from "@/features/agenda/calendar";
@@ -396,7 +397,10 @@ export function DraggableBlock({
         if (suppressClick.current) {
           event.preventDefault();
           suppressClick.current = false;
+          return;
         }
+        // La fenêtre de la séance (agenda/@modal, 28/11) s'ouvre à côté du bloc touché.
+        rememberSessionOrigin(event.currentTarget.getBoundingClientRect());
       }}
       onContextMenu={(event) => {
         if (suppressClick.current) event.preventDefault();

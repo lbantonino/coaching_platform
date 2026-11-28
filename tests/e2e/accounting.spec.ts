@@ -233,10 +233,11 @@ test("À encaisser : une séance passée se marque payée depuis la Comptabilit�
   const label = (await button.getAttribute("aria-label")) ?? "";
   await button.click();
   await expect(page.getByText("Paiement enregistré.")).toBeVisible();
-  // Payée : elle quitte la liste, et sa page la montre payée.
+  // Payée : elle quitte la liste, et sa fenêtre (sur la date payée) la montre payée.
   await expect(list.getByRole("button", { name: label, exact: true })).toHaveCount(0);
   await page.goto(href ?? "/");
-  await expect(page.getByText(/^Payée le /).first()).toBeVisible();
+  const price = page.getByRole("dialog").getByRole("region", { name: "Prix et paiement" });
+  await expect(price.getByText(/^Payée le /).first()).toBeVisible();
   // Rangement (recette du 11/11) : le paiement de test s'annule ; la séance redevient à encaisser, le
   // test reste rejouable et aucun paiement de test ne reste dans la comptabilité.
   const today = new Intl.DateTimeFormat("fr-BE", {
@@ -244,9 +245,6 @@ test("À encaisser : une séance passée se marque payée depuis la Comptabilit�
     month: "short",
     timeZone: "Europe/Brussels",
   }).format(new Date());
-  const price = page.getByRole("region", { name: "Prix et paiements" });
-  // Téléphone : les dates de la séance sont sous « Voir plus ».
-  if (isPhone(page)) await price.getByRole("button", { name: "Voir plus" }).click();
   const paidToday = price
     .getByRole("listitem")
     .filter({ hasText: `Payée le ${today}` })

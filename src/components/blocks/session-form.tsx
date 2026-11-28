@@ -41,6 +41,10 @@ type Props = {
   layout?: "sheet" | "popover";
   // Bulle de l'ordinateur : la grille de l'agenda montre la séance provisoire pendant la saisie.
   onDraft?: (draft: SessionDraft) => void;
+  // Fenêtre d'une séance de l'agenda (28/11/2026) : modification sur place, puis retour à la fiche.
+  onSaved?: () => void;
+  focusField?: string;
+  notice?: string;
 };
 
 export function SessionForm({
@@ -55,6 +59,10 @@ export function SessionForm({
   cancelHref = "",
   athletesPath = "",
   footer,
+  locked = false,
+  onSaved,
+  focusField,
+  notice,
 }: Props) {
   const [state, formAction, pending] = useActionState(action, {
     error: null,
@@ -65,7 +73,12 @@ export function SessionForm({
   useEffect(() => {
     if (created) onCreated?.(created);
   }, [created, onCreated]);
-  if (onCreated) {
+  // Chaque enregistrement réussi change `attempt` : la fenêtre revient à la fiche.
+  const saved = state.saved ? state.attempt : null;
+  useEffect(() => {
+    if (saved !== null) onSaved?.();
+  }, [saved, onSaved]);
+  if (onCreated || onSaved) {
     return (
       <SessionAppleFields
         key={state.attempt}
@@ -78,6 +91,9 @@ export function SessionForm({
         onCancel={onCancel ?? (() => {})}
         layout={layout}
         onDraft={onDraft}
+        locked={Boolean(onSaved) && locked}
+        focusField={focusField}
+        notice={notice}
       />
     );
   }

@@ -93,6 +93,14 @@ export const rowClass =
   "relative flex min-h-[52px] items-center justify-between gap-3 px-4 py-1.5 after:absolute after:right-0 after:bottom-0 after:left-4 after:h-px after:bg-line last:after:hidden lg:min-h-11";
 export const sectionTitleClass = "px-4 pt-3 pb-1.5 text-[13px] font-semibold text-muted";
 export const timeChipClass = "cursor-pointer [&::-webkit-calendar-picker-indicator]:hidden";
+// Sur le fond de la fenêtre d'une séance (le gris de la page, celui des puces en clair) : une puce
+// claire, cerclée, visible dans les deux thèmes.
+export const chipOnBgClass =
+  "inline-flex h-9 min-w-0 items-center rounded-[10px] bg-surface px-2.5 text-[16px] font-medium text-text tabular-nums outline-none inset-ring inset-ring-line focus-visible:outline-2 focus-visible:outline-violet lg:h-8 lg:rounded-[8px] lg:text-[13.5px]";
+// Date et heures de la fenêtre d'une séance (28/11/2026) : plus grandes, en violet, ce qu'on y cherche
+// d'abord et qu'on touche pour le changer.
+export const bigChipClass =
+  "inline-flex h-11 min-w-0 items-center rounded-[12px] bg-dlg-tile px-3 text-[17px] font-semibold text-violet-text tabular-nums outline-none focus-visible:outline-2 focus-visible:outline-violet lg:h-10 lg:rounded-[10px] lg:text-[15px]";
 export const segmentedClass = "grid rounded-[10px] bg-dlg-segment p-0.5";
 export const segmentClass = (on: boolean) =>
   `rounded-[8px] px-3 font-semibold transition-colors duration-150 ${
@@ -115,20 +123,26 @@ export function DateChip({
   value,
   min,
   long = false,
+  big = false,
+  placeholder = "Choisir",
   onChange,
 }: {
   label: string;
   value: string;
   min?: string;
   long?: boolean;
+  // Grande puce violette (date de la fenêtre d'une séance).
+  big?: boolean;
+  // Sans date : « Choisir », ou « Sans fin » pour la fin d'une répétition.
+  placeholder?: string;
   onChange: (value: string) => void;
 }) {
   return (
     <span
-      className={`${chipClass} relative has-focus-visible:outline-2 has-focus-visible:outline-violet`}
+      className={`${big ? bigChipClass : chipClass} relative has-focus-visible:outline-2 has-focus-visible:outline-violet`}
     >
       <span aria-hidden className={value ? "" : "text-muted"}>
-        {value ? formatDay(value, long) : "Choisir"}
+        {value ? formatDay(value, long) : placeholder}
       </span>
       <input
         type="date"
@@ -303,6 +317,8 @@ export function PopupSelect({
   label,
   valueLabel,
   muted = false,
+  leading,
+  chip = chipClass,
   items,
   selected,
   onSelect,
@@ -311,6 +327,10 @@ export function PopupSelect({
   label: string;
   valueLabel: string;
   muted?: boolean;
+  // Classe de la puce (chipOnBgClass sur le fond de la fenêtre d'une séance).
+  chip?: string;
+  // Petit repère avant le choix (la barre de couleur d'une discipline).
+  leading?: ReactNode;
   items: PopupItem[];
   selected: string | null;
   onSelect: (value: string) => void;
@@ -357,8 +377,9 @@ export function PopupSelect({
           setOpen((current) => !current);
           setQuery("");
         }}
-        className={`${chipClass} gap-1 font-normal ${open ? "text-violet-text" : muted ? "text-muted" : ""}`}
+        className={`${chip} gap-1 font-normal ${open ? "text-violet-text" : muted ? "text-muted" : ""}`}
       >
+        {leading}
         <span className="truncate">{valueLabel}</span>
         <ChevronsUpDown aria-hidden size={14} strokeWidth={2} className="shrink-0 text-muted" />
       </button>

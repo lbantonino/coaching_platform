@@ -102,6 +102,27 @@ export type SessionDraft = {
 };
 
 const NEW_ATHLETE = "__new__";
+// Fenêtre d'une séance (28/11/2026) : la ligne touchée dans la fiche ouvre le formulaire sur son champ.
+// Téléphone : les listes s'ouvrent directement (comme un appui sur la ligne) ; sinon, le champ prend le
+// focus.
+const SHEET_SCREENS: Record<string, Screen> = {
+  repeat: "repeat",
+  discipline: "discipline",
+  alerts: "alert",
+};
+const FOCUS_TARGETS: Record<string, string> = {
+  title: '[aria-label="Titre"]',
+  location: '[aria-label="Lieu"]',
+  when: '[aria-label="Heure de début"], [aria-label="Date de début"]',
+  price: '[data-field="price"] input, [aria-label^="Prix"]',
+  notes: '[aria-label="Note du coach"]',
+  discipline: '[aria-label^="Discipline"]',
+  alerts: '[aria-label^="Alerte"]',
+  repeat: '[aria-label^="Récurrence"]',
+  // Bulle : le premier sportif à cocher ; feuille : la ligne des inscrits.
+  athletes:
+    '[role="group"][aria-label^="Sportifs inscrits"] button, button[aria-label^="Sportifs inscrits"]',
+};
 // Récapitulatif de la page « Modifier » : « Chaque jeudi, 07:00 » ou « Jeu. 10 sept., 07:00 ».
 const RECAP_WEEKDAY = new Intl.DateTimeFormat("fr-BE", { weekday: "long", timeZone: "UTC" });
 const RECAP_DAY = new Intl.DateTimeFormat("fr-BE", {
@@ -124,6 +145,9 @@ export function SessionAppleFields({
   cancelHref = "",
   athletesPath = "",
   footer,
+  locked = false,
+  focusField,
+  notice,
 }: {
   formAction: (formData: FormData) => void;
   pending: boolean;
@@ -139,6 +163,13 @@ export function SessionAppleFields({
   cancelHref?: string;
   athletesPath?: string;
   footer?: ReactNode;
+  // Fenêtre d'une séance de l'agenda (28/11/2026) : la séance existe ; son type et le sportif d'une
+  // séance individuelle ne changent pas, « Enregistrer » revient à la fiche de la fenêtre.
+  locked?: boolean;
+  // Champ touché dans la fiche de la fenêtre : le formulaire s'ouvre dessus (FOCUS_TARGETS).
+  focusField?: string;
+  // Une phrase en tête du formulaire (« Ces changements valent pour toute la série… »).
+  notice?: string;
 }) {
   const formId = useId();
   const titleRef = useRef<HTMLInputElement>(null);
@@ -146,7 +177,11 @@ export function SessionAppleFields({
   const vat = useSessionVat(v);
   const popover = layout === "popover";
 
-  const [screen, setScreen] = useState<Screen>("main");
+  const [screen, setScreen] = useState<Screen>(() => {
+    if (layout !== "sheet" || !focusField) return "main";
+    if (focusField === "athletes") return v.kind === "group" ? "athletes" : "main";
+    return SHEET_SCREENS[focusField] ?? "main";
+  });
   const [kind, setKind] = useState<SessionKind>(v.kind === "group" ? "group" : "individual");
   const [title, setTitle] = useState(v.title);
   const [location, setLocation] = useState(v.location);
@@ -174,10 +209,21 @@ export function SessionAppleFields({
   const [notes, setNotes] = useState(v.notes);
   const [search, setSearch] = useState("");
 
-  // Ordinateur : le titre est déjà sélectionné, comme le Calendrier du Mac.
+  // Ordinateur : le titre est déjà sélectionné, comme le Calendrier du Mac (sauf modification d'un
+  // autre champ, touché dans la fenêtre de la séance).
   useEffect(() => {
-    if (popover) titleRef.current?.select();
-  }, [popover]);
+    if (popover && !focusField) titleRef.current?.select();
+  }, [popover, focusField]);
+  useEffect(() => {
+    const selector = focusField ? FOCUS_TARGETS[focusField] : undefined;
+    if (!selector) return;
+    const target = document.getElementById(formId)?.querySelector<HTMLElement>(selector);
+    target?.scrollIntoView({ block: "center" });
+    target?.focus({ preventScroll: true });
+    if (target instanceof HTMLInputElement && target.type === "text") target.select();
+    // Une seule fois, à l'ouverture du formulaire.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const start = toMinutes(startTime);
   const end = start + duration;
@@ -275,6 +321,7 @@ export function SessionAppleFields({
   const hidden = (
     <>
       <input type="hidden" name="stay" value="1" />
+      {locked ? <input type="hidden" name="window" value="1" /> : null}
       <input type="hidden" name="kind" value={kind} />
       <input type="hidden" name="title" value={sentTitle} />
       <input type="hidden" name="location" value={location} />
@@ -310,7 +357,13 @@ export function SessionAppleFields({
   );
 
   // --- Pièces communes aux deux formes -----------------------------------------------------------
-  const kindSwitch = (
+  const kindSwitch = locked ? (
+    <span
+      className={`text-text-2 ${popover ? "text-[14px]" : "flex-1 text-center text-[16px] font-semibold text-text"}`}
+    >
+      {popover ? (kind === "group" ? "Collective" : "Individuelle") : "Modifier la séance"}
+    </span>
+  ) : (
     <div
       role="radiogroup"
       aria-label="Type de séance"
@@ -336,7 +389,7 @@ export function SessionAppleFields({
       aria-label="Heure de début"
       value={startTime}
       required
-      step={300}
+      step={60}
       onChange={(event) => setStartTime(event.target.value)}
       onClick={openPicker}
       className={`${chipClass} ${timeChipClass}`}
@@ -348,7 +401,7 @@ export function SessionAppleFields({
       aria-label="Heure de fin"
       aria-invalid={timeProblem !== null}
       value={endTime}
-      step={300}
+      step={60}
       onChange={(event) => changeEndTime(event.target.value)}
       onClick={openPicker}
       className={`${chipClass} ${timeChipClass} ${timeProblem ? "text-alert line-through" : ""}`}
@@ -408,6 +461,9 @@ export function SessionAppleFields({
     <p className={`text-[13px] text-alert ${popover ? "" : "-mt-1 px-4"}`}>{timeProblem}</p>
   ) : null;
   // Réponse du serveur en tête du contenu : visible sans défiler.
+  const noticeLine = notice ? (
+    <p className="text-[12.5px] leading-[1.45] text-muted">{notice}</p>
+  ) : null;
   const errorBanner = error ? (
     <p
       role="alert"
@@ -743,6 +799,13 @@ export function SessionAppleFields({
               icon={<Users aria-hidden size={18} strokeWidth={1.8} className="text-muted" />}
               onOpen={() => setScreen("athletes")}
             />
+          ) : locked ? (
+            <div className={rowClass}>
+              <User aria-hidden size={18} strokeWidth={1.8} className="shrink-0 text-muted" />
+              <span className="min-w-0 flex-1 truncate text-[16px] text-text lg:text-[14px]">
+                {athleteName ?? "Aucun sportif"}
+              </span>
+            </div>
           ) : newClient ? (
             <div className={rowClass}>
               <User aria-hidden size={18} strokeWidth={1.8} className="shrink-0 text-muted" />
@@ -820,7 +883,7 @@ export function SessionAppleFields({
       <div>
         <p className={sectionTitleClass}>Paiement</p>
         <div className={cardClass}>
-          <div className={rowClass}>
+          <div className={rowClass} data-field="price">
             <span className="text-[16px] lg:text-[14px] text-text">{priceLabel}</span>
             <span className="flex items-center gap-1.5">
               {priceInput}
@@ -902,6 +965,7 @@ export function SessionAppleFields({
       </div>
       <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto overscroll-contain px-4 pb-8 [&>*]:shrink-0">
         {errorBanner}
+        {noticeLine}
         {titleCard}
         {whenBlock}
         {locationBlock}
@@ -953,6 +1017,7 @@ export function SessionAppleFields({
   const bubbleMain = (
     <>
       {errorBanner}
+      {noticeLine}
       <input
         ref={titleRef}
         aria-label="Titre"
@@ -1208,14 +1273,25 @@ export function SessionAppleFields({
         )}
       </div>
       <div className="flex items-center justify-between gap-3 border-t border-line px-5 py-3">
-        <span className="text-[12.5px] text-muted">Échap pour annuler</span>
+        {/* Modification dans la fenêtre d'une séance : un vrai bouton pour revenir à la fiche. */}
+        {locked ? (
+          <button
+            type="button"
+            onClick={onCancel}
+            className="inline-flex h-9 items-center rounded-[10px] px-3 text-[14px] font-medium text-text-2 transition-colors duration-150 hover:bg-surface-2"
+          >
+            Annuler
+          </button>
+        ) : (
+          <span className="text-[12.5px] text-muted">Échap pour annuler</span>
+        )}
         <button
           type="submit"
           form={formId}
           disabled={submitDisabled}
           className="inline-flex h-9 items-center rounded-[10px] bg-cta px-4 text-[14px] font-semibold text-on-cta transition-[scale,opacity] duration-150 active:scale-[0.97] disabled:opacity-50"
         >
-          {pending ? "Enregistrement…" : "Ajouter"}
+          {pending ? "Enregistrement…" : locked ? submitLabel : "Ajouter"}
         </button>
       </div>
     </div>

@@ -1,5 +1,6 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 
+import { deleteFromSessionWindow, sessionWindow } from "./helpers";
 import { chooseRecurrence, submitNewSession } from "./new-session";
 
 // Agenda interactif (D-35) : un clic sur un créneau vide ouvre « Nouvelle séance » pré-remplie, une
@@ -105,24 +106,6 @@ async function touchDrag(page: Page, block: Locator, date: string, hour: number)
   await touch("touchEnd");
 }
 
-async function deleteSession(page: Page, title: string) {
-  // Ordinateur : « ••• » puis « Supprimer » ; téléphone : « Supprimer la séance » en bas de page (02/11).
-  if ((page.viewportSize()?.width ?? 1280) < 1024) {
-    await page.getByRole("button", { name: "Supprimer la séance" }).click();
-  } else {
-    await page.getByRole("button", { name: "Plus d'actions" }).click();
-    await page
-      .getByRole("dialog", { name: title })
-      .getByRole("button", { name: "Supprimer" })
-      .click();
-  }
-  await page
-    .getByRole("dialog", { name: "Supprimer cette séance ?" })
-    .getByRole("button", { name: "Supprimer" })
-    .click();
-  await expect(page).toHaveURL(/\/agenda$/);
-}
-
 test("un clic sur un créneau vide crée une séance à ce jour et à cette heure, sans quitter l'agenda", async ({
   page,
 }, testInfo) => {
@@ -139,12 +122,13 @@ test("un clic sur un créneau vide crée une séance à ce jour et à cette heur
   await expect(page).toHaveURL(/\/agenda\?date=2027-03-03$/);
 
   await block.click();
-  await expect(page.getByRole("heading", { name: title, level: 1 })).toBeVisible();
-  // Séance unique : la date et l'heure dans la carte de la séance (03/11).
-  const hero = page.getByRole("region", { name: "Cette séance" });
-  await expect(hero).toContainText("Mercredi 3 mars");
-  await expect(hero).toContainText(`${hour}:00`);
-  await deleteSession(page, title);
+  // 28/11 : la séance s'ouvre en fenêtre par-dessus l'agenda ; sa date et son heure dans sa carte.
+  const hero = (await sessionWindow(page, title)).getByRole("region", { name: "Cette séance" });
+  await expect(hero.getByLabel("Date", { exact: true })).toHaveValue("2027-03-03");
+  await expect(hero.getByLabel("Début", { exact: true })).toHaveValue(
+    `${String(hour).padStart(2, "0")}:00`,
+  );
+  await deleteFromSessionWindow(page, title);
 });
 
 test("une séance se déplace à la souris, ou au doigt après un appui long", async ({
@@ -177,10 +161,12 @@ test("une séance se déplace à la souris, ou au doigt après un appui long", a
   // Téléphone : la séance peut se trouver sous le bouton rond « + » ; on l'amène au centre.
   await moved.evaluate((element) => element.scrollIntoView({ block: "center", inline: "center" }));
   await moved.click();
-  const hero = page.getByRole("region", { name: "Cette séance" });
-  await expect(hero).toContainText(phone ? "Mercredi 10 mars" : "Jeudi 11 mars");
-  await expect(hero).toContainText(phone ? "12:00" : "14:00");
-  await deleteSession(page, title);
+  const hero = (await sessionWindow(page, title)).getByRole("region", { name: "Cette séance" });
+  await expect(hero.getByLabel("Date", { exact: true })).toHaveValue(
+    phone ? "2027-03-10" : "2027-03-11",
+  );
+  await expect(hero.getByLabel("Début", { exact: true })).toHaveValue(phone ? "12:00" : "14:00");
+  await deleteFromSessionWindow(page, title);
 });
 
 test("une séance hebdomadaire déplacée : seulement cette date, ou toute la série", async ({
@@ -224,11 +210,13 @@ test("une séance hebdomadaire déplacée : seulement cette date, ou toute la s�
   await expect(inDay("2027-02-04")).toBeVisible();
   await expect(inDay("2027-02-05")).toHaveCount(0);
 
+  // La date déplacée le dit ; les prochaines dates de la série sont le vendredi, à 11:00.
   await inDay("2027-02-04").click();
-  await expect(page.getByRole("region", { name: "Détails", exact: true })).toContainText(
-    "Chaque vendredi à 11:00",
-  );
-  await deleteSession(page, title);
+  const window = await sessionWindow(page, title);
+  await expect(window.getByText(/^Déplacée · prévue/)).toBeVisible();
+  await window.getByText("Prochaines dates").click();
+  await expect(window.getByRole("link", { name: /^Vendredi 12 février/ })).toContainText("11:00");
+  await deleteFromSessionWindow(page, title);
 });
 
 test("l'agenda défile d'un bloc, de minuit à minuit, et une séance se crée avant 06:00", async ({

@@ -61,11 +61,14 @@ const TYPING =
   'input:not([type="checkbox"],[type="radio"],[type="button"],[type="submit"],[type="reset"],[type="file"],[type="range"],[type="color"]), textarea, select, [contenteditable="true"]';
 
 // Après showModal() : ouverte sans le clavier, la fenêtre prend le focus elle-même, sans contour, et
-// Tab mène ensuite à sa première commande ; ouverte au clavier, rien ne change.
-function settleFocus(dialog: HTMLDialogElement) {
+// Tab mène ensuite à sa première commande ; ouverte au clavier, rien ne change. `typing` : un champ de
+// saisie garde le focus (fenêtre faite pour écrire) ; sinon (fiche d'une séance, 28/11/2026), la
+// fenêtre le prend, et le clavier du téléphone ne surgit pas à l'ouverture.
+function settleFocus(dialog: HTMLDialogElement, typing: boolean) {
   if (lastInput === "keyboard") return;
   const active = document.activeElement;
-  if (active instanceof HTMLElement && dialog.contains(active) && active.matches(TYPING)) return;
+  if (typing && active instanceof HTMLElement && dialog.contains(active) && active.matches(TYPING))
+    return;
   dialog.focus({ preventScroll: true });
 }
 
@@ -118,6 +121,7 @@ export function Overlay({
   size = "menu",
   tall = false,
   anchor,
+  focusTyping = true,
   children,
 }: {
   open: boolean;
@@ -131,9 +135,16 @@ export function Overlay({
   // Feuille haute sur téléphone (Nouvelle séance, 03/11) : ouverte à sa hauteur maximale, son contenu
   // défile entre l'en-tête et le pied, fixes.
   tall?: boolean;
+  // À l'ouverture sans clavier, un champ de saisie garde le focus (défaut) ou la fenêtre le prend.
+  focusTyping?: boolean;
   children: ReactNode;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
+  // Lu à l'ouverture seulement (le changer ne rejoue pas l'entrée de la fenêtre).
+  const typing = useRef(focusTyping);
+  useEffect(() => {
+    typing.current = focusTyping;
+  }, [focusTyping]);
   const running = useRef<Animation | null>(null);
   // Vitesse du doigt au lâcher (px/s) : la sortie la reprend, sans couture.
   const thrown = useRef(0);
@@ -175,7 +186,7 @@ export function Overlay({
       previous?.backdrop.remove();
       ghost.current = null;
       if (!dialog.open) dialog.showModal();
-      settleFocus(dialog);
+      settleFocus(dialog, typing.current);
       try {
         dialog.animate([{ opacity: previous ? 0.6 : 0 }, { opacity: 1 }], {
           duration: 220,

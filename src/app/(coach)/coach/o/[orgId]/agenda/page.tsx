@@ -3,6 +3,7 @@ import type { Metadata } from "next";
 import { cookies } from "next/headers";
 import Link from "next/link";
 import { Suspense, type ReactNode } from "react";
+import { z } from "zod";
 
 import {
   AgendaFilters,
@@ -16,6 +17,7 @@ import { CoachingHours, type HoursSplit } from "@/components/blocks/coaching-hou
 import { DayWeekStrip } from "@/components/blocks/day-week-strip";
 import { MonthGrid } from "@/components/blocks/month-grid";
 import { NewSessionButton } from "@/components/blocks/new-session-sheet";
+import { SessionModal, SessionModalLoading } from "@/components/blocks/session-modal";
 import { SessionDayList } from "@/components/blocks/session-day-list";
 import { SwipeNav } from "@/components/blocks/swipe-nav";
 import { WeekGrid } from "@/components/blocks/week-grid";
@@ -33,6 +35,8 @@ import { getCoachProfile } from "@/features/coach/profile";
 import { moveSession } from "@/features/sessions/actions";
 import { listSessions, type CoachSession } from "@/features/sessions/queries";
 import { nowTimeInBrussels, todayIsoInBrussels } from "@/lib/format";
+
+import { SessionDetail } from "./seances/[sessionId]/session-detail";
 
 export const metadata: Metadata = {
   title: "Agenda",
@@ -71,6 +75,39 @@ export default function AgendaPage({ params, searchParams }: PageProps<"/coach/o
         {Promise.all([params, searchParams]).then(([{ orgId }, query]) => (
           <Agenda orgId={orgId} query={query} />
         ))}
+      </Suspense>
+      {/* Séance ouverte par un lien (notification, tableau de bord, fiche du sportif, Assistant IA) :
+          sa fenêtre, par-dessus l'agenda de sa date (28/11/2026 : plus de page pour une séance). */}
+      <Suspense fallback={null}>
+        {Promise.all([params, searchParams]).then(([{ orgId }, query]) => {
+          const seance = single(query.seance);
+          if (!seance || !z.uuid().safeParse(seance).success) return null;
+          const date = single(query.date);
+          // Fermer : l'agenda reste, à son adresse sans la séance.
+          const rest = new URLSearchParams();
+          for (const [key, value] of Object.entries(query)) {
+            const first = single(value);
+            if (first && !["seance", "modifier", "inscriptions"].includes(key))
+              rest.set(key, first);
+          }
+          return (
+            <SessionModal
+              key={seance}
+              closeHref={`/coach/o/${orgId}/agenda${rest.size > 0 ? `?${rest}` : ""}`}
+              startEditing={single(query.modifier) === "1"}
+            >
+              <Suspense fallback={<SessionModalLoading />}>
+                <SessionDetail
+                  linkMode="agenda"
+                  orgId={orgId}
+                  sessionId={seance}
+                  dateParam={date ?? null}
+                  enrolFailed={single(query.inscriptions) === "echec"}
+                />
+              </Suspense>
+            </SessionModal>
+          );
+        })}
       </Suspense>
     </main>
   );
