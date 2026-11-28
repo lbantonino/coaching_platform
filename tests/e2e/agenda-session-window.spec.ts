@@ -173,6 +173,7 @@ test("dans la fenêtre, on touche une valeur pour la changer, puis « Enregistre
   await chooseRecurrence(create, "Chaque semaine");
   await submitNewSession(create);
   await expect(page.getByText("Séance créée.")).toBeVisible();
+  await page.waitForLoadState("networkidle");
 
   const inDay = (date: string, name: string) =>
     page
@@ -268,6 +269,7 @@ test("une séance unique change de date et se met à revenir chaque semaine, dep
   await setWhen(create, "2027-04-07", "09:00", "10:00");
   await submitNewSession(create);
   await expect(page.getByText("Séance créée.")).toBeVisible();
+  await page.waitForLoadState("networkidle");
 
   await page
     .locator('[data-drop-date="2027-04-07"]')
@@ -296,9 +298,9 @@ test("une séance unique change de date et se met à revenir chaque semaine, dep
   await deleteFromSessionWindow(page, title);
 });
 
-// Séance individuelle (28/11, « On peut modifier ») : son sportif se change dans la fenêtre tant
-// qu'aucun paiement n'est noté ; une séance déjà payée le garde, et le dit.
-test("le sportif d'une séance individuelle se change, sauf si elle a un paiement", async ({
+// Séance individuelle (28/11, « On peut modifier ») : son sportif se change dans la fenêtre, même
+// quand des paiements sont notés (ils restent au nom de qui a payé, et la fenêtre le dit).
+test("le sportif d'une séance individuelle se change, même avec des paiements notés", async ({
   page,
 }, testInfo) => {
   const title = `Sportif ${testInfo.project.name}-${Date.now()}`;
@@ -316,6 +318,7 @@ test("le sportif d'une séance individuelle se change, sauf si elle a un paiemen
   await chooseAthlete(create, "Nadia El Amrani");
   await submitNewSession(create);
   await expect(page.getByText("Séance créée.")).toBeVisible();
+  await page.waitForLoadState("networkidle");
 
   const block = page
     .locator('[data-drop-date="2027-05-05"]')
@@ -345,15 +348,26 @@ test("le sportif d'une séance individuelle se change, sauf si elle a un paiemen
   await block.click();
   await deleteFromSessionWindow(page, title);
 
-  // Une séance déjà payée (démonstration : « Coaching force » de Nadia) : le sportif reste.
+  // Une séance déjà payée et reliée à un programme (démonstration : « Coaching force » de Nadia) : son
+  // sportif et son type se changent aussi ; la fenêtre prévient (les paiements restent à qui a payé,
+  // le programme renverra à la séance changée). « Annuler » : rien n'est enregistré.
   await page.goto(`/coach/o/${ORG_A}/agenda/seances/ca000000-0000-4000-8000-000000000201`);
   const paid = await sessionWindow(page, "Coaching force");
-  await expect(paid.getByRole("button", { name: /^Sportif :/ })).toHaveCount(0);
+  await expect(paid.getByRole("button", { name: "Type de séance : Individuelle" })).toBeVisible();
+  const note = paid.getByText(/^Les paiements déjà notés pour cette séance ne changent pas/);
+  await expect(note).toHaveCount(0);
+  await paid.getByRole("button", { name: "Sportif : Nadia El Amrani" }).click();
+  await paid
+    .getByRole("menu", { name: "Sportif" })
+    .getByRole("menuitemradio", { name: "Thomas Peeters", exact: true })
+    .click();
+  await expect(note).toBeVisible();
   await expect(
-    paid.getByText(
-      "Un paiement est noté pour cette séance : son type et son sportif ne changent plus.",
-    ),
+    paid.getByText(/^Reliée au programme « .+ »\s: ses séances « avec le coach »/),
   ).toBeVisible();
+  await paid.getByRole("button", { name: "Annuler" }).click();
+  await expect(note).toHaveCount(0);
+  await expect(paid.getByRole("button", { name: "Sportif : Nadia El Amrani" })).toBeVisible();
 });
 
 // Le type se change en haut de la fenêtre (28/11) : individuelle -> collective (la sportive devient
@@ -374,6 +388,7 @@ test("le type de séance se change en haut de la fenêtre", async ({ page }, tes
   await chooseAthlete(create, "Nadia El Amrani");
   await submitNewSession(create);
   await expect(page.getByText("Séance créée.")).toBeVisible();
+  await page.waitForLoadState("networkidle");
   await page
     .locator('[data-drop-date="2027-05-19"]')
     .getByRole("link", { name: new RegExp(title) })
@@ -408,4 +423,46 @@ test("le type de séance se change en haut de la fenêtre", async ({ page }, tes
   await expect(window.getByRole("button", { name: "Type de séance : Individuelle" })).toBeVisible();
   await expect(window.getByRole("link", { name: "Fiche de Nadia El Amrani" })).toBeVisible();
   await deleteFromSessionWindow(page, title);
+});
+
+// Tableau de bord (28/11) : « Séances à venir » et « Prochaine séance » mènent à l'agenda de la date,
+// la séance encadrée en violet, SANS ouvrir sa fenêtre ; la toucher l'ouvre.
+test("depuis le tableau de bord, la séance est encadrée dans l'agenda, sans fenêtre", async ({
+  page,
+}) => {
+  await loginAsCoachA(page);
+  const upcoming = page.getByRole("region", { name: "Séances à venir" });
+  const link = upcoming.locator('a[href*="selection="]').filter({ visible: true }).first();
+  const id = new URL((await link.getAttribute("href")) ?? "", "http://coory.test").searchParams.get(
+    "selection",
+  );
+  await link.click();
+  await expect(page).toHaveURL(/\/agenda\?date=\d{4}-\d{2}-\d{2}&selection=[0-9a-f-]+$/);
+  const chosen = page.locator('main [aria-current="true"]').filter({ visible: true }).first();
+  await expect(chosen).toBeVisible();
+  await expect(chosen).toHaveAttribute("href", new RegExp(`/agenda/seances/${id}\\?date=`));
+  await expect(page.locator("dialog[open]")).toHaveCount(0);
+  // La toucher ouvre sa fenêtre ; la fermer garde l'encadré.
+  await chosen.click();
+  const dialog = page.locator("dialog[open]");
+  await expect(dialog).toHaveCount(1);
+  await dialog.getByRole("button", { name: "Fermer" }).first().click();
+  await expect(dialog).toHaveCount(0);
+  await expect(page).toHaveURL(/selection=/);
+  await expect(
+    page.locator('main [aria-current="true"]').filter({ visible: true }),
+  ).not.toHaveCount(0);
+
+  // « Prochaine séance » : pareil.
+  await page.goto("/coach");
+  await page
+    .locator('section[aria-labelledby="next-session-title"]')
+    .locator('a[href*="selection="]')
+    .first()
+    .click();
+  await expect(page).toHaveURL(/selection=/);
+  await expect(
+    page.locator('main [aria-current="true"]').filter({ visible: true }).first(),
+  ).toBeVisible();
+  await expect(page.locator("dialog[open]")).toHaveCount(0);
 });

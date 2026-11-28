@@ -33,7 +33,7 @@ import {
   type MoveSessionInput,
 } from "@/features/sessions/actions";
 import { getSession, listSessionPayments, type CoachSession } from "@/features/sessions/queries";
-import { personLockText } from "@/features/sessions/session-core";
+import { programNoteText } from "@/features/sessions/session-core";
 import {
   scheduleRule,
   sessionFormInitial,
@@ -220,16 +220,16 @@ export async function SessionDetail({
       sex: person.sex === "female" || person.sex === "male" ? person.sex : null,
     }));
   const initial = sessionFormInitial(session, enrolledIds);
-  // Le type et le sportif se changent dans la fenêtre (28/11/2026), sauf si un paiement est noté pour
-  // la séance (il appartient à qui a payé ; la base le refuse aussi) ou si un programme publié la
-  // relie (ses séances « avec le coach » sont celles de ce sportif).
+  // Le type et le sportif se changent toujours dans la fenêtre (28/11/2026) ; elle prévient si des
+  // paiements sont notés (ils gardent leur sportif) ou si des programmes publiés relient la séance.
   const people: WindowPeople = {
     choices: choices.map((person) => ({
       id: person.id,
       name: person.name,
       photoPath: person.photoPath ?? null,
     })),
-    lock: personLockText(payments.length, linkedPrograms),
+    paymentsNoted: payments.length > 0,
+    programNote: programNoteText(linkedPrograms),
     hrefPrefix: `/coach/o/${organizationId}/sportifs/`,
   };
   return (

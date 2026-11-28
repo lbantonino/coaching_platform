@@ -161,11 +161,17 @@ async function Agenda({ orgId, query }: { orgId: string; query: Query }) {
     viewKeys.includes(viewParam as View) || legacyMonth
       ? null
       : viewFromPreference((await cookies()).get(AGENDA_VIEW_COOKIE)?.value);
-  const view: View = /^\d{4}-\d{2}$/.test(legacyMonth ?? "")
+  // Séance choisie depuis le tableau de bord (28/11/2026) : encadrée dans l'agenda de sa date (sans
+  // ouvrir sa fenêtre). La vue Mois n'ouvre pas une séance : on montre alors la semaine.
+  const selectionParam = single(query.selection);
+  const selection =
+    selectionParam && z.uuid().safeParse(selectionParam).success ? selectionParam : null;
+  const chosenView: View = /^\d{4}-\d{2}$/.test(legacyMonth ?? "")
     ? "mois"
     : viewKeys.includes(viewParam as View)
       ? (viewParam as View)
       : (remembered?.view ?? "semaine");
+  const view: View = selection && chosenView === "mois" ? "semaine" : chosenView;
   const kindParam = single(query.type);
   const kind: AgendaKind = kindKeys.includes(kindParam as AgendaKind)
     ? (kindParam as AgendaKind)
@@ -237,6 +243,7 @@ async function Agenda({ orgId, query }: { orgId: string; query: Query }) {
     perView === 7 ? monday : perView === 3 && date === today ? addDays(today, -1) : date;
   const todayHref = href({ date: today });
   const sessionHref = (id: string, day: string) => `${base}/seances/${id}?date=${day}`;
+  const selected = selection ? { sessionId: selection, date } : null;
 
   // Le choix de la vue : quatre vues sur ordinateur, cinq sur téléphone (3 jours et Semaine).
   const desktopViews: AgendaViewItem[] = [
@@ -334,6 +341,7 @@ async function Agenda({ orgId, query }: { orgId: string; query: Query }) {
         focus={focus}
         creatable
         onMove={moveSession.bind(null, organizationId)}
+        selected={selected}
       />
     );
   } else if (shownView === "liste") {
@@ -369,6 +377,7 @@ async function Agenda({ orgId, query }: { orgId: string; query: Query }) {
               today={today}
               nowMinutes={toMinutes(now)}
               sessionHref={sessionHref}
+              selected={selected}
             />
           )}
         </div>
@@ -419,6 +428,7 @@ async function Agenda({ orgId, query }: { orgId: string; query: Query }) {
         focus={date}
         creatable
         onMove={moveSession.bind(null, organizationId)}
+        selected={selected}
       />
     );
   }

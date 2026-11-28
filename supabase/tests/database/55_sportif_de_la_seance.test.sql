@@ -1,11 +1,11 @@
--- Sportif d'une séance individuelle (28/11/2026) : le coach le change tant qu'aucun paiement n'est noté
--- pour la séance ; jamais pour une fiche d'une autre organisation, jamais une séance collective, et
--- jamais depuis une autre organisation.
+-- Sportif d'une séance individuelle (28/11/2026) : le coach le change, même après un paiement (qui
+-- garde son propre sportif, migration 20261128160000) ; jamais pour une fiche d'une autre
+-- organisation, jamais une séance collective, et jamais depuis une autre organisation.
 begin;
 create extension if not exists pgtap with schema extensions;
 set search_path = public, extensions;
 
-select plan(6);
+select plan(7);
 
 insert into auth.users (id, email) values
   ('11111111-1111-4111-8111-111111111111', 'test-coach-a@example.test'),
@@ -53,10 +53,16 @@ select is(
   'a1000000-0000-4000-8000-000000000002'::uuid,
   'La séance est à son nouveau sportif'
 );
-select throws_ok(
+select lives_ok(
   $$ update public.coach_sessions set athlete_id = 'a1000000-0000-4000-8000-000000000002'
      where id = '5e000000-0000-4000-8000-000000000002' $$,
-  '23514', null, 'Une séance déjà payée garde son sportif'
+  'Une séance déjà payée change aussi de sportif'
+);
+select is(
+  (select athlete_id from public.athlete_payments
+   where session_id = '5e000000-0000-4000-8000-000000000002'),
+  'a1000000-0000-4000-8000-000000000001'::uuid,
+  'Le paiement garde le sportif qui a payé'
 );
 select throws_ok(
   $$ update public.coach_sessions set athlete_id = 'b1000000-0000-4000-8000-000000000001'

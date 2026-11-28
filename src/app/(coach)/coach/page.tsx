@@ -196,8 +196,9 @@ async function Dashboard() {
               dayLabel={next ? dayShortLabel(next.date, today) : ""}
               today={today}
               nowMinutes={nowMinutes}
+              // L'agenda de sa date, la séance encadrée (28/11/2026) : sa fenêtre s'ouvre en la touchant.
               sessionHref={
-                next ? `${orgBase}/agenda/seances/${next.sessionId}?date=${next.date}` : null
+                next ? `${orgBase}/agenda?date=${next.date}&selection=${next.sessionId}` : null
               }
               messageHref={nextAthlete ? `/coach/messages?sportif=${nextAthlete.id}` : null}
               location={nextSession?.location ?? null}
@@ -306,7 +307,7 @@ async function Dashboard() {
                   <UpcomingDays
                     days={upcomingDays}
                     nextKey={next?.key ?? null}
-                    sessionHref={(id, day) => `${orgBase}/agenda/seances/${id}?date=${day}`}
+                    sessionHref={(id, day) => `${orgBase}/agenda?date=${day}&selection=${id}`}
                   />
                 </div>
               )}

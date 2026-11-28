@@ -1,6 +1,6 @@
 -- Type d'une séance (28/11/2026) : individuelle <-> collective en une fois (change_session_kind), la
--- séance et ses inscrits ensemble ; jamais après un paiement noté ; jamais depuis une autre
--- organisation ; jamais par un visiteur non connecté.
+-- séance et ses inscrits ensemble ; aussi après un paiement noté (migration 20261128160000) ; jamais
+-- depuis une autre organisation ; jamais par un visiteur non connecté.
 begin;
 create extension if not exists pgtap with schema extensions;
 set search_path = public, extensions;
@@ -70,10 +70,10 @@ select is(
   0,
   'Plus d''inscrits sur une individuelle'
 );
-select throws_ok(
+select lives_ok(
   $$ select public.change_session_kind('5e000000-0000-4000-8000-000000000002', 'group', null,
        array['a1000000-0000-4000-8000-000000000001']::uuid[]) $$,
-  '23514', null, 'Une séance déjà payée garde son type'
+  'Une séance déjà payée change aussi de type'
 );
 select throws_ok(
   $$ select public.change_session_kind('5e000000-0000-4000-8000-000000000001', 'group', null,

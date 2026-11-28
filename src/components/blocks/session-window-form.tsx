@@ -2,8 +2,15 @@
 
 import { CalendarDays, ChevronRight, Hand, MapPin, Pencil, Repeat, X } from "lucide-react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
-import { useRef, useState, useSyncExternalStore, useTransition, type ReactNode } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
+import {
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  useTransition,
+  type ReactNode,
+} from "react";
 
 import { useMoney } from "@/components/blocks/money-context";
 import { SESSION_WINDOW_TITLE, useSessionWindow } from "@/components/blocks/session-modal";
@@ -55,12 +62,14 @@ import { SESSION_DISCIPLINES } from "./session-form-parts";
 type Result = { ok: boolean; error?: string };
 type Choice = RecurrencePreset | "never" | "custom";
 type Kind = "individual" | "group";
-// Les fiches proposées (celles de la séance comprises, même archivées), pourquoi le type et le sportif
-// ne changent plus (paiement noté, programme relié) et l'adresse des fiches.
+// Les fiches proposées (celles de la séance comprises, même archivées) et leur adresse ; ce qu'on dit
+// en changeant le type ou le sportif : des paiements sont notés (ils restent au nom de qui a payé),
+// des programmes publiés relient la séance.
 export type WindowPeople = {
   choices: { id: string; name: string; photoPath: string | null }[];
-  lock: string | null;
   hrefPrefix: string;
+  paymentsNoted: boolean;
+  programNote: string | null;
 };
 type Fields = {
   title: string;
@@ -212,6 +221,17 @@ export function SessionWindowForm({
   const { currency } = useMoney();
   const [pending, startTransition] = useTransition();
   const titleInput = useRef<HTMLInputElement>(null);
+  // Date ou heure changée : la fenêtre suit la nouvelle date (adresse), puis l'agenda derrière elle
+  // (route interceptée, qui ne se recharge pas avec l'adresse) est redemandé, une fois l'adresse en
+  // place : les deux à la fois se marchaient dessus (adresse restée sur l'ancienne date).
+  const searchParams = useSearchParams();
+  const refreshAt = useRef<string | null>(null);
+  useEffect(() => {
+    if (refreshAt.current && searchParams.get("date") === refreshAt.current) {
+      refreshAt.current = null;
+      router.refresh();
+    }
+  }, [searchParams, router]);
 
   const allDay = initial.allDay === true;
   const wasSeries = initial.repeatsWeekly === true;
@@ -374,10 +394,13 @@ export function SessionWindowForm({
       }
       setSubmitted(sent);
       toast("Séance enregistrée.");
-      // La fenêtre suit la nouvelle date ; l'agenda derrière elle (route interceptée) ne se recharge
-      // pas avec l'adresse : on le redemande.
-      if (whenDirty) router.replace(`${dateHrefPrefix}${f.date}`, { scroll: false });
-      router.refresh();
+      if (whenDirty && f.date !== searchParams.get("date")) {
+        refreshAt.current = f.date;
+        router.replace(`${dateHrefPrefix}${f.date}`, { scroll: false });
+      } else {
+        // Même date (l'heure seule, ou rien de la date) : l'adresse ne change pas.
+        router.refresh();
+      }
     });
   };
   const onSave = () => {
@@ -456,6 +479,8 @@ export function SessionWindowForm({
     />
   ) : null;
   const enrolledCount = f.athleteIds.length;
+  const personChanged =
+    f.kind !== b.kind || (f.kind === "individual" && f.athleteId !== b.athleteId);
 
   return (
     <>
@@ -509,20 +534,14 @@ export function SessionWindowForm({
               selected={f.discipline}
               onSelect={(value) => set("discipline", value)}
             />
-            {people.lock ? (
-              <span className="px-1 text-[14px] text-muted lg:text-[13.5px]">
-                {KIND_LABELS[f.kind]}
-              </span>
-            ) : (
-              <PopupSelect
-                label="Type de séance"
-                valueLabel={KIND_LABELS[f.kind]}
-                chip={chipOnBgClass}
-                items={kindItems}
-                selected={f.kind}
-                onSelect={(value) => changeKind(value as Kind)}
-              />
-            )}
+            <PopupSelect
+              label="Type de séance"
+              valueLabel={KIND_LABELS[f.kind]}
+              chip={chipOnBgClass}
+              items={kindItems}
+              selected={f.kind}
+              onSelect={(value) => changeKind(value as Kind)}
+            />
           </div>
         </div>
         <button
@@ -668,57 +687,32 @@ export function SessionWindowForm({
           </section>
 
           {f.kind === "individual" ? (
-            people.lock ? (
-              // Le sportif ne change plus : sa ligne mène à sa fiche (la fenêtre se ferme : le retour
-              // ramène à l'agenda), la raison dessous.
-              <div className="flex flex-col gap-1.5">
+            // Le sportif se change par sa puce ; la flèche ouvre sa fiche.
+            <div className={box}>
+              <Avatar name={person?.name ?? "?"} size="sm" photoPath={person?.photoPath} />
+              <span className="flex min-w-0 flex-1 flex-col items-start gap-1">
+                <span className="text-[12px] text-muted">Sportif</span>
+                <PopupSelect
+                  label="Sportif"
+                  valueLabel={person?.name ?? "Choisir un sportif"}
+                  muted={!person}
+                  items={athleteItems}
+                  selected={f.athleteId}
+                  onSelect={(value) => set("athleteId", value)}
+                  search={athleteItems.length > 8}
+                />
+              </span>
+              {person ? (
                 <Link
-                  href={`${people.hrefPrefix}${f.athleteId}`}
+                  href={`${people.hrefPrefix}${person.id}`}
                   replace
-                  className={`${box} hover:inset-ring-violet-line`}
+                  aria-label={`Fiche de ${person.name}`}
+                  className="grid size-10 shrink-0 place-items-center rounded-full text-faint transition-colors duration-150 hover:bg-surface-2 hover:text-text"
                 >
-                  <Avatar name={person?.name ?? "?"} size="sm" photoPath={person?.photoPath} />
-                  <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-                    <span className="text-[12px] text-muted">Sportif</span>
-                    <span className="truncate text-[14px] font-semibold">{person?.name}</span>
-                  </span>
-                  <ChevronRight
-                    aria-hidden
-                    size={15}
-                    strokeWidth={2}
-                    className="shrink-0 text-faint"
-                  />
+                  <ChevronRight aria-hidden size={16} strokeWidth={2} />
                 </Link>
-                <p className="px-1 text-[12.5px] leading-[1.45] text-muted">{people.lock}</p>
-              </div>
-            ) : (
-              // Le sportif se change par sa puce ; la flèche ouvre sa fiche.
-              <div className={box}>
-                <Avatar name={person?.name ?? "?"} size="sm" photoPath={person?.photoPath} />
-                <span className="flex min-w-0 flex-1 flex-col items-start gap-1">
-                  <span className="text-[12px] text-muted">Sportif</span>
-                  <PopupSelect
-                    label="Sportif"
-                    valueLabel={person?.name ?? "Choisir un sportif"}
-                    muted={!person}
-                    items={athleteItems}
-                    selected={f.athleteId}
-                    onSelect={(value) => set("athleteId", value)}
-                    search={athleteItems.length > 8}
-                  />
-                </span>
-                {person ? (
-                  <Link
-                    href={`${people.hrefPrefix}${person.id}`}
-                    replace
-                    aria-label={`Fiche de ${person.name}`}
-                    className="grid size-10 shrink-0 place-items-center rounded-full text-faint transition-colors duration-150 hover:bg-surface-2 hover:text-text"
-                  >
-                    <ChevronRight aria-hidden size={16} strokeWidth={2} />
-                  </Link>
-                ) : null}
-              </div>
-            )
+              ) : null}
+            </div>
           ) : (
             <button
               type="button"
@@ -736,6 +730,20 @@ export function SessionWindowForm({
               <ChevronRight aria-hidden size={15} strokeWidth={2} className="shrink-0 text-faint" />
             </button>
           )}
+          {/* Type ou sportif changé : ce que ça ne change pas (paiements notés) et ce que ça touche
+              (programmes publiés reliés). */}
+          {personChanged && (people.paymentsNoted || people.programNote) ? (
+            <div className="-mt-1.5 flex flex-col gap-1 px-1 text-[12.5px] leading-[1.45] text-muted">
+              {people.paymentsNoted ? (
+                <p>
+                  {
+                    "Les paiements déjà notés pour cette séance ne changent pas\u00a0: ils restent au nom de qui a payé."
+                  }
+                </p>
+              ) : null}
+              {people.programNote ? <p>{people.programNote}</p> : null}
+            </div>
+          ) : null}
 
           <section aria-label="Prix et paiement" className={card}>
             <h3 className={cardTitle}>Prix et paiement</h3>

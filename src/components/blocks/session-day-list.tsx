@@ -4,6 +4,8 @@ import Link from "next/link";
 import type { Discipline } from "@/domain/training/discipline";
 import type { WeekBlock } from "@/features/agenda/week";
 
+import { RevealOnMount } from "./reveal-on-mount";
+
 // Vue Liste de la page Agenda, à la façon du « Planning » de Google Agenda (D-78, maquette agenda-v1) :
 // les jours qui ont des séances, dans l'ordre. Ordinateur : une ligne par jour (le numéro en grand, le
 // mois et le jour en petit), puis chaque séance avec le point de sa discipline (cerclé pour une
@@ -72,12 +74,15 @@ export function SessionDayList({
   today,
   nowMinutes,
   sessionHref,
+  selected = null,
 }: {
   blocks: WeekBlock[];
   today: string;
   nowMinutes: number;
   // Page de la séance, ouverte sur cette date (02/11).
   sessionHref: (sessionId: string, date: string) => string;
+  // Séance choisie depuis le tableau de bord (28/11/2026) : encadrée en violet, amenée à l'écran.
+  selected?: { sessionId: string; date: string } | null;
 }) {
   const days = [...new Set(blocks.map((block) => block.date))];
   let lastWeek = "";
@@ -130,13 +135,20 @@ export function SessionDayList({
                   const detail = block.individual
                     ? block.subtitle
                     : `Collective · ${block.subtitle}`;
+                  const chosen =
+                    selected !== null &&
+                    block.sessionId === selected.sessionId &&
+                    block.date === selected.date;
+                  const ring = chosen ? "outline-2 outline-offset-2 outline-violet" : "";
                   return (
                     <li key={block.key}>
+                      {chosen ? <RevealOnMount /> : null}
                       {index === nowIndex ? <NowLine minutes={nowMinutes} /> : null}
                       {/* Ordinateur : une ligne. */}
                       <Link
                         href={sessionHref(block.sessionId, block.date)}
-                        className="hidden grid-cols-[14px_120px_minmax(0,1fr)] items-center gap-2 rounded-lg px-2 py-1.5 transition-colors duration-150 hover:bg-selected-hover lg:grid"
+                        aria-current={chosen ? "true" : undefined}
+                        className={`hidden grid-cols-[14px_120px_minmax(0,1fr)] items-center gap-2 rounded-lg px-2 py-1.5 transition-colors duration-150 hover:bg-selected-hover lg:grid ${ring}`}
                       >
                         <span
                           aria-hidden
@@ -151,7 +163,8 @@ export function SessionDayList({
                       {/* Téléphone : une carte de la couleur de la discipline. */}
                       <Link
                         href={sessionHref(block.sessionId, block.date)}
-                        className={`block rounded-xl px-3 py-2 lg:hidden ${cards[discipline]}`}
+                        aria-current={chosen ? "true" : undefined}
+                        className={`block rounded-xl px-3 py-2 lg:hidden ${cards[discipline]} ${ring}`}
                       >
                         <span className="flex min-w-0 items-center gap-1 text-[13.5px] font-semibold">
                           {block.individual ? null : (

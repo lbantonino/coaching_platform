@@ -81,6 +81,7 @@ export function WeekGrid({
   focus,
   creatable = false,
   onMove,
+  selected = null,
 }: {
   layout: WeekLayout;
   today: string;
@@ -103,8 +104,14 @@ export function WeekGrid({
   focus: string;
   creatable?: boolean;
   onMove?: (input: MoveSessionInput) => Promise<{ ok: boolean; error?: string }>;
+  // Séance choisie depuis le tableau de bord (28/11/2026) : encadrée, et son heure en haut de l'écran.
+  selected?: { sessionId: string; date: string } | null;
 }) {
   const first = layout.firstHour;
+  const isSelected = (block: WeekBlock) =>
+    selected !== null && block.sessionId === selected.sessionId && block.date === selected.date;
+  const selectedBlock =
+    layout.days.find((day) => day.date === selected?.date)?.blocks.find(isSelected) ?? null;
   const nowHours = Number(now.slice(0, 2)) + Number(now.slice(3, 5)) / 60;
   const shown = new Set(desktopDays);
   // Largeur d'une colonne sur téléphone : la largeur de la grille (sans la marge des heures) divisée
@@ -122,9 +129,13 @@ export function WeekGrid({
     <GridInteractions move={onMove}>
       <ScrollToDay
         // Nouvelle période : la grille repart, ouverte sur son jour et son heure.
-        key={`${layout.days[0]?.date}:${focus}:${perView}`}
+        key={`${layout.days[0]?.date}:${focus}:${perView}:${selected?.sessionId ?? ""}`}
         className="@container flex h-full min-h-0 flex-col [--gut:40px] [--hour:44px] lg:[--gut:48px] lg:[--hour:48px]"
-        scrollHour={Math.max(first - AIR, 0)}
+        scrollHour={
+          selectedBlock && !selectedBlock.allDay
+            ? Math.max(Math.floor(selectedBlock.start / 60) - 1, 0)
+            : Math.max(first - AIR, 0)
+        }
       >
         {/* La semaine au-dessus de la grille (comme le Calendrier de l'iPhone) ; en vue Jour, elle
             remplace l'en-tête du jour. */}
@@ -218,6 +229,7 @@ export function WeekGrid({
                           allDay: true,
                         }}
                         href={sessionHref(block.sessionId, block.date)}
+                        selected={isSelected(block)}
                         title={`Toute la journée · ${block.title} · ${block.subtitle}`}
                         style={{}}
                         className={`flex min-w-0 items-center gap-1 truncate rounded-md px-1.5 py-0.5 text-[12px] leading-[1.25] font-semibold transition-[filter,opacity] duration-150 hover:brightness-110 lg:text-[11px] ${
@@ -330,6 +342,7 @@ export function WeekGrid({
                                 moved: block.moved,
                               }}
                               href={sessionHref(block.sessionId, block.date)}
+                              selected={isSelected(block)}
                               title={`${block.label} · ${block.title} · ${block.subtitle}`}
                               style={style}
                               className={`absolute flex flex-col justify-center overflow-hidden rounded-lg px-1.5 transition-[filter,opacity] duration-150 hover:brightness-110 ${

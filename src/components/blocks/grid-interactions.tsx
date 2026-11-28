@@ -313,6 +313,7 @@ export function DraggableBlock({
   title,
   style,
   className,
+  selected = false,
   children,
 }: {
   block: DragBlock;
@@ -320,6 +321,8 @@ export function DraggableBlock({
   title: string;
   style: CSSProperties;
   className: string;
+  // Séance choisie depuis le tableau de bord (28/11/2026) : encadrée en violet, la toucher l'ouvre.
+  selected?: boolean;
   children: ReactNode;
 }) {
   const ctx = useContext(DragContext);
@@ -393,6 +396,7 @@ export function DraggableBlock({
       title={title}
       style={style}
       draggable={false}
+      aria-current={selected ? "true" : undefined}
       onClick={(event) => {
         if (suppressClick.current) {
           event.preventDefault();
@@ -429,7 +433,7 @@ export function DraggableBlock({
       }}
       className={`${className} select-none [-webkit-touch-callout:none] ${
         ctx ? "cursor-grab active:cursor-grabbing" : ""
-      } ${dimmed ? "opacity-35" : ""}`}
+      } ${dimmed ? "opacity-35" : ""} ${selected ? "z-10 outline-2 outline-offset-2 outline-violet" : ""}`}
     >
       {children}
     </Link>

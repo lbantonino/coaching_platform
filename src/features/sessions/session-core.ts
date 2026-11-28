@@ -2,7 +2,6 @@ import "server-only";
 
 import { revalidatePath } from "next/cache";
 
-import { listProgramsLinkedToCoachSession } from "@/features/programs/queries";
 import { createClient } from "@/lib/supabase/server";
 
 import type { CoachSession } from "./queries";
@@ -57,38 +56,19 @@ export async function allBelongToOrg(
   return !error && (data ?? []).length === athleteIds.length;
 }
 
-// Le type (individuelle ou collective) et le sportif d'une séance ne changent plus dès qu'un paiement
-// est noté pour elle (il appartient à qui a payé ; la base le refuse aussi) ou qu'un programme publié
-// la relie (ses séances « avec le coach » sont celles de ce sportif). null : le changement est permis.
-// Même texte dans la fenêtre de la séance et dans le refus de l'action.
-export function personLockText(paymentCount: number, linked: { title: string }[]): string | null {
-  if (paymentCount > 0) {
-    return "Un paiement est noté pour cette séance : son type et son sportif ne changent plus.";
-  }
+// Le type (individuelle ou collective) et le sportif d'une séance se changent toujours (retours
+// d'Antonino du 28/11/2026 : « sait-on jamais »). Un paiement garde son propre sportif ; un programme
+// publié relié renverra à la séance changée : la fenêtre le dit avant d'enregistrer.
+export function programNoteText(linked: { title: string }[]): string | null {
   if (linked.length === 0) return null;
   return `Reliée ${linked.length > 1 ? "aux programmes" : "au programme"} ${linked
     .map((program) => `« ${program.title} »`)
-    .join(", ")} : son type et son sportif ne changent pas.`;
-}
-
-export async function personChangeRefusal(
-  orgId: string,
-  sessionId: string,
-): Promise<string | null> {
-  const supabase = await createClient();
-  const { count, error } = await supabase
-    .from("athlete_payments")
-    .select("id", { count: "exact", head: true })
-    .eq("organization_id", orgId)
-    .eq("session_id", sessionId);
-  if (error) return "La séance n'a pas pu être enregistrée. Réessaie.";
-  if ((count ?? 0) > 0) return personLockText(count ?? 0, []);
-  return personLockText(0, await listProgramsLinkedToCoachSession(orgId, sessionId));
+    .join(", ")}\u00a0: ses séances « avec le coach » renverront à cette séance, changée.`;
 }
 
 // « Modifier la séance » : toute la séance (toute la série si elle se répète), d'après le formulaire.
-// Avec `personChange` (fenêtre de la séance, 28/11/2026), le type et le sportif peuvent changer aussi,
-// revérifiés ici (personChangeRefusal) ; sinon (Assistant IA), ils restent ceux de la séance.
+// Avec `personChange` (fenêtre de la séance, 28/11/2026), le type et le sportif peuvent changer aussi
+// (sportif revérifié dans l'organisation) ; sinon (Assistant IA), ils restent ceux de la séance.
 export async function saveSessionChanges(
   orgId: string,
   userId: string,
@@ -122,12 +102,8 @@ export async function saveSessionChanges(
   if (!(await allBelongToOrg(orgId, newlyAddedAthletes(enrolled, parsed.athleteIds)))) {
     return fail("Sportif introuvable dans ton organisation.");
   }
-  if (athleteChanged || kindChanged) {
-    const refusal = await personChangeRefusal(orgId, session.id);
-    if (refusal) return fail(refusal);
-    if (athleteChanged && !(await allBelongToOrg(orgId, [input.athleteId]))) {
-      return fail("Sportif introuvable dans ton organisation.");
-    }
+  if (athleteChanged && !(await allBelongToOrg(orgId, [input.athleteId]))) {
+    return fail("Sportif introuvable dans ton organisation.");
   }
 
   const supabase = await createClient();
@@ -172,7 +148,7 @@ export async function saveSessionChanges(
     if (kindError) {
       return fail(
         kindError.code === "23514"
-          ? (personLockText(1, []) ?? "")
+          ? "Choisis le sportif de la séance."
           : "La séance est enregistrée, mais son type n'a pas pu changer. Réessaie.",
       );
     }
