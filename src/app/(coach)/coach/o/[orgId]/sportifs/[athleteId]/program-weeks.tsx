@@ -2,8 +2,7 @@ import { ChevronLeft, ChevronRight, Flag, ListOrdered, Users } from "lucide-reac
 import Link from "next/link";
 
 import { ProgramPdfButton } from "@/components/programs/program-pdf-button";
-import { cardLines } from "@/domain/training/card-lines";
-import { sessionCards, viewStepCards } from "@/domain/training/session-cards";
+import { blockCards, blockLines } from "@/domain/training/blocks/cards";
 import { defaultWeekIndex } from "@/domain/training/program-status";
 import { sessionMomentLabels } from "@/domain/training/session-v2";
 import type { AgendaItem } from "@/features/agenda/items";
@@ -247,12 +246,10 @@ function WeekCard({
               id: session.id,
               slot: session.slotIndex,
               editHref: editHref(week.index, session.key),
-              content: session.content,
-              lines: cardLines(session.content),
-              // La même vue en cartes que la page du programme (D-187).
-              cards: session.published
-                ? sessionCards(session.published.content)
-                : viewStepCards(session.content.steps),
+              session: session.session,
+              lines: blockLines(session.session.content),
+              // La même vue en cartes que la page du programme (D-187), lue en blocs.
+              cards: blockCards(session.session.content),
               dayLabel,
               dayShort: date ? shortDay(date) : null,
               when: when || null,

@@ -1,3 +1,5 @@
+import { contentFromV2 } from "./blocks/from-v2";
+import { blocksHeadline, blocksStats } from "./blocks/text";
 import { hyroxStationLabels } from "./hyrox-official";
 import { formatPace, formatPaceRange } from "./pace";
 import { setAmountText } from "./session-v2";
@@ -394,72 +396,15 @@ function strengthCount(content: Extract<PublishedSession["content"], { disciplin
   );
 }
 
+// Le même titre court partout (programme en blocs, tranche 1) : « ≈ 50 min · 10,6 km »,
+// « ≈ 60 min · 5 exercices » ; la durée toujours en minutes (règle du 11/11/2026).
 export function sessionHeadline(
   session: Pick<PublishedSession, "content" | "durationMinutes">,
 ): string {
-  // Durée d'une séance : toujours en minutes, toutes disciplines (« 75 min », jamais « 1 h 15 » :
-  // règle d'Antonino pour le Running, étendue comme les maquettes à la recette du 11/11/2026).
-  const duration = formatMinutes(session.durationMinutes * 60);
-  const { content } = session;
-  switch (content.discipline) {
-    case "running": {
-      const steps = content.items.flatMap((item) =>
-        item.kind === "step" ? [item] : item.kind === "repeat" ? item.steps : [],
-      );
-      const repeat = content.items.find((item) => item.kind === "repeat");
-      const main = steps.find((step) => step.role === "run") ?? steps[0];
-      const aim =
-        main?.target?.kind === "hr"
-          ? `zone ${main.target.zone}`
-          : main?.target?.kind === "pace"
-            ? // Avec son unité, sans « @ » (16/11) : « 50 min · 4:30–4:40 /km ».
-              `${formatPaceRange(main.target.fromSecPerKm, main.target.toSecPerKm)} /km`
-            : null;
-      if (repeat && repeat.kind === "repeat") {
-        const work = repeat.steps.find((step) => step.role === "run") ?? repeat.steps[0];
-        const measure =
-          work?.measure.type === "time"
-            ? formatMinutes(work.measure.seconds)
-            : work?.measure.type === "distance"
-              ? formatMeters(work.measure.meters)
-              : null;
-        return [`${repeat.times} × ${measure ?? "…"}`, `≈ ${duration}`].join(" · ");
-      }
-      return [duration, aim].filter(Boolean).join(" · ");
-    }
-    case "strength": {
-      const count = strengthCount(content);
-      // Que des blocs texte (séance reprise de la v1) : la durée, jamais « 0 exercice » (19/11).
-      if (count === 0) return duration;
-      const pct = content.items.some(
-        (item) =>
-          (item.kind === "exercise" && item.loadMode === "pct") ||
-          ((item.kind === "superset" || item.kind === "emom") &&
-            item.exercises.some((exercise) => exercise.loadMode === "pct")),
-      );
-      return [`${count} exercice${count > 1 ? "s" : ""}`, pct ? "% du max" : null]
-        .filter(Boolean)
-        .join(" · ");
-    }
-    case "hyrox": {
-      const simulation = content.items.find(
-        (item) => item.kind === "block" && item.format === "simulation",
-      );
-      if (simulation && simulation.kind === "block") {
-        const runs = simulation.lines.filter((line) => line.kind === "run").length;
-        const stations = simulation.lines.filter((line) => line.kind === "station").length;
-        return `${runs} runs + ${stations} stations`;
-      }
-      const parts = content.items.flatMap((item) => {
-        if (item.kind !== "block" || item.format === "simple") return [];
-        if (item.rounds && item.rounds >= 2) return [`${item.rounds} tours`];
-        return [hyroxFormatLabels[item.format]];
-      });
-      return [parts.join(" + ") || null, duration].filter(Boolean).join(" · ");
-    }
-    case "hybrid":
-      return duration;
-  }
+  return blocksHeadline({
+    content: contentFromV2(session.content),
+    durationMinutes: session.durationMinutes,
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -510,30 +455,8 @@ export function strengthCountStat(
 export function sessionStats(
   session: Pick<PublishedSession, "content" | "durationMinutes">,
 ): { label: string; value: string }[] {
-  const duration = { label: "Durée", value: `≈ ${formatMinutes(session.durationMinutes * 60)}` };
-  const { content } = session;
-  switch (content.discipline) {
-    case "running": {
-      const meters = runningDistanceMeters(content);
-      return [
-        { label: "Durée", value: `≈ ${formatMinutes(session.durationMinutes * 60)}` },
-        {
-          label: "Distance",
-          value: meters ? `≈ ${String(Math.round(meters / 100) / 10).replace(".", ",")} km` : "—",
-        },
-      ];
-    }
-    case "strength":
-      return [duration, strengthCountStat(content)];
-    case "hyrox":
-      return [
-        duration,
-        {
-          label: "Blocs",
-          value: String(content.items.filter((item) => item.kind === "block").length),
-        },
-      ];
-    case "hybrid":
-      return [duration, { label: "Étapes", value: String(content.items.length) }];
-  }
+  return blocksStats({
+    content: contentFromV2(session.content),
+    durationMinutes: session.durationMinutes,
+  });
 }

@@ -6,6 +6,8 @@ import {
   readStoredSession,
 } from "@/domain/training/blocks/from-v2";
 import { blocksContentSchema, type Group } from "@/domain/training/blocks/schema";
+import { blocksHeadline } from "@/domain/training/blocks/text";
+import { sessionHeadline } from "@/domain/training/session-view";
 import type { HyroxBlock, HyroxLine, SessionContent } from "@/domain/training/session-v2";
 
 import { hyroxSession, runningSession, strengthSession } from "./fixtures/program-v2";
@@ -615,6 +617,7 @@ describe("lecture d'une séance enregistrée", () => {
       fixedTime: "18:30",
       moment: "evening",
       coachSessionId: EXERCISE_ID,
+      coachDate: "2026-12-08",
     });
     expect(
       blocksContentSchema.safeParse(readStoredSession(hyroxPublished(3))!.content).success,
@@ -641,5 +644,10 @@ describe("lecture d'une séance enregistrée", () => {
     expect(
       readStoredSession({ ...v3, content: { format: "blocks", sport: "running", items: [] } }),
     ).toBeNull();
+  });
+
+  it("le titre court est le même depuis la v2 et depuis la lecture", () => {
+    const published = strength(80);
+    expect(sessionHeadline(published)).toBe(blocksHeadline(readStoredSession(published)!));
   });
 });

@@ -157,17 +157,12 @@ describe("durée d'une séance en minutes, toutes disciplines (recette du 11/11/
   });
 });
 
-// Allures écrites comme les apps de sport (règle d'Antonino du 16/11) : « 4:30–4:40 /km », jamais
-// « @4:30-4:40 » ni sans unité, aussi dans le résumé d'une séance de course.
-describe("résumé d'une séance de course : l'allure avec son unité", () => {
-  it("« 50 min · 4:30–4:40 /km »", () => {
-    const session = running(50);
-    if (session.content.discipline !== "running") throw new Error("course attendue");
-    const steps = session.content.items.flatMap((item) =>
-      item.kind === "repeat" ? item.steps : item.kind === "step" ? [item] : [],
-    );
-    const headline = sessionHeadline({ ...session, content: { ...session.content, items: steps } });
-    expect(headline).toMatch(/\d:\d{2}(–\d:\d{2})? \/km$/);
+// Le même titre court partout (programme en blocs, tranche 1) : la durée enregistrée, puis la distance
+// estimée ; jamais d'allure « @ ».
+describe("résumé d'une séance de course : la durée et la distance estimée", () => {
+  it("« ≈ 50 min · 8,3 km »", () => {
+    const headline = sessionHeadline(running(50));
+    expect(headline).toBe("≈ 50 min · 8,3 km");
     expect(headline).not.toContain("@");
   });
 });
@@ -221,12 +216,9 @@ describe("séance de musculation reprise de la v1", () => {
     ]);
   });
 
-  it("sans exercice structuré : ni « 0 exercice » ni « 0 série », la durée et les blocs", () => {
+  it("sans exercice structuré : ni « 0 exercice » ni « 0 série », la durée seule", () => {
     const upgraded = upgradeV1Session(v1, "s1-1");
-    expect(sessionHeadline(upgraded)).toBe("60 min");
-    expect(sessionStats(upgraded)).toEqual([
-      { label: "Durée", value: "≈ 60 min" },
-      { label: "Blocs", value: "1" },
-    ]);
+    expect(sessionHeadline(upgraded)).toBe("≈ 60 min");
+    expect(sessionStats(upgraded)).toEqual([{ label: "Durée", value: "≈ 60 min" }]);
   });
 });

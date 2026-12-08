@@ -67,7 +67,7 @@ describe("PDF Agenda du programme", () => {
     const [tuesday] = week.days[1]!.sessions;
     expect(tuesday).toMatchObject({
       discipline: "hyrox",
-      fiche: { summary: "3 tours · 43 min", anchor: null, page: null },
+      fiche: { summary: "≈ 43 min · 4 km", anchor: null, page: null },
     });
     // Musculation (décision d'Antonino du 28/11, remplace celle du 16/11) : sa fiche détaille tout ;
     // la carte de la semaine ne garde que son nom et le renvoi à la fiche.

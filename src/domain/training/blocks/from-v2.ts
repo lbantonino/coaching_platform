@@ -360,6 +360,8 @@ export type ReadSession = {
   fixedTime?: string;
   athleteCanMove: boolean;
   coachSessionId?: string;
+  // Date figée du rendez-vous du coach (v2 et v3) : l'agenda retrouve la séance réelle de la semaine.
+  coachDate?: string;
   content: SessionContentV3;
 };
 
@@ -387,7 +389,9 @@ export function readStoredSession(value: unknown): ReadSession | null {
       ...(session.fixedDay ? { fixedDay: session.fixedDay } : {}),
       ...(session.fixedTime ? { fixedTime: session.fixedTime } : {}),
       athleteCanMove: session.athleteCanMove,
-      ...(session.withCoach ? { coachSessionId: session.withCoach.coachSessionId } : {}),
+      ...(session.withCoach
+        ? { coachSessionId: session.withCoach.coachSessionId, coachDate: session.withCoach.date }
+        : {}),
       content,
     };
   }

@@ -109,7 +109,7 @@ describe("PDF unique du programme : un seul sommaire", () => {
 
     const hyroxCard = hyroxDay.sessions[0]!;
     expect(hyroxCard.fiche).toEqual({
-      summary: "3 tours · 43 min",
+      summary: "≈ 43 min · 4 km",
       anchor: "sheet-circuit-stations",
       page: fichePage("sheet-circuit-stations"),
     });

@@ -1,6 +1,6 @@
 "use client";
 
-import { ChevronDown, MessageSquareQuote, Pencil, UserRound } from "lucide-react";
+import { ChevronDown, Pencil, UserRound } from "lucide-react";
 import Link from "next/link";
 import {
   createContext,
@@ -13,26 +13,29 @@ import {
   type SetStateAction,
 } from "react";
 
-import { disciplineLabels, disciplineStyles, type Discipline } from "@/domain/training/discipline";
+import { disciplineStyles, type Discipline } from "@/domain/training/discipline";
 import { ProgramPdfButton } from "@/components/programs/program-pdf-button";
 import { SessionCardsView } from "@/components/programs/session-cards";
 import { SessionLine } from "@/components/programs/session-line";
-import type { SessionCard } from "@/domain/training/session-cards";
-import type { CardLine } from "@/domain/training/card-lines";
-import type { ProgramSessionContent } from "@/domain/training/program-session";
+import type { CardLine, SessionCard } from "@/domain/training/blocks/cards";
+import type { ReadSession } from "@/domain/training/blocks/from-v2";
+import { disciplineOfSport, sportLabels } from "@/domain/training/blocks/schema";
+import { blocksHeadline } from "@/domain/training/blocks/text";
 
 // Séances d'une semaine dans l'agenda du programme (maquette 2c, AGD-01 à 04, D-157) : cartes
 // colorées côte à côte (ordinateur) ou l'une sous l'autre (téléphone), avec leurs lignes de détail.
 // Un appui déplie la séance : sous la rangée sur ordinateur, en place sur téléphone ; une seule à la
-// fois. Le détail : ses blocs, écrits ligne par ligne (jamais de graphique), et le conseil du coach.
+// fois. Le détail : ses blocs, écrits ligne par ligne (jamais de graphique) ; le conseil du coach est
+// la dernière carte, « Conseil ».
 
 export type WeekSessionView = {
   id: string;
   slot: number;
   // « Modifier la séance » : son éditeur (edit-href.ts).
   editHref: string;
-  content: ProgramSessionContent;
-  // Lignes de la carte (card-lines.ts) : une info par ligne, le bloc répété groupé.
+  // La séance figée, lue en blocs quelle que soit sa version.
+  session: ReadSession;
+  // Lignes de la carte (blockLines) : une info par ligne, le bloc répété groupé.
   lines: CardLine[];
   // « Mardi 3 » en jours fixes (ou le jour du rendez-vous du coach).
   dayLabel: string | null;
@@ -45,16 +48,14 @@ export type WeekSessionView = {
   coach: { label: string; today: boolean; href: string | null } | null;
   // « Semaine 2 · 2 nov. – 8 nov. · au jour choisi par Inès ».
   context: string;
-  // Le détail en cartes (session-cards.ts, D-187) : depuis la version publiée structurée, sinon la v1.
+  // Le détail en cartes (blockCards, D-187).
   cards: SessionCard[];
 };
 
-const discipline = (content: ProgramSessionContent): Discipline => content.discipline ?? "hybrid";
-
-// Une ligne de carte : le composant commun aux cartes et au détail des séances (session-line.tsx).
-function CardItem({ text, discipline }: { text: string; discipline: Discipline }) {
-  return <SessionLine text={text} discipline={discipline} />;
-}
+// La couleur suit le sport de la séance ; le nom, celui écrit à la main pour un autre sport.
+const discipline = (session: ReadSession): Discipline => disciplineOfSport(session.content.sport);
+const sportName = (session: ReadSession): string =>
+  session.content.sportName ?? sportLabels[session.content.sport];
 
 function SessionDetail({
   session,
@@ -69,8 +70,8 @@ function SessionDetail({
   pdfBase: string;
   weekIndex: number;
 }) {
-  const { content } = session;
-  const kind = discipline(content);
+  const read = session.session;
+  const kind = discipline(read);
   const styles = disciplineStyles[kind];
   return (
     <div className="flex flex-col gap-4 rounded-[18px] bg-surface-2 p-4 lg:p-5">
@@ -79,17 +80,16 @@ function SessionDetail({
           <span
             className={`text-[11.5px] font-semibold tracking-[0.05em] uppercase ${styles.text}`}
           >
-            {disciplineLabels[kind]} · Séance {session.slot} sur {count}
+            {sportName(read)} · Séance {session.slot} sur {count}
           </span>
           <h4 className="text-[22px] leading-[1.15] font-bold tracking-[-0.02em] text-text lg:text-[24px]">
-            {content.title}
+            {read.title}
           </h4>
           <p className="text-[13px] text-muted">{session.context}</p>
         </div>
         <div className="flex shrink-0 items-center gap-2">
           <span className="text-[13px] whitespace-nowrap text-muted max-lg:hidden">
-            {content.steps.length} bloc{content.steps.length > 1 ? "s" : ""} · ≈{" "}
-            {content.durationMinutes} min
+            {blocksHeadline(read)}
           </span>
           {/* Téléphone aussi (revue MVP du 13/11, B14) : 44 px de cible. */}
           <ProgramPdfButton
@@ -112,17 +112,6 @@ function SessionDetail({
         {/* La séance en cartes, la même vue que la page du programme (D-187). */}
         <SessionCardsView cards={session.cards} discipline={kind} onTint />
         <div className="flex flex-col gap-3">
-          {content.coachTips ? (
-            <div className="flex items-start gap-3 rounded-[14px] bg-surface p-4">
-              <span className="grid size-8 shrink-0 place-items-center rounded-full bg-cta text-on-cta">
-                <MessageSquareQuote aria-hidden size={15} strokeWidth={2} />
-              </span>
-              <span className="flex flex-col gap-1">
-                <span className="text-[13.5px] font-semibold text-text">Conseil du coach</span>
-                <span className="text-[13.5px] leading-[1.5] text-text-2">{content.coachTips}</span>
-              </span>
-            </div>
-          ) : null}
           {/* La page d'une séance a été retirée (décision d'Antonino du 10/11) : on modifie la
               séance directement dans son éditeur. */}
           <Link
@@ -186,7 +175,7 @@ export function WeekSessionCards({
         className="m-0 grid list-none grid-cols-1 gap-2 p-0 lg:grid-cols-[repeat(var(--n),minmax(0,1fr))] lg:gap-2.5"
       >
         {sessions.map((session) => {
-          const kind = discipline(session.content);
+          const kind = discipline(session.session);
           const styles = disciplineStyles[kind];
           const isOpen = open === session.id;
           return (
@@ -221,7 +210,7 @@ export function WeekSessionCards({
                     type="button"
                     onClick={() => toggle(session.id)}
                     aria-expanded={isOpen}
-                    aria-label={`${isOpen ? "Replier" : "Déplier"} la séance ${session.slot} : ${session.content.title}`}
+                    aria-label={`${isOpen ? "Replier" : "Déplier"} la séance ${session.slot} : ${session.session.title}`}
                     className="ml-auto grid size-9 place-items-center rounded-[10px] bg-surface/70 text-text transition-colors duration-150 after:absolute after:inset-0 after:rounded-[inherit] hover:bg-surface lg:size-[26px] lg:rounded-[8px]"
                   >
                     <ChevronDown
@@ -238,18 +227,20 @@ export function WeekSessionCards({
                   </span>
                 ) : null}
                 <span className="text-[15px] leading-[1.3] font-semibold [overflow-wrap:anywhere] text-text lg:text-[14.5px]">
-                  {session.content.title}
+                  {session.session.title}
                 </span>
                 <span className="-mt-1 text-[12.5px] leading-[1.4] text-text-2">
-                  <span className={`font-semibold ${styles.text}`}>{disciplineLabels[kind]}</span> ·{" "}
-                  {session.content.sessionType}
+                  <span className={`font-semibold ${styles.text}`}>
+                    {sportName(session.session)}
+                  </span>{" "}
+                  · {session.session.sessionType}
                 </span>
                 {session.lines.length > 0 ? (
                   // Tout se lit : le texte passe à la ligne au lieu d'être coupé (« … »).
                   <span className="flex flex-col gap-1 border-t border-line pt-2.5 text-[12px] leading-[1.4] font-normal [overflow-wrap:anywhere] text-text lg:text-[11.5px]">
                     {session.lines.map((line, i) =>
                       line.kind === "line" ? (
-                        <CardItem key={i} text={line.text} discipline={kind} />
+                        <SessionLine key={i} line={line} />
                       ) : (
                         // Bloc répété : « 4 × » puis, derrière un trait, l'effort et la récup qui le
                         // suit, pour lire que la récup fait partie de chaque répétition. Un bloc Hyrox
@@ -265,8 +256,8 @@ export function WeekSessionCards({
                               aria-hidden
                               className={`absolute inset-y-0 left-[1.5px] w-0.5 rounded-full opacity-50 ${styles.dot}`}
                             />
-                            {line.lines.map((text, j) => (
-                              <CardItem key={j} text={text} discipline={kind} />
+                            {line.lines.map((inner, j) => (
+                              <SessionLine key={j} line={inner} />
                             ))}
                           </span>
                         </span>

@@ -1,5 +1,7 @@
 import type { ReactNode } from "react";
 
+import { blockCards } from "@/domain/training/blocks/cards";
+import { blocksOfSession } from "@/domain/training/blocks/from-v2";
 import { disciplineLabels, disciplineStyles, type Discipline } from "@/domain/training/discipline";
 import { sessionCards, type SessionCard } from "@/domain/training/session-cards";
 import type { SessionBody } from "@/domain/training/session-v2";
@@ -140,11 +142,14 @@ export function SessionDetailView({
   );
 }
 
-// Le modèle d'une séance structurée (brouillon, modèle de séance).
+// Le modèle d'une séance structurée (brouillon, modèle de séance). En lecture seule (page d'un modèle,
+// aperçus), les cartes se lisent en blocs ; l'ancien éditeur (cartes à actions) garde ses cartes v2
+// jusqu'à la tranche 2, car leurs chemins pointent dans la séance v2.
 export function sessionDetailModel(
   session: SessionBody,
   variant: "panel" | "page",
   { position, week }: Place,
+  editable = false,
 ): SessionDetailModel {
   const discipline = session.content.discipline;
   return {
@@ -162,7 +167,7 @@ export function sessionDetailModel(
         ? [session.sessionType, week].filter(Boolean).join(" · ")
         : `${session.sessionType} · ${sessionHeadline(session)}`,
     stats: sessionStats(session),
-    cards: sessionCards(session.content),
+    cards: editable ? sessionCards(session.content) : blockCards(blocksOfSession(session)),
   };
 }
 
@@ -190,7 +195,7 @@ export function SessionDetail({
 } & Place) {
   return (
     <SessionDetailView
-      model={sessionDetailModel(session, variant, place)}
+      model={sessionDetailModel(session, variant, place, Boolean(actions || editing))}
       variant={variant}
       actions={actions}
       editing={editing}

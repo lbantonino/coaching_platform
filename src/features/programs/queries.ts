@@ -4,15 +4,10 @@ import { z } from "zod";
 
 import type { Discipline } from "@/domain/training/discipline";
 import { HYROX_DIVISIONS, type HyroxDivision } from "@/domain/training/program-plan";
-import { parseProgramSession, type ProgramSessionContent } from "@/domain/training/program-session";
+import { readStoredSession, type ReadSession } from "@/domain/training/blocks/from-v2";
+import { blocksHeadline } from "@/domain/training/blocks/text";
 import { weekdayOf } from "@/domain/training/scheduling";
-import {
-  publishedSessionSchema,
-  type PublishedSession,
-  type SessionMoment,
-  type Weekday,
-} from "@/domain/training/session-v2";
-import { sessionHeadline } from "@/domain/training/session-view";
+import type { SessionMoment, Weekday } from "@/domain/training/session-v2";
 import {
   orderForDashboard,
   pickCurrentProgram,
@@ -37,7 +32,8 @@ export type ProgramSessionCard = {
   key: string;
   weekIndex: number;
   slotIndex: number;
-  content: ProgramSessionContent;
+  // La séance figée, lue en blocs quelle que soit sa version (v1, v2 ou v3) : cartes, fiches PDF.
+  session: ReadSession;
   // Résumé d'une ligne (« 65 min · zone 2 », « 5 × 2 min · ≈ 45 min ») et jour : fixé (jours fixes)
   // ou celui du rendez-vous du coach ; null en « dans l'ordre ».
   headline: string;
@@ -54,9 +50,6 @@ export type ProgramSessionCard = {
     status: "ok" | "deleted" | "absent";
     moved: boolean;
   } | null;
-  // La séance structurée (v2) telle que publiée ; null pour une publication v1 (texte). Sert aux
-  // fiches PDF (séries, charges, repos).
-  published: PublishedSession | null;
 };
 
 export type ProgramWeek = {
@@ -201,19 +194,15 @@ async function readPublication(
     };
   });
   for (const row of rows ?? []) {
-    const content = parseProgramSession(row.session_json);
+    // Une séance illisible est écartée plutôt qu'affichée de travers.
+    const session = readStoredSession(row.session_json);
     const week = weeks[row.week_index - 1];
-    if (content && week) {
-      // v2 : le jour, le rendez-vous et le résumé viennent de la séance structurée.
-      const v2 = publishedSessionSchema.safeParse(row.session_json);
-      const session = v2.success ? v2.data : null;
-      // Séance avec le coach (v2 : withCoach.coachSessionId et sa date figée ; v1 : seulement
-      // l'identifiant) : le rendez-vous réel de la semaine, lu dans l'agenda (B3, B4).
-      const coachSessionId = session
-        ? (session.withCoach?.coachSessionId ?? null)
-        : (content.withCoach?.sessionId ?? null);
+    if (session && week) {
+      // Séance avec le coach : le rendez-vous réel de la semaine, lu dans l'agenda depuis l'identifiant
+      // et la date figés dans la séance (B3, B4).
+      const coachSessionId = session.coachSessionId ?? null;
       const meeting = coachSessionId
-        ? findCoachMeeting(coachById.get(coachSessionId), week, session?.withCoach?.date ?? null)
+        ? findCoachMeeting(coachById.get(coachSessionId), week, session.coachDate ?? null)
         : null;
       const real = meeting?.status === "ok" ? meeting : null;
       week.sessions.push({
@@ -221,17 +210,16 @@ async function readPublication(
         key: row.source_session_key,
         weekIndex: row.week_index,
         slotIndex: row.slot_index,
-        content,
-        headline: session ? sessionHeadline(session) : `${content.durationMinutes} min`,
-        day: real ? weekdayOf(real.date) : coachSessionId ? null : (session?.fixedDay ?? null),
-        time: real ? real.time : coachSessionId ? null : (session?.fixedTime ?? null),
-        moment: session?.moment ?? null,
+        session,
+        headline: blocksHeadline(session),
+        day: real ? weekdayOf(real.date) : coachSessionId ? null : (session.fixedDay ?? null),
+        time: real ? real.time : coachSessionId ? null : (session.fixedTime ?? null),
+        moment: session.moment ?? null,
         coachDate: real?.date ?? null,
         coach:
           coachSessionId && meeting
             ? { sessionId: coachSessionId, status: meeting.status, moved: real?.moved ?? false }
             : null,
-        published: session,
       });
     }
   }
