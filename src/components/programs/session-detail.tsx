@@ -1,3 +1,4 @@
+import { isBlocksContent, sessionDiscipline } from "@/domain/training/blocks/session";
 import type { ReactNode } from "react";
 
 import { blockCards } from "@/domain/training/blocks/cards";
@@ -151,7 +152,7 @@ export function sessionDetailModel(
   { position, week }: Place,
   editable = false,
 ): SessionDetailModel {
-  const discipline = session.content.discipline;
+  const discipline = sessionDiscipline(session.content);
   return {
     discipline,
     title: session.title,
@@ -167,7 +168,10 @@ export function sessionDetailModel(
         ? [session.sessionType, week].filter(Boolean).join(" · ")
         : `${session.sessionType} · ${sessionHeadline(session)}`,
     stats: sessionStats(session),
-    cards: editable ? sessionCards(session.content) : blockCards(blocksOfSession(session)),
+    cards:
+      editable && !isBlocksContent(session.content)
+        ? sessionCards(session.content)
+        : blockCards(blocksOfSession(session)),
   };
 }
 

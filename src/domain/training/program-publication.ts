@@ -1,3 +1,4 @@
+import { v2Content } from "./blocks/session";
 import { hrZoneRange, kgFromPercent, type OneRepMax } from "./aims";
 import { officialLoadKg, type AthleteSex } from "./hyrox-official";
 import { BLANK_EXERCISE_NAME, BLANK_SESSION_TITLE } from "./plan-edit";
@@ -142,6 +143,9 @@ export type Publication = {
 };
 
 function publishedSession(session: SessionDraft, ctx: AimContext): PublishedSession {
+  const content = v2Content(session.content);
+  // Tranche 2 : la publication en blocs arrive à la tâche 6 ; d'ici là, validateForPublish refuse.
+  if (!content) throw new Error("Séance en blocs : publication pas encore prise en charge.");
   return {
     schemaVersion: 2,
     title: session.title,
@@ -149,7 +153,7 @@ function publishedSession(session: SessionDraft, ctx: AimContext): PublishedSess
     durationMinutes: session.durationMinutes,
     ...(session.objective ? { objective: session.objective } : {}),
     ...(session.coachTip ? { coachTip: session.coachTip } : {}),
-    content: freezeContent(session.content, ctx),
+    content: freezeContent(content, ctx),
     ...(session.fixedDay ? { fixedDay: session.fixedDay } : {}),
     ...(session.fixedTime ? { fixedTime: session.fixedTime } : {}),
     ...(session.moment ? { moment: session.moment } : {}),
@@ -221,7 +225,8 @@ export type PublishIssue = {
     | "hr_without_max"
     | "coach_session_missing"
     | "coach_date_mismatch"
-    | "incomplete_session";
+    | "incomplete_session"
+    | "blocks_not_publishable";
   message: string;
   weekIndex?: number;
   sessionKey?: string;
@@ -242,6 +247,7 @@ const ISSUE_GROUPS: Record<PublishIssue["code"], (count: number) => string> = {
   coach_session_missing: (n) => `${n} rendez-vous du coach n'existent plus.`,
   coach_date_mismatch: (n) => `${n} rendez-vous du coach hors de leur semaine.`,
   incomplete_session: (n) => `${n} séances à compléter.`,
+  blocks_not_publishable: (n) => `${n} séances en blocs ne se publient pas encore.`,
 };
 
 export function groupPublishIssues(issues: PublishIssue[]): PublishIssue[] {
@@ -360,9 +366,19 @@ export function validateForPublish(draft: ProgramDraft, ctx: PublishContext): Pu
     }
     // Revue MVP du 13/11 (C24) : une séance ajoutée puis jamais remplie part telle quelle chez le
     // sportif (« Nouvelle séance », « Exercice à choisir »).
+    const v2 = v2Content(session.content);
+    if (!v2) {
+      issues.push({
+        level: "blocking",
+        code: "blocks_not_publishable",
+        ...where,
+        message: `${label} : séance au nouveau format en blocs, publication bientôt disponible.`,
+      });
+      continue;
+    }
     const blankExercise =
-      session.content.discipline === "strength" &&
-      strengthExercises(session.content).some(
+      v2.discipline === "strength" &&
+      strengthExercises(v2).some(
         (exercise) => exercise.name === BLANK_EXERCISE_NAME && !exercise.exerciseId,
       );
     if (session.title === BLANK_SESSION_TITLE || blankExercise) {
@@ -373,7 +389,7 @@ export function validateForPublish(draft: ProgramDraft, ctx: PublishContext): Pu
         message: `${label} : séance à compléter${blankExercise ? " (exercice à choisir)" : ""}.`,
       });
     }
-    const { content } = session;
+    const content = v2;
     if (content.discipline === "strength") {
       const missing = strengthExercises(content).some(
         (exercise) =>

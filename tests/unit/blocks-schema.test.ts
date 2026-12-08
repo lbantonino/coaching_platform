@@ -6,13 +6,13 @@ import {
   disciplineOfSport,
   eachBlock,
   exerciseSchema,
-  publishedSessionV3Schema,
   setSchema,
   stepSchema,
   type Block,
   type Group,
   type Step,
 } from "@/domain/training/blocks/schema";
+import { publishedSessionV3Schema } from "@/domain/training/session-v2";
 
 // Format v3 « en blocs » (programme en blocs, tranche 1) : une séance = une suite de blocs typés,
 // imbricables sur 3 niveaux de groupes, 40 blocs au premier niveau, 150 en tout.

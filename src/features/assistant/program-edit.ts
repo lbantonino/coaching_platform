@@ -1,3 +1,7 @@
+import { detailLines } from "@/domain/training/blocks/cards";
+import { asBlocksContent } from "@/domain/training/blocks/from-v2";
+import { isBlocksContent, sessionDiscipline, v2Content } from "@/domain/training/blocks/session";
+import { partsText } from "@/domain/training/blocks/text";
 import { z } from "zod";
 
 import { DISCIPLINES, disciplineLabels } from "@/domain/training/discipline";
@@ -99,7 +103,7 @@ export function outlineDraft(plan: AnyPlan, meta: { revision: number; status: st
       seances: week.sessions.map((session) => ({
         cle: session.key,
         titre: session.title,
-        discipline: session.content.discipline,
+        discipline: sessionDiscipline(session.content),
         ...(session.fixedDay ? { jour: session.fixedDay } : {}),
         ...(session.fixedTime ? { heure: session.fixedTime } : {}),
         ...(session.moment ? { moment: session.moment } : {}),
@@ -259,7 +263,21 @@ const AIM_WORDS = { pace: "allure", hr: "zones de FC", kg: "kg", pct: "% du max"
 // étape de course et sa cible), pour que rien ne change sans se voir (relecture n°2).
 // Les allures écrites comme dans l'app (« 400 m · 5:00 /km », 16/11), jamais « @5:00 min/km ».
 function viewLines(session: Pick<SessionBody, "content">): string[] {
-  return sessionSteps(session)
+  const content = v2Content(session.content);
+  // Une séance déjà en blocs (tranche 2) : ses lignes de détail, comme le PDF.
+  if (!content) {
+    return detailLines(asBlocksContent(session.content))
+      .flatMap((line) =>
+        line.kind === "line"
+          ? [partsText(line.parts)]
+          : [
+              line.kind === "repeat" ? `Répéter ×${line.times}` : line.label,
+              ...line.lines.map((inner) => partsText(inner.parts)),
+            ],
+      )
+      .map(appPaces);
+  }
+  return sessionSteps({ content })
     .flatMap((step) =>
       step.repeat
         ? [`${step.title} : ${step.repeat.lines.join(" + ")}`, ...step.lines]
@@ -385,6 +403,10 @@ export function applyProgramEdits<T extends AnyPlan>(
       case "modifier_seance": {
         const found = find(edit.cle);
         if (!found) return noSession(edit.cle);
+        // Tranche 2 : l'assistant n'écrit pas encore les blocs (tranche 7) ; l'éditeur s'en charge.
+        if (isBlocksContent(found.session.content)) {
+          return fail("Cette séance est au nouveau format en blocs : modifie-la dans l'éditeur.");
+        }
         const label = labelOf(found.week.index);
         const next: SessionDraft = { ...found.session, ...placedBody(edit.seance, found.session) };
         current = replaceSession(current, next);
@@ -855,7 +877,10 @@ export const programEditsToolSchema = (() => {
     },
   }) as Record<string, unknown>;
   delete json.$schema;
-  return json;
+  // Les blocs (schéma récursif, tranche 2) partent dans $defs ; la séance remplacée par
+  // SESSION_FORMAT n'y renvoie plus : on retire ces définitions orphelines.
+  const { $defs, ...rest } = json;
+  return $defs && !JSON.stringify(rest).includes('"$ref"') ? rest : json;
 })();
 
 type EditTarget = "programme" | "modele";

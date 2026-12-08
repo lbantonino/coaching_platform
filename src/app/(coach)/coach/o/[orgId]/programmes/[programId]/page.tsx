@@ -1,3 +1,4 @@
+import { sessionDiscipline } from "@/domain/training/blocks/session";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
@@ -115,7 +116,7 @@ async function Program({
   // de la musculation (fiches des exercices du programme seulement).
   const exerciseIds = planExerciseIds(draft);
   const hasStrength = draft.weeks.some((week) =>
-    week.sessions.some((session) => session.content.discipline === "strength"),
+    week.sessions.some((session) => sessionDiscipline(session.content) === "strength"),
   );
   const [maxes, library] = await Promise.all([
     hasStrength ? loadStrengthMaxes(supabase, organizationId, program.athleteId) : {},

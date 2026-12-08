@@ -27,7 +27,14 @@ import { quickFill } from "@/domain/training/strength-edit";
 import { findCoachMeeting, meetingResolver } from "@/features/agenda/coach-meeting";
 import { createProgramInputSchema } from "@/features/programs/schemas";
 
-import { draft, hyroxSession, runningSession, strengthSession } from "./fixtures/program-v2";
+import {
+  draft,
+  hyroxSession,
+  runningSession,
+  strengthSession,
+  v2,
+  type V2Draft,
+} from "./fixtures/program-v2";
 import { demoProgram, editStrength } from "./pdf-fixtures";
 
 // Revue MVP du 13/11 : les règles corrigées (C1, C2, C5, C6, C12, C14, C15, C23, C24, B1 à B5),
@@ -37,9 +44,9 @@ const COACH = "ca000000-0000-4000-8000-000000000206";
 const EXERCISE = "8a5f1c3e-3a4b-5c6d-8e9f-0a1b2c3d4e5f";
 // La séance telle que figée dans une publication (la clé n'y est pas : elle va dans sa ligne).
 const published = (session: SessionDraft): PublishedSession => {
-  const rest: Partial<SessionDraft> = { ...session };
+  const rest: Partial<V2Draft> = { ...v2(session) };
   delete rest.key;
-  return { schemaVersion: 2, ...(rest as Omit<SessionDraft, "key">) };
+  return { schemaVersion: 2, ...(rest as Omit<V2Draft, "key">) };
 };
 
 describe("C1 : jusqu'à 14 séances par semaine dès la création", () => {

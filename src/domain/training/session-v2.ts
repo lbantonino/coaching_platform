@@ -1,6 +1,10 @@
 import { z } from "zod";
 
+import { blocksContentSchema } from "./blocks/schema";
 import { PACE_MAX_SEC_PER_KM, PACE_MIN_SEC_PER_KM } from "./pace";
+import { HYROX_STATIONS, itemIdSchema } from "./session-ids";
+
+export { itemIdSchema };
 
 // Contenu STRUCTURÉ d'une séance de programme, schéma v2 (D-155, 09/11/2026) : ce qu'écrivent les
 // éditeurs de séance Running (04), Musculation (05) et Hyrox (06). Il vit dans le brouillon d'un
@@ -16,8 +20,6 @@ const text = (max: number) => z.string().trim().min(1).max(max);
 // Éléments d'une séance (étapes, exercices, blocs) : au-delà, la séance ne s'enregistre plus, les
 // éditeurs n'en ajoutent donc pas davantage.
 export const SESSION_ITEMS_MAX = 40;
-// Identifiant local d'un élément (étape, exercice, bloc), unique dans la séance.
-export const itemIdSchema = z.string().regex(/^[A-Za-z0-9_-]{1,40}$/);
 const seconds = (max: number) => z.number().int().min(1).max(max);
 const paceSecPerKm = z.number().int().min(PACE_MIN_SEC_PER_KM).max(PACE_MAX_SEC_PER_KM);
 
@@ -205,18 +207,7 @@ export const strengthContentSchema = z.object({
 // Hyrox (06) : blocs (format, tours, repos, temps cible, limite) et leurs lignes.
 // Course en min/km, ergomètres en min/500 m : jamais mélangés (BR-16).
 // ---------------------------------------------------------------------------
-// Les 8 stations, dans l'ordre officiel (règlement HYROX 26/27).
-export const HYROX_STATIONS = [
-  "skierg",
-  "sled_push",
-  "sled_pull",
-  "burpee_broad_jumps",
-  "rowing",
-  "farmers_carry",
-  "sandbag_lunges",
-  "wall_balls",
-] as const;
-export type HyroxStation = (typeof HYROX_STATIONS)[number];
+export { HYROX_STATIONS, type HyroxStation } from "./session-ids";
 
 const pacePer500m = z.number().int().min(60).max(300);
 
@@ -314,6 +305,11 @@ export const sessionContentSchema = z.discriminatedUnion("discipline", [
   hybridContentSchema,
 ]);
 
+// Le contenu d'une séance du brouillon ou d'un modèle (tranche 2 du programme en blocs) : la v2 par
+// discipline, ou le format en blocs (v3, blocks/schema.ts). Une séance v2 passe en v3 à sa première
+// modification dans l'éditeur en blocs ; les lecteurs lisent les deux (blocks/from-v2.ts).
+export const anySessionContentSchema = z.union([sessionContentSchema, blocksContentSchema]);
+
 // ---------------------------------------------------------------------------
 // L'enveloppe d'une séance : ce qui est commun aux trois éditeurs.
 // ---------------------------------------------------------------------------
@@ -343,7 +339,7 @@ export const sessionBodySchema = z.object({
   durationMinutes: z.number().int().min(5).max(600),
   objective: text(200).optional(),
   coachTip: text(1000).optional(),
-  content: sessionContentSchema,
+  content: anySessionContentSchema,
 });
 
 export const sessionDraftSchema = sessionBodySchema.extend({
@@ -370,6 +366,7 @@ export const sessionDraftSchema = sessionBodySchema.extend({
 // Une séance figée dans une publication (publication_sessions.session_json).
 export const publishedSessionSchema = sessionBodySchema.extend({
   schemaVersion: z.literal(2),
+  content: sessionContentSchema,
   fixedDay: z.enum(WEEKDAYS).optional(),
   fixedTime: hhmm.optional(),
   moment: z.enum(SESSION_MOMENTS).optional(),
@@ -378,6 +375,16 @@ export const publishedSessionSchema = sessionBodySchema.extend({
     .object({ coachSessionId: z.uuid(), date: z.iso.date(), time: hhmm.optional() })
     .optional(),
 });
+
+// Une séance publiée au format en blocs (tranche 2 : toute nouvelle publication).
+export const publishedSessionV3Schema = publishedSessionSchema.extend({
+  schemaVersion: z.literal(3),
+  // Le brouillon accepte une séance vide ; une séance publiée a toujours au moins un bloc.
+  content: blocksContentSchema.refine((content) => content.items.length > 0, {
+    message: "Une séance publiée a au moins un bloc.",
+  }),
+});
+export type PublishedSessionV3 = z.infer<typeof publishedSessionV3Schema>;
 
 export type TextBlock = z.infer<typeof textBlockSchema>;
 export type RunStep = z.infer<typeof runStepSchema>;
@@ -408,6 +415,7 @@ export type HyroxLine = z.infer<typeof hyroxLineSchema>;
 export type HyroxBlock = z.infer<typeof hyroxBlockSchema>;
 export type HyroxContent = z.infer<typeof hyroxContentSchema>;
 export type SessionContent = z.infer<typeof sessionContentSchema>;
+export type AnySessionContent = z.infer<typeof anySessionContentSchema>;
 export type SessionDiscipline = SessionContent["discipline"];
 export type SessionBody = z.infer<typeof sessionBodySchema>;
 export type SessionDraft = z.infer<typeof sessionDraftSchema>;

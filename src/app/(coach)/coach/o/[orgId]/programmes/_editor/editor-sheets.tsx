@@ -507,6 +507,7 @@ const ISSUE_HINTS: Record<PublishIssue["code"], string> = {
   coach_date_mismatch:
     "Les dates du programme ont changé : vérifie le rendez-vous dans l'Agenda, ou les dates.",
   incomplete_session: "Ouvre la séance pour lui donner son titre et son contenu.",
+  blocks_not_publishable: "Cette séance est au nouveau format en blocs.",
 };
 
 // Plusieurs avertissements du même genre : une seule ligne avec leur nombre (maquette 08, recette du

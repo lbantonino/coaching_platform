@@ -1,3 +1,4 @@
+import { sessionDiscipline } from "@/domain/training/blocks/session";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
@@ -56,7 +57,7 @@ async function TemplateSession({
   if (!template?.plan || template.source !== "mine") notFound();
   const found = findSession(template.plan, sessionKey);
   if (!found) notFound();
-  const isStrength = found.session.content.discipline === "strength";
+  const isStrength = sessionDiscipline(found.session.content) === "strength";
   const library = isStrength ? await listLibraryChoices(user.id, organizationId) : [];
 
   const nobody = "ton sportif";
@@ -69,7 +70,7 @@ async function TemplateSession({
     position: orderedSessions(found.week).findIndex((session) => session.key === sessionKey) + 1,
     athlete: { firstName: nobody, vmaKmh: null, hrMax: null },
     hyrox:
-      found.session.content.discipline === "hyrox"
+      sessionDiscipline(found.session.content) === "hyrox"
         ? { firstName: nobody, division: null, sex: null, inTemplate: true }
         : null,
     strength: isStrength ? { athlete: { firstName: nobody, maxes: {} }, library } : null,

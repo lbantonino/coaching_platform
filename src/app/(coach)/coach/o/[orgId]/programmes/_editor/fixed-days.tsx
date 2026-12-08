@@ -1,5 +1,7 @@
 "use client";
 
+import { sessionDiscipline } from "@/domain/training/blocks/session";
+import type { Discipline } from "@/domain/training/discipline";
 import { ChevronDown, Lock, TriangleAlert } from "lucide-react";
 import { useState } from "react";
 
@@ -63,7 +65,7 @@ const weekdayFull: Record<Weekday, string> = {
 };
 const unavailable = (context: DaysContext, day: Weekday) =>
   context.availableDays.length > 0 && !context.availableDays.includes(day);
-const pillTint: Record<SessionDraft["content"]["discipline"], string> = {
+const pillTint: Record<Discipline, string> = {
   running: "bg-[color-mix(in_srgb,var(--run-fill)_14%,var(--surface))]",
   strength: "bg-[color-mix(in_srgb,var(--strength-fill)_14%,var(--surface))]",
   hyrox: "bg-[color-mix(in_srgb,var(--hyrox-fill)_14%,var(--surface))]",
@@ -175,7 +177,7 @@ export function DayStrip({
               off && !first
                 ? "bg-[repeating-linear-gradient(135deg,var(--surface-2)_0_6px,var(--bg)_6px_12px)]"
                 : first && !several
-                  ? pillTint[first.content.discipline]
+                  ? pillTint[sessionDiscipline(first.content)]
                   : "bg-surface inset-ring inset-ring-line"
             } ${selected ? "inset-ring-[1.5px] inset-ring-violet" : ""}`}
           >
@@ -193,7 +195,7 @@ export function DayStrip({
                   type="button"
                   onClick={() => onPick(session.key)}
                   aria-label={`Séance ${n} : ${session.title}${several && sessionMoment(session) ? `, ${sessionMomentLabels[sessionMoment(session) as SessionMoment].toLowerCase()}` : ""}`}
-                  className={`flex h-6 min-w-8 items-center justify-center rounded-[8px] px-2 text-[12px] font-bold ${disciplineStyles[session.content.discipline].number}`}
+                  className={`flex h-6 min-w-8 items-center justify-center rounded-[8px] px-2 text-[12px] font-bold ${disciplineStyles[sessionDiscipline(session.content)].number}`}
                 >
                   S{n}
                 </button>
@@ -250,7 +252,7 @@ export function MiniDayStrip({ week, context }: { week: Week; context: DaysConte
             <span
               className={`grid h-[22px] w-[26px] place-items-center rounded-[7px] text-[11px] font-bold ${
                 session
-                  ? `${disciplineStyles[session.content.discipline].number}`
+                  ? `${disciplineStyles[sessionDiscipline(session.content)].number}`
                   : off
                     ? "bg-bg text-dlg-disabled"
                     : "bg-surface-2 text-dlg-disabled"
@@ -261,7 +263,7 @@ export function MiniDayStrip({ week, context }: { week: Week; context: DaysConte
             {extra.map(({ item, n }) => (
               <span
                 key={item.key}
-                className={`grid h-[22px] w-[26px] place-items-center rounded-[7px] text-[11px] font-bold ${disciplineStyles[item.content.discipline].number}`}
+                className={`grid h-[22px] w-[26px] place-items-center rounded-[7px] text-[11px] font-bold ${disciplineStyles[sessionDiscipline(item.content)].number}`}
               >
                 {n}
               </span>
@@ -638,7 +640,7 @@ function Heading({
   position: number;
   week: number;
 }) {
-  const discipline = session.content.discipline;
+  const discipline = sessionDiscipline(session.content);
   return (
     <div className="flex flex-col gap-[3px]">
       <span
@@ -757,7 +759,7 @@ export function ProposeDaysDialog({
           </div>
           <ul className="m-0 flex list-none flex-col overflow-hidden rounded-[14px] p-0 inset-ring inset-ring-line">
             {orderedSessions(week).map((session, index) => {
-              const discipline = session.content.discipline;
+              const discipline = sessionDiscipline(session.content);
               return (
                 <li
                   key={session.key}

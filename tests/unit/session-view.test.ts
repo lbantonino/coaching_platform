@@ -11,7 +11,7 @@ import {
   sessionSteps,
 } from "@/domain/training/session-view";
 
-import { draft, hyroxSession, runningSession, strengthSession } from "./fixtures/program-v2";
+import { draft, hyroxSession, runningSession, strengthSession, v2 } from "./fixtures/program-v2";
 import { hyrox, running, strength } from "./pdf-fixtures";
 
 const EXERCISE = "8a5f1c3e-3a4b-5c6d-8e9f-0a1b2c3d4e5f";
@@ -131,11 +131,13 @@ describe("parseProgramSession (v1 et v2)", () => {
       ],
       withCoach: { sessionId: "ca000000-0000-4000-8000-000000000002" },
     };
-    const upgraded = upgradeV1Session(v1, "s1-4", {
-      coachSessionId: "ca000000-0000-4000-8000-000000000002",
-      date: "2026-10-31",
-      time: "10:00",
-    });
+    const upgraded = v2(
+      upgradeV1Session(v1, "s1-4", {
+        coachSessionId: "ca000000-0000-4000-8000-000000000002",
+        date: "2026-10-31",
+        time: "10:00",
+      }),
+    );
     expect(upgraded.content.discipline).toBe("hyrox");
     const published = { schemaVersion: 2, ...upgraded };
     const display = parseProgramSession(JSON.parse(JSON.stringify(published)));
@@ -189,7 +191,7 @@ describe("séance de musculation reprise de la v1", () => {
   };
 
   it("l'échauffement et le retour au calme vont dans leurs champs, sans doublon", () => {
-    const upgraded = upgradeV1Session(v1, "s1-1");
+    const upgraded = v2(upgradeV1Session(v1, "s1-1"));
     if (upgraded.content.discipline !== "strength") throw new Error("musculation attendue");
     expect(upgraded.content.warmup).toBe("10 min · Cardio léger et mobilité");
     expect(upgraded.content.cooldown).toBe("5 min · Étirements doux");
@@ -207,7 +209,7 @@ describe("séance de musculation reprise de la v1", () => {
 
   it("un bloc « Échauffement » au milieu de la séance reste un bloc (l'ordre ne change pas)", () => {
     const [warmup, circuit, cooldown] = v1.steps;
-    const upgraded = upgradeV1Session({ ...v1, steps: [circuit!, warmup!, cooldown!] }, "s1-1");
+    const upgraded = v2(upgradeV1Session({ ...v1, steps: [circuit!, warmup!, cooldown!] }, "s1-1"));
     if (upgraded.content.discipline !== "strength") throw new Error("musculation attendue");
     expect(upgraded.content.warmup).toBeUndefined();
     expect(upgraded.content.items.map((item) => (item.kind === "text" ? item.title : ""))).toEqual([
@@ -217,7 +219,7 @@ describe("séance de musculation reprise de la v1", () => {
   });
 
   it("sans exercice structuré : ni « 0 exercice » ni « 0 série », la durée seule", () => {
-    const upgraded = upgradeV1Session(v1, "s1-1");
+    const upgraded = v2(upgradeV1Session(v1, "s1-1"));
     expect(sessionHeadline(upgraded)).toBe("≈ 60 min");
     expect(sessionStats(upgraded)).toEqual([{ label: "Durée", value: "≈ 60 min" }]);
   });

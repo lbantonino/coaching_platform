@@ -1,3 +1,4 @@
+import { v2 } from "./fixtures/program-v2";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -74,7 +75,7 @@ describe("voir_brouillon : lecture d'un programme", () => {
 
 // --- Task 2 : chaque geste par la fonction de l'éditeur ---------------------------------------
 const draft: ProgramDraft = { ...hybrid, startDate: "2026-11-16" };
-const at = (week: number, slot: number) => hybrid.weeks[week - 1]!.sessions[slot]!;
+const at = (week: number, slot: number) => v2(hybrid.weeks[week - 1]!.sessions[slot]!);
 const run = (edits: ProgramEdit[], plan = draft) => {
   const result = applyProgramEdits(plan, edits, { today: "2026-11-14" });
   if (!result.ok) throw new Error(result.error);
@@ -107,7 +108,7 @@ describe("moteur des opérations (même logique que l'éditeur)", () => {
 
   it("modifier une séance de course : la carte écrit l'allure comme l'app (« 5:00 /km »)", () => {
     const session = draft.weeks
-      .flatMap((week) => week.sessions)
+      .flatMap((week) => week.sessions.map((item) => v2(item)))
       .find(
         (item) =>
           item.content.discipline === "running" &&

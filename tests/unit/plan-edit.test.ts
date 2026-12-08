@@ -20,7 +20,7 @@ import {
 } from "@/domain/training/plan-edit";
 import { programDraftSchema } from "@/domain/training/program-plan";
 
-import { draft, runningSession } from "./fixtures/program-v2";
+import { draft, runningSession, v2 } from "./fixtures/program-v2";
 
 describe("opérations de l'éditeur sur les semaines", () => {
   it("ajoute une semaine vide à la fin, avec l'organisation de la précédente", () => {
@@ -103,15 +103,15 @@ describe("opérations de l'éditeur sur les phases", () => {
 
 describe("séance vide et façon de viser du programme (BR-12)", () => {
   it("Running en zones de FC : la première étape vise la Z2 ; à l'allure : sans cible", () => {
-    const hr = blankSession("running", { running: "hr", strength: "kg" });
+    const hr = v2(blankSession("running", { running: "hr", strength: "kg" }));
     const first = hr.content.discipline === "running" ? hr.content.items[0] : undefined;
     expect(first?.kind === "step" ? first.target : null).toEqual({ kind: "hr", zone: 2 });
-    const pace = blankSession("running", { running: "pace", strength: "kg" });
+    const pace = v2(blankSession("running", { running: "pace", strength: "kg" }));
     const step = pace.content.discipline === "running" ? pace.content.items[0] : undefined;
     expect(step?.kind === "step" ? step.target : "absent").toBeUndefined();
   });
   it("Musculation en % du max : l'exercice part en % (70 %)", () => {
-    const pct = blankSession("strength", { running: "pace", strength: "pct" });
+    const pct = v2(blankSession("strength", { running: "pace", strength: "pct" }));
     const exercise = pct.content.discipline === "strength" ? pct.content.items[0] : undefined;
     expect(exercise?.kind === "exercise" ? [exercise.loadMode, exercise.sets[0]?.pct] : []).toEqual(
       ["pct", 70],

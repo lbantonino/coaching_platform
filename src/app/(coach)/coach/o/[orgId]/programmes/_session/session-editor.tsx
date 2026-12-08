@@ -6,6 +6,7 @@ import { useRef, useState, useTransition } from "react";
 import { barBackClass, barBackIcon } from "@/components/layout/back-link";
 import { MobileBarTitle, phoneFabClass } from "@/components/layout/mobile-bar";
 import { SessionBlocks } from "@/components/programs/session-detail";
+import { v2Session, type V2Session } from "@/domain/training/blocks/session";
 import { MoreMenu } from "@/components/ui/more-menu";
 import { ConfirmDialog, DialogBody, Overlay } from "@/components/ui/overlay";
 import { SelectField } from "@/components/ui/select-field";
@@ -123,7 +124,8 @@ export function SessionEditor({ meta }: { meta: SessionMeta }) {
   const panelRef = useRef<HTMLElement>(null);
   useFitToScreen(panelRef);
   const found = findSession(plan, meta.sessionKey);
-  const session = found?.session ?? null;
+  // Une séance déjà en blocs s'ouvre dans le nouvel éditeur (tranche 2, tâche 10).
+  const session = found ? v2Session(found.session) : null;
   const running = session?.content.discipline === "running" ? session.content : null;
   const strength = session?.content.discipline === "strength" ? session.content : null;
   const hyrox = session?.content.discipline === "hyrox" ? session.content : null;
@@ -156,10 +158,11 @@ export function SessionEditor({ meta }: { meta: SessionMeta }) {
   }
 
   // Chaque modification recalcule la durée estimée, sauf si le coach l'a corrigée (phase 4).
-  const setSession = (change: (current: SessionDraft) => SessionDraft) =>
+  const setSession = (change: (current: V2Session<SessionDraft>) => SessionDraft) =>
     update((current) => {
       const at = findSession(current, meta.sessionKey);
-      return at ? replaceSession(current, withEstimatedDuration(change(at.session))) : current;
+      const v2 = at ? v2Session(at.session) : null;
+      return v2 ? replaceSession(current, withEstimatedDuration(change(v2))) : current;
     });
   const setRunning = (content: RunningContent) =>
     setSession((current) => ({ ...current, content }));

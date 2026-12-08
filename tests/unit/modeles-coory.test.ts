@@ -1,6 +1,7 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
+import { v2, type V2Draft } from "./fixtures/program-v2";
 import { describe, expect, it } from "vitest";
 
 import { programDraftSchema, programPlanSchema } from "@/domain/training/program-plan";
@@ -36,8 +37,8 @@ const catalog = new Map(
 );
 
 const sessions = (template: (typeof GENERATED_TEMPLATES)[number]) =>
-  template.plan.weeks.flatMap((week) => week.sessions);
-const runSteps = (session: SessionDraft): RunStep[] =>
+  template.plan.weeks.flatMap((week) => week.sessions.map((session) => v2(session)));
+const runSteps = (session: V2Draft): RunStep[] =>
   session.content.discipline === "running"
     ? session.content.items.flatMap((item) =>
         item.kind === "step" ? [item] : item.kind === "repeat" ? item.steps : [],
@@ -140,7 +141,7 @@ describe("modèles Coory générés", () => {
     }
     // 5 km, semaine 1 : 95 % d'une VMA de 13 km/h = 4:51/km (au lieu de 4:00 pour 15,8 km/h).
     const fiveK = resizePlan(GENERATED_TEMPLATES[0]!.plan, 6, aims);
-    const step = runSteps(fiveK.weeks[0]!.sessions[1]!).find((s) => s.target?.kind === "pace");
+    const step = runSteps(v2(fiveK.weeks[0]!.sessions[1]!)).find((s) => s.target?.kind === "pace");
     expect(step?.target).toMatchObject({ fromSecPerKm: 291, toSecPerKm: 291 });
   });
 

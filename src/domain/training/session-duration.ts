@@ -1,3 +1,4 @@
+import { estimateBlocks } from "./blocks/estimate";
 import { lineSeconds } from "./hyrox-edit";
 import { runningSeconds } from "./running-edit";
 import type {
@@ -156,7 +157,11 @@ export function withEstimatedDuration<T extends SessionBody & { durationManual?:
   session: T,
 ): T {
   if (session.durationManual) return session;
-  const seconds = estimatedSessionSeconds(session.content);
+  const content = session.content;
+  const seconds =
+    "format" in content
+      ? estimateBlocks(content).seconds || null
+      : estimatedSessionSeconds(content);
   if (seconds === null) return session;
   const minutes = Math.min(600, Math.max(5, Math.round(seconds / 60)));
   return minutes === session.durationMinutes ? session : { ...session, durationMinutes: minutes };

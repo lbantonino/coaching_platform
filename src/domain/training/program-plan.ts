@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import { DISCIPLINES } from "./discipline";
+import { HYROX_DIVISIONS } from "./session-ids";
 import {
   MAX_SESSIONS_PER_DAY,
   MAX_SESSIONS_PER_WEEK,
@@ -17,22 +18,7 @@ import {
 const text = (max: number) => z.string().trim().min(1).max(max);
 const weekIndex = z.number().int().min(1).max(52);
 
-// Divisions HYROX précises (règlement 26/27) : l'objectif du sportif ne dit que « open, pro, doubles,
-// relay » ; l'assistant (étape 2) demande la division exacte, pré-remplie quand c'est possible.
-// « relay » : chacun prend les charges Open de son sexe.
-export const HYROX_DIVISIONS = [
-  "women_open",
-  "men_open",
-  "women_pro",
-  "men_pro",
-  "doubles_women",
-  "doubles_men",
-  "doubles_mixed",
-  "doubles_women_pro",
-  "doubles_men_pro",
-  "relay",
-] as const;
-export type HyroxDivision = (typeof HYROX_DIVISIONS)[number];
+export { HYROX_DIVISIONS, type HyroxDivision } from "./session-ids";
 
 // Façon de viser par défaut du programme (D-153, BR-12), modifiable séance par séance.
 export const aimDefaultsSchema = z.object({

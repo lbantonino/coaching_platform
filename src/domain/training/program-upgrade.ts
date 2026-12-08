@@ -1,3 +1,4 @@
+import { sessionDiscipline } from "./blocks/session";
 import { hrZoneRange, paceRangeFromVma } from "./aims";
 import type { Discipline } from "./discipline";
 import { parseProgramSession, upgradeV1Session } from "./program-session";
@@ -13,7 +14,7 @@ import { detachCoach, plannedDate, weekdayOf, weekMonday } from "./scheduling";
 import {
   MAX_SESSIONS_PER_WEEK,
   publishedSessionSchema,
-  type SessionContent,
+  type AnySessionContent,
   type SessionDraft,
 } from "./session-v2";
 
@@ -170,8 +171,8 @@ export function draftFromPublication(source: PublicationSource): ProgramDraft | 
       session = upgradeV1Session(v1, row.key, withCoach);
     }
     disciplines.set(
-      session.content.discipline,
-      (disciplines.get(session.content.discipline) ?? 0) + 1,
+      sessionDiscipline(session.content),
+      (disciplines.get(sessionDiscipline(session.content)) ?? 0) + 1,
     );
     week.sessions.push(session);
   }
@@ -206,8 +207,9 @@ export function draftFromPublication(source: PublicationSource): ProgramDraft | 
 // ---------------------------------------------------------------------------
 export type AthleteAims = { vmaKmh: number | null; hrMax: number | null };
 
-function adaptContent(content: SessionContent, aims: AthleteAims): SessionContent {
-  if (content.discipline !== "running") return content;
+// Une séance en blocs passe telle quelle (l'évolution des valeurs arrive avec « Faire évoluer »).
+function adaptContent(content: AnySessionContent, aims: AthleteAims): AnySessionContent {
+  if ("format" in content || content.discipline !== "running") return content;
   return {
     ...content,
     items: content.items.map((item) => {

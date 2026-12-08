@@ -1,5 +1,6 @@
 "use server";
 
+import { sessionDiscipline } from "@/domain/training/blocks/session";
 import { randomUUID } from "node:crypto";
 
 import { revalidatePath } from "next/cache";
@@ -426,7 +427,9 @@ export async function loadProgramSettings(
       goal: draft.goal ?? null,
       hyrox:
         draft.discipline === "hyrox" ||
-        draft.weeks.some((week) => week.sessions.some((s) => s.content.discipline === "hyrox")),
+        draft.weeks.some((week) =>
+          week.sessions.some((s) => sessionDiscipline(s.content) === "hyrox"),
+        ),
       published: loaded.activePublication !== null,
       others: (others ?? []).map((row) => ({
         title: row.title,
@@ -600,7 +603,7 @@ export async function saveSessionAsTemplate(
       organization_id: orgId,
       origin: "coach",
       title: name.data,
-      discipline: body.data.content.discipline,
+      discipline: sessionDiscipline(body.data.content),
       session_type: body.data.sessionType,
       content_json: toJson({ ...body.data, title: name.data }),
       created_by: user.id,
@@ -654,7 +657,7 @@ export async function duplicateTemplate(
       organization_id: orgId,
       origin: "coach",
       title: template.title,
-      discipline: template.session.content.discipline,
+      discipline: sessionDiscipline(template.session.content),
       session_type: template.session.sessionType,
       content_json: toJson(template.session),
       created_by: user.id,
@@ -707,7 +710,7 @@ export async function updateTemplate(
       .from("session_templates")
       .update({
         title: body.data.title,
-        discipline: body.data.content.discipline,
+        discipline: sessionDiscipline(body.data.content),
         session_type: body.data.sessionType,
         content_json: toJson(body.data),
       })
@@ -793,7 +796,9 @@ export async function previewStart(
   let filled = 0;
   const weeks = Array.from({ length: weeksCount }, (_, i) => {
     const sessions = source[i]?.sessions ?? [];
-    const cells: (Discipline | null)[] = sessions.map((session) => session.content.discipline);
+    const cells: (Discipline | null)[] = sessions.map((session) =>
+      sessionDiscipline(session.content),
+    );
     filled += cells.length;
     while (cells.length < sessionsPerWeek) cells.push(null);
     return cells;

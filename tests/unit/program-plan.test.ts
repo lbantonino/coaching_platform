@@ -104,3 +104,42 @@ describe("planFromDraft (enregistrer comme modèle)", () => {
     expect(parsed.weeks).toHaveLength(3);
   });
 });
+
+describe("séances en blocs dans le brouillon (tranche 2)", () => {
+  const cycling = {
+    format: "blocks" as const,
+    sport: "cycling" as const,
+    items: [
+      {
+        id: "v1",
+        t: "step" as const,
+        role: "work" as const,
+        name: "Vélo",
+        measure: { type: "time" as const, seconds: 1800 },
+        target: { type: "hr" as const, zone: 2 },
+      },
+    ],
+  };
+  const withContent = (content: unknown) => {
+    const value = draft();
+    (value.weeks[0].sessions[0] as { content: unknown }).content = content;
+    return value;
+  };
+
+  it("un brouillon garde une séance en blocs", () => {
+    const parsed = programDraftSchema.parse(withContent(cycling));
+    expect(parsed.weeks[0].sessions[0].content).toMatchObject({
+      format: "blocks",
+      sport: "cycling",
+      items: [{ id: "v1", t: "step" }],
+    });
+  });
+  it("séance en blocs vide acceptée", () => {
+    const empty = { format: "blocks", sport: "running", items: [] };
+    expect(programDraftSchema.safeParse(withContent(empty)).success).toBe(true);
+  });
+  it("une séance en blocs invalide est refusée", () => {
+    const bad = { format: "blocks", sport: "other", items: [] };
+    expect(programDraftSchema.safeParse(withContent(bad)).success).toBe(false);
+  });
+});

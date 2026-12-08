@@ -2,10 +2,12 @@ import { programSessionSchema, upgradeV1Session } from "../program-session";
 import { formatClock } from "../session-view";
 import {
   publishedSessionSchema,
+  publishedSessionV3Schema,
   type HyroxBlock,
   type HyroxLine,
   type RunRepeat,
   type RunStep,
+  type AnySessionContent,
   type SessionBody,
   type SessionContent,
   type SessionMoment,
@@ -14,7 +16,6 @@ import {
   type Weekday,
 } from "../session-v2";
 import {
-  publishedSessionV3Schema,
   type Block,
   type Exercise,
   type Group,
@@ -344,10 +345,15 @@ function withEnvelope(
   };
 }
 
+// Le contenu en blocs d'une séance du brouillon, qu'elle soit déjà en blocs ou encore en v2.
+export function asBlocksContent(content: AnySessionContent): SessionContentV3 {
+  return "format" in content ? content : contentFromV2(content);
+}
+
 export function blocksOfSession(
   session: Pick<SessionBody, "content" | "objective" | "coachTip">,
 ): SessionContentV3 {
-  return withEnvelope(contentFromV2(session.content), session.objective, session.coachTip);
+  return withEnvelope(asBlocksContent(session.content), session.objective, session.coachTip);
 }
 
 export type ReadSession = {

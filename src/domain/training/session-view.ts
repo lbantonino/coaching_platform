@@ -1,4 +1,4 @@
-import { contentFromV2 } from "./blocks/from-v2";
+import { asBlocksContent } from "./blocks/from-v2";
 import { blocksHeadline, blocksStats } from "./blocks/text";
 import { hyroxStationLabels } from "./hyrox-official";
 import { formatPace, formatPaceRange } from "./pace";
@@ -8,6 +8,7 @@ import type {
   HyroxLine,
   PublishedSession,
   RunRepeat,
+  SessionBody,
   RunStep,
   StrengthExercise,
   StrengthSet,
@@ -398,11 +399,9 @@ function strengthCount(content: Extract<PublishedSession["content"], { disciplin
 
 // Le même titre court partout (programme en blocs, tranche 1) : « ≈ 50 min · 10,6 km »,
 // « ≈ 60 min · 5 exercices » ; la durée toujours en minutes (règle du 11/11/2026).
-export function sessionHeadline(
-  session: Pick<PublishedSession, "content" | "durationMinutes">,
-): string {
+export function sessionHeadline(session: Pick<SessionBody, "content" | "durationMinutes">): string {
   return blocksHeadline({
-    content: contentFromV2(session.content),
+    content: asBlocksContent(session.content),
     durationMinutes: session.durationMinutes,
   });
 }
@@ -453,10 +452,10 @@ export function strengthCountStat(
 }
 
 export function sessionStats(
-  session: Pick<PublishedSession, "content" | "durationMinutes">,
+  session: Pick<SessionBody, "content" | "durationMinutes">,
 ): { label: string; value: string }[] {
   return blocksStats({
-    content: contentFromV2(session.content),
+    content: asBlocksContent(session.content),
     durationMinutes: session.durationMinutes,
   });
 }

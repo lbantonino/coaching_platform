@@ -2,8 +2,7 @@ import { z } from "zod";
 
 import type { Discipline } from "../discipline";
 import { PACE_MAX_SEC_PER_KM, PACE_MIN_SEC_PER_KM } from "../pace";
-import { HYROX_DIVISIONS } from "../program-plan";
-import { HYROX_STATIONS, itemIdSchema, publishedSessionSchema } from "../session-v2";
+import { HYROX_DIVISIONS, HYROX_STATIONS, itemIdSchema } from "../session-ids";
 
 // ---------------------------------------------------------------------------
 // Format v3 d'une séance, « en blocs » (programme en blocs, conception du 08/12/2026) : une suite de
@@ -308,7 +307,8 @@ export const blocksContentSchema = z
     sportName: text(40).optional(),
     // Champ « Charges » : fige une catégorie ; absent = celle du sportif.
     hyroxDivision: z.enum(HYROX_DIVISIONS).optional(),
-    items: z.array(blockSchema).min(1).max(BLOCK_LIMITS.top),
+    // Sans minimum : une séance vidée reste un brouillon valide ; la publication la refuse.
+    items: z.array(blockSchema).max(BLOCK_LIMITS.top),
   })
   .superRefine((content, ctx) => {
     if ((content.sport === "other") !== (content.sportName !== undefined)) {
@@ -341,9 +341,3 @@ export const blocksContentSchema = z
   });
 
 export type SessionContentV3 = z.infer<typeof blocksContentSchema>;
-
-export const publishedSessionV3Schema = publishedSessionSchema.extend({
-  schemaVersion: z.literal(3),
-  content: blocksContentSchema,
-});
-export type PublishedSessionV3 = z.infer<typeof publishedSessionV3Schema>;

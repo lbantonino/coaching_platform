@@ -1,10 +1,19 @@
 import type { ProgramDraft } from "@/domain/training/program-plan";
-import type { SessionDraft } from "@/domain/training/session-v2";
+import { v2Session, type V2Session } from "@/domain/training/blocks/session";
+import type { SessionBody, SessionDraft } from "@/domain/training/session-v2";
+
+// Une séance à l'ancienne forme (v2) : le brouillon accepte aussi les blocs depuis la tranche 2.
+export type V2Draft = V2Session<SessionDraft>;
+export function v2<T extends SessionBody>(session: T): V2Session<T> {
+  const found = v2Session(session);
+  if (!found) throw new Error("séance v2 attendue");
+  return found;
+}
 
 // Données de test des programmes v2 (D-155), inventées, dans l'esprit des maquettes.
 
 // « Endurance rapide » (maquette 04) : 15 min + 5 × (2 min + 2 min) + 10 min.
-export function runningSession(overrides: Partial<SessionDraft> = {}): SessionDraft {
+export function runningSession(overrides: Partial<V2Draft> = {}): V2Draft {
   return {
     key: "s-run",
     title: "Endurance rapide",
@@ -59,10 +68,7 @@ export function runningSession(overrides: Partial<SessionDraft> = {}): SessionDr
 }
 
 // « Full Body A » (maquette 05) : un exercice en %, un superset.
-export function strengthSession(
-  exerciseId: string,
-  overrides: Partial<SessionDraft> = {},
-): SessionDraft {
+export function strengthSession(exerciseId: string, overrides: Partial<V2Draft> = {}): V2Draft {
   return {
     key: "s-str",
     title: "Full Body A",
@@ -115,7 +121,7 @@ export function strengthSession(
 }
 
 // « Circuit Hyrox » (maquette 06) : 5 tours, charges officielles.
-export function hyroxSession(overrides: Partial<SessionDraft> = {}): SessionDraft {
+export function hyroxSession(overrides: Partial<V2Draft> = {}): V2Draft {
   return {
     key: "s-hyr",
     title: "Circuit Hyrox",

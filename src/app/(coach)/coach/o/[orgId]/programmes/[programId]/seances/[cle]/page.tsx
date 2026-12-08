@@ -1,3 +1,4 @@
+import { sessionDiscipline } from "@/domain/training/blocks/session";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
@@ -70,7 +71,7 @@ async function Session({
   const found = findSession(loaded.draft, sessionKey);
   if (!found) notFound();
   const athleteId = loaded.program.athleteId;
-  const isStrength = found.session.content.discipline === "strength";
+  const isStrength = sessionDiscipline(found.session.content) === "strength";
   const [athlete, maxes, library] = await Promise.all([
     loadAthleteContext(supabase, organizationId, athleteId),
     isStrength ? loadStrengthMaxes(supabase, organizationId, athleteId) : Promise.resolve({}),
@@ -91,7 +92,7 @@ async function Session({
       hrMax: athlete?.hrMax ?? null,
     },
     hyrox:
-      found.session.content.discipline === "hyrox"
+      sessionDiscipline(found.session.content) === "hyrox"
         ? {
             firstName: athlete?.firstName ?? "ton sportif",
             division: loaded.draft.goal?.hyroxDivision ?? athlete?.defaultHyroxDivision ?? null,

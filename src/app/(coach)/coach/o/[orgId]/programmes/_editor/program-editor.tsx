@@ -1,5 +1,6 @@
 "use client";
 
+import { sessionDiscipline, v2Content } from "@/domain/training/blocks/session";
 import {
   Archive,
   ArchiveRestore,
@@ -1011,7 +1012,7 @@ export function ProgramEditor({ meta }: { meta: EditorMeta }) {
           key={item.key}
           index={i + 1}
           title={item.title}
-          discipline={item.content.discipline}
+          discipline={sessionDiscipline(item.content)}
           sessionType={item.sessionType}
           summary={[sessionHeadline(item)]}
           coach={coachLabel(item)}
@@ -1096,28 +1097,31 @@ export function ProgramEditor({ meta }: { meta: EditorMeta }) {
   const editContent = (key: string, change: (content: SessionContent) => SessionContent) =>
     update((current) => {
       const found = findSession(current, key);
+      const content = found ? v2Content(found.session.content) : null;
       // La durée estimée suit la séance, comme dans l'éditeur de séance (sauf durée écrite à la main).
-      return found
+      return found && content
         ? replaceSession(
             current,
-            withEstimatedDuration({ ...found.session, content: change(found.session.content) }),
+            withEstimatedDuration({ ...found.session, content: change(content) }),
           )
         : current;
     });
+  // Une séance déjà en blocs se modifie dans l'éditeur en blocs (tranche 2) : pas d'édition v2 ici.
+  const sessionV2 = session ? v2Content(session.content) : null;
   const cardActions: CardActions | undefined =
-    readOnly || !session
+    readOnly || !session || !sessionV2
       ? undefined
       : {
           duplicate: (path) => editContent(session.key, (content) => duplicateAt(content, path)),
           remove: (path) => {
-            const before = session.content;
+            const before = sessionV2;
             editContent(session.key, (content) => removeAt(content, path));
             toast("Étape supprimée.", {
               action: { label: "Annuler", onClick: () => editContent(session.key, () => before) },
             });
           },
-          canDuplicate: (path) => canDuplicateAt(session.content, path),
-          canRemove: (path) => canRemoveAt(session.content, path),
+          canDuplicate: (path) => canDuplicateAt(sessionV2, path),
+          canRemove: (path) => canRemoveAt(sessionV2, path),
         };
   // Le nom, la durée et le contenu d'une séance changent sur place (24/11/2026), avec les règles de
   // l'éditeur de séance : la durée estimée suit le contenu, sauf si le coach l'a écrite.
@@ -1139,7 +1143,7 @@ export function ProgramEditor({ meta }: { meta: EditorMeta }) {
     hyrox: meta.steps.hyrox,
   };
   const stepId =
-    session && openStep?.session === session.key && stepTarget(session.content, openStep.id)
+    session && sessionV2 && openStep?.session === session.key && stepTarget(sessionV2, openStep.id)
       ? openStep.id
       : null;
   const closeStep = () => {
@@ -1183,24 +1187,24 @@ export function ProgramEditor({ meta }: { meta: EditorMeta }) {
           // Une carte ouvre son réglage ; sans réglage propre (répétitions, ancienne séance), l'éditeur.
           onOpen: (path) => {
             const id = path.at(-1) ?? null;
-            if (id && stepTarget(session.content, id)) {
+            if (id && sessionV2 && stepTarget(sessionV2, id)) {
               setOpenStep({ session: session.key, id });
               setStepSheet(isPhone());
             } else void openSession(session.key);
           },
         };
   const stepPanel =
-    session && stepId ? (
+    session && sessionV2 && stepId ? (
       <StepPanel
-        content={session.content}
+        content={sessionV2}
         selected={stepId}
         athletes={stepAthletes}
         defaultAim={plan.aimDefaults.running}
         setContent={(change) =>
-          editSession(session.key, (current) => ({
-            ...current,
-            content: change(current.content),
-          }))
+          editSession(session.key, (current) => {
+            const content = v2Content(current.content);
+            return content ? { ...current, content: change(content) } : current;
+          })
         }
         onDone={closeStep}
         onDeleted={closeStep}
@@ -1442,7 +1446,9 @@ export function ProgramEditor({ meta }: { meta: EditorMeta }) {
           goal={draft.goal}
           hyrox={
             plan.discipline === "hyrox" ||
-            plan.weeks.some((item) => item.sessions.some((s) => s.content.discipline === "hyrox"))
+            plan.weeks.some((item) =>
+              item.sessions.some((s) => sessionDiscipline(s.content) === "hyrox"),
+            )
           }
           onConfirm={(goal) => {
             update((current) => ({ ...current, goal }));
@@ -2103,7 +2109,7 @@ export function ProgramEditor({ meta }: { meta: EditorMeta }) {
                               {/* La discipline : une barre fine, comme les cartes (16/11/2026). */}
                               <span
                                 aria-hidden
-                                className={`h-4 w-[3px] shrink-0 rounded-[2px] ${disciplineStyles[s.content.discipline].dot}`}
+                                className={`h-4 w-[3px] shrink-0 rounded-[2px] ${disciplineStyles[sessionDiscipline(s.content)].dot}`}
                               />
                               <span className="min-w-0 flex-1 truncate">{s.title}</span>
                               <span className="shrink-0 text-[12.5px] font-normal text-muted">

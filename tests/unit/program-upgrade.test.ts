@@ -8,7 +8,7 @@ import {
 } from "@/domain/training/program-status";
 import { adaptSession, draftFromPublication, resizePlan } from "@/domain/training/program-upgrade";
 
-import { draft, runningSession } from "./fixtures/program-v2";
+import { draft, runningSession, v2 } from "./fixtures/program-v2";
 
 const COACH = "ca000000-0000-4000-8000-000000000206";
 
@@ -114,7 +114,7 @@ describe("resizePlan et adaptSession (copier un modèle pour un sportif)", () =>
         toSecPerKm: 300,
         vmaPercent: { from: 95, to: 95 },
       };
-    const adapted = adaptSession(template, { vmaKmh: 16, hrMax: 192 });
+    const adapted = v2(adaptSession(template, { vmaKmh: 16, hrMax: 192 }));
     expect(adapted.withCoach).toBeUndefined();
     const items = adapted.content.discipline === "running" ? adapted.content.items : [];
     expect(items[0]?.kind === "step" ? items[0].target : null).toMatchObject({
