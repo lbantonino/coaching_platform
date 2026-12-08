@@ -276,10 +276,14 @@ test("discipline Vélo : % FTP proposé", async ({ page }) => {
     .click();
   const sheet = page.getByRole("dialog", { name: "Discipline de la séance" });
   await expect(sheet).toContainText("Pour un sport qui n'est pas dans la liste, écris son nom.");
+  // L'enregistrement de la discipline d'abord : sinon « saved » plus bas peut être le sien, et le
+  // rechargement coupe celui de la cible (trace du 08/12 : second envoi interrompu).
+  const disciplineSaved = draftSaved(page);
   await sheet.getByRole("button", { name: "Vélo", exact: true }).click();
   await expect(
     page.getByRole("button", { name: /^Discipline : Vélo/ }).filter({ visible: true }),
   ).toBeVisible();
+  await disciplineSaved;
   // L'étape suit la séance : sa cible propose le % FTP.
   await blocks(page).first().getByRole("button", { name: /^Zone/ }).click();
   const target = page.getByRole("dialog", { name: "Cible" });
@@ -361,4 +365,54 @@ test("séance d'un modèle de programme", async ({ page }) => {
   await menuEntry(page, "Archiver le modèle").click();
   await page.getByRole("button", { name: "Archiver", exact: true }).click();
   await expect(page).toHaveURL(/onglet=modeles/);
+});
+
+// --- Relecture finale de la tranche 2 ------------------------------------------------------------
+test("une valeur modifiable est un champ blanc, même au repos", async ({ page }) => {
+  await openSession(page, RUNNING_TEMPLATE, "Endurance");
+  const zone = blocks(page).first().getByRole("button", { name: /^Zone/ });
+  await expect(zone).toBeVisible();
+  await expect(zone).not.toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+});
+
+test("téléphone : le ⋯ et la poignée font 44 px au doigt", async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name !== "telephone", "Au doigt : téléphone seulement.");
+  await openSession(page, RUNNING_TEMPLATE, "Endurance");
+  const more = blocks(page)
+    .first()
+    .getByRole("button", { name: /^Actions : / })
+    .first();
+  const grip = page.locator("[data-grip]").first();
+  for (const target of [more, grip]) {
+    const box = (await target.boundingBox())!;
+    expect(box.width).toBeGreaterThanOrEqual(44);
+    expect(box.height).toBeGreaterThanOrEqual(44);
+  }
+});
+
+test("lâcher un bloc sur lui-même ne le déplace pas", async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name === "telephone", "Glisser à la souris : ordinateur seulement.");
+  await openSession(page, RUNNING_TEMPLATE, "Endurance");
+  // Deux blocs au moins : sinon « à la fin » et « à sa place » se confondent.
+  await page.getByRole("button", { name: "Étape", exact: true }).click();
+  const grips = page.locator("[data-grip]");
+  const order = await grips.evaluateAll((nodes) => nodes.map((node) => node.dataset.grip));
+  const id = order[0]!;
+  const grip = (await page.locator(`[data-grip="${id}"]`).boundingBox())!;
+  const own = (await page.locator(`[data-block="${id}"]`).boundingBox())!;
+  const from = { x: grip.x + grip.width / 2, y: grip.y + grip.height / 2 };
+  const to = { x: own.x + own.width / 2, y: own.y + own.height / 2 };
+  await page.mouse.move(from.x, from.y);
+  await page.mouse.down();
+  const steps = 8;
+  for (let i = 1; i <= steps; i += 1) {
+    await page.mouse.move(
+      from.x + ((to.x - from.x) * i) / steps,
+      from.y + ((to.y - from.y) * i) / steps,
+    );
+  }
+  await page.mouse.up();
+  // « Rien ne bouge » : on laisse au déplacement le temps de se faire, s'il devait se faire.
+  await page.waitForTimeout(400);
+  expect(await grips.evaluateAll((nodes) => nodes.map((node) => node.dataset.grip))).toEqual(order);
 });

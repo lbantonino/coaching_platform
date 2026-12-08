@@ -121,7 +121,7 @@ export async function createProgram(
 
   const athlete = await loadAthleteContext(supabase, orgId, values.athleteId);
   if (!athlete) return fail("NOT_FOUND", "Sportif introuvable.");
-  const aims = { vmaKmh: athlete.vmaKmh, hrMax: athlete.hrMax };
+  const aims = { vmaKmh: athlete.vmaKmh, hrMax: athlete.hrMax, ftpWatts: athlete.ftpWatts };
 
   let base: { weeks: Week[]; phases: Phase[] } = { weeks: [], phases: [] };
   let sourceTemplate: { id: string; version: number } | null = null;

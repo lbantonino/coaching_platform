@@ -8,6 +8,7 @@ import {
 } from "@/domain/training/program-status";
 import { buildPublication } from "@/domain/training/program-publication";
 import { adaptSession, draftFromPublication, resizePlan } from "@/domain/training/program-upgrade";
+import type { SessionDraft } from "@/domain/training/session-v2";
 
 import { draft, runningSession, v2 } from "./fixtures/program-v2";
 
@@ -156,6 +157,95 @@ describe("resizePlan et adaptSession (copier un modèle pour un sportif)", () =>
       bpmFrom: 129,
       bpmTo: 142,
     });
+  });
+
+  // Relecture finale, I1 : un modèle enregistré depuis le programme d'un autre sportif garde ses valeurs
+  // calculées ; elles sont refaites depuis les repères du nouveau sportif, dans les groupes aussi.
+  const blocs: SessionDraft = {
+    key: "s-blocs",
+    title: "Fractionné",
+    sessionType: "Fractionné",
+    durationMinutes: 45,
+    athleteCanMove: false,
+    content: {
+      format: "blocks",
+      sport: "running",
+      items: [
+        {
+          id: "a",
+          t: "step",
+          role: "work",
+          measure: { type: "distance", meters: 1000 },
+          target: {
+            type: "pace",
+            fromSecPerKm: 300,
+            toSecPerKm: 300,
+            vmaPercent: { from: 95, to: 95 },
+          },
+        },
+        {
+          id: "g",
+          t: "group",
+          format: "repeat",
+          times: 3,
+          items: [
+            {
+              id: "b",
+              t: "step",
+              role: "work",
+              measure: { type: "time", seconds: 600 },
+              target: { type: "hr", zone: 2, bpmFrom: 120, bpmTo: 130 },
+            },
+            {
+              id: "c",
+              t: "step",
+              role: "work",
+              sport: "cycling",
+              measure: { type: "time", seconds: 600 },
+              target: { type: "ftp", from: 80, to: 86, watts: { from: 160, to: 172 } },
+            },
+          ],
+        },
+        {
+          id: "d",
+          t: "step",
+          role: "work",
+          measure: { type: "time", seconds: 600 },
+          target: { type: "pace", fromSecPerKm: 330, toSecPerKm: 330 },
+        },
+      ],
+    },
+  };
+  it("séance en blocs : allure, plage de FC et watts enregistrés refaits pour le nouveau sportif", () => {
+    const adapted = adaptSession(blocs, { vmaKmh: 16, hrMax: 192, ftpWatts: 250 });
+    const content = adapted.content;
+    if (!("format" in content)) throw new Error("séance en blocs attendue");
+    const [run, group, free] = content.items;
+    expect(run?.t === "step" ? run.target : null).toEqual({
+      type: "pace",
+      fromSecPerKm: 237,
+      toSecPerKm: 237,
+      vmaPercent: { from: 95, to: 95 },
+    });
+    const inner = group?.t === "group" ? group.items : [];
+    expect(inner[0]?.t === "step" ? inner[0].target : null).toEqual({
+      type: "hr",
+      zone: 2,
+      bpmFrom: 129,
+      bpmTo: 142,
+    });
+    expect(inner[1]?.t === "step" ? inner[1].target : null).toEqual({
+      type: "ftp",
+      from: 80,
+      to: 86,
+      watts: { from: 200, to: 215 },
+    });
+    // Une allure écrite à la main (sans % VMA) ne bouge pas.
+    expect(free).toEqual(blocs.content.items[2]);
+  });
+  it("séance en blocs sans repère du nouveau sportif : ce qui est écrit reste", () => {
+    const adapted = adaptSession(blocs, { vmaKmh: null, hrMax: null, ftpWatts: null });
+    expect(adapted.content).toEqual(blocs.content);
   });
 });
 

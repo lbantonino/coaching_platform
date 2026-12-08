@@ -192,6 +192,11 @@ describe("résumé d'une séance de course : la durée et la distance estimée",
     expect(headline).toBe("≈ 50 min · 8,3 km");
     expect(headline).not.toContain("@");
   });
+  // Relecture finale de la tranche 2 : la carte d'une séance vidée disait « ≈ 30 min ».
+  it("une séance vidée : « Séance vide. », pas une durée", () => {
+    const empty = { format: "blocks" as const, sport: "running" as const, items: [] };
+    expect(sessionHeadline({ content: empty, durationMinutes: 30 })).toBe("Séance vide.");
+  });
 });
 
 // Recette du 19/11 : une séance de musculation d'avant l'éditeur (v1, blocs texte) affichait deux

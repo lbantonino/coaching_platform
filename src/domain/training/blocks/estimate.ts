@@ -139,6 +139,13 @@ function stepEstimate(step: Step, sport: Sport, athlete: Athlete, total: BlocksE
     total.meters[effective] = (total.meters[effective] ?? 0) + measure.meters * sets;
 }
 
+// Texte : l'échauffement et le retour au calme écrits en texte comptent 10 et 5 min (règle de la v2,
+// session-duration.ts) ; une consigne, un conseil ou un WOD écrit ne compte rien.
+const TEXT_SECONDS: [RegExp, number][] = [
+  [/^échauffement$/i, 600],
+  [/^retour au calme$/i, 300],
+];
+
 function estimateItems(
   items: Block[],
   sport: Sport,
@@ -147,7 +154,11 @@ function estimateItems(
 ): BlocksEstimate {
   const total = empty();
   for (const block of items) {
-    if (block.t === "text") continue;
+    if (block.t === "text") {
+      const title = block.title?.trim() ?? "";
+      total.seconds += TEXT_SECONDS.find(([pattern]) => pattern.test(title))?.[1] ?? 0;
+      continue;
+    }
     if (block.t === "exercise") {
       total.seconds += exerciseSeconds(block, inRounds);
       total.exercises += 1;

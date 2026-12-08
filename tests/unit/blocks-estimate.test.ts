@@ -214,4 +214,23 @@ describe("estimateBlocks", () => {
     });
     expect(e.seconds).toBe(150 + 100);
   });
+
+  // Relecture finale, I4 : une séance de musculation v2 comptait 10 min d'échauffement et 5 min de
+  // retour au calme ; convertis en texte, ils comptent toujours (quel que soit le sport).
+  it("texte « Échauffement » : 10 min ; « Retour au calme » : 5 min ; une consigne : 0", () => {
+    const e = estimateBlocks(
+      strengthContent([
+        { id: "warmup", t: "text", title: "Échauffement", lines: ["Rameur + mobilité"] },
+        squat(3, 5, 120),
+        { id: "n", t: "text", title: "Conseil", lines: ["Bois entre les séries"] },
+        { id: "cooldown", t: "text", title: "Retour au calme", lines: ["Étirements"] },
+      ]),
+    );
+    const alone = estimateBlocks(strengthContent([squat(3, 5, 120)]));
+    expect(e.seconds - alone.seconds).toBe(600 + 300);
+    const run = estimateBlocks(
+      runningContent([{ id: "w", t: "text", title: "Échauffement", lines: ["Gammes"] }]),
+    );
+    expect(run.seconds).toBe(600);
+  });
 });

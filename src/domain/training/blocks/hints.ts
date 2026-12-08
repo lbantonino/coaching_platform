@@ -41,6 +41,12 @@ function paceText(vmaKmh: number, from: number, to: number): string {
 }
 
 export function targetHint(target: Target, athlete: AthleteValues | null): string | null {
+  // Une plage de FC ou des watts déjà enregistrés sont ceux que la publication garde (freeze.ts) :
+  // l'indice les montre tels quels, pour que l'éditeur dise ce que le sportif verra.
+  if (target.type === "hr" && target.zone !== undefined && target.bpmFrom !== undefined) {
+    return dash(target.bpmFrom, target.bpmTo ?? target.bpmFrom, "bpm");
+  }
+  if (target.type === "ftp" && target.watts) return dash(target.watts.from, target.watts.to, "W");
   if (!athlete) return null;
   switch (target.type) {
     case "vma":

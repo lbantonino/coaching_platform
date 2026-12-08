@@ -1,6 +1,7 @@
 import { HYROX_STATION_RULES } from "../hyrox-official";
 import { formatPaceRange, parsePaceRange } from "../pace";
 import type { HyroxDivision } from "../session-ids";
+import { formatClock } from "../session-view";
 import { loadHint, targetHint, type AthleteValues } from "./hints";
 import {
   blockSchema,
@@ -31,7 +32,10 @@ export type FieldKey =
   | "text"
   | "times"
   | "groupDuration"
-  | "groupRest";
+  | "groupRest"
+  | "groupWork"
+  | "goalRounds"
+  | "goalTime";
 
 export type FieldContext = {
   sport: Sport;
@@ -445,7 +449,8 @@ const PRESETS: Record<string, string[]> = {
   "Allure /500 m": ["1:50", "1:55", "2:00", "2:05"],
   kg: ["20", "40", "60", "80", "100"],
   "% du max": ["60", "65", "70", "75", "80", "85", "90"],
-  Durée: ["30 s", "1 min", "2 min", "5 min", "10 min", "20 min", "45 min", "1 h"],
+  // En minutes, jamais en heures (règle running) : « 60 min ».
+  Durée: ["30 s", "1 min", "2 min", "5 min", "10 min", "20 min", "45 min", "60 min"],
   Distance: ["100 m", "200 m", "400 m", "800 m", "1 km", "2 km", "5 km", "10 km"],
   Répétitions: ["5", "10", "15", "20", "50", "100"],
 };
@@ -606,9 +611,9 @@ function groupSpec(group: Group, field: FieldKey): FieldSpec | null {
       title:
         group.format === "repeat"
           ? "Combien de fois ?"
-          : group.format === "circuit"
-            ? "Combien de tours ?"
-            : "Combien de séries ?",
+          : group.format === "superset"
+            ? "Combien de séries ?"
+            : "Combien de tours ?",
       input: "number",
       value: String(group.times ?? 1),
       presets: choices(["2", "3", "4", "5", "6", "8", "10", "12"]),
@@ -634,14 +639,77 @@ function groupSpec(group: Group, field: FieldKey): FieldSpec | null {
   }
   if (field === "groupRest") {
     return {
-      title: group.format === "circuit" ? "Repos entre les tours" : "Repos entre les séries",
+      title:
+        group.format === "repeat"
+          ? "Repos entre les répétitions"
+          : group.format === "superset"
+            ? "Repos entre les séries"
+            : "Repos entre les tours",
       input: "text",
       value: group.restSec !== undefined ? formatDuration(group.restSec) : "",
       placeholder: "Ex. 1 min 30",
       presets: choices(REST_PRESETS),
     };
   }
+  if (field === "groupWork") {
+    return {
+      title: "Travail chaque minute",
+      sub: "Le reste de la minute est du repos.",
+      input: "text",
+      value: group.workSec !== undefined ? formatDuration(group.workSec) : "",
+      placeholder: "Ex. 30 s",
+      presets: choices(["20 s", "30 s", "40 s", "Aucun"]),
+    };
+  }
+  if (field === "goalRounds") {
+    return {
+      title: "Objectif de tours",
+      input: "number",
+      value: group.goalRounds !== undefined ? String(group.goalRounds) : "",
+      placeholder: "Ex. 5",
+      presets: choices(["3", "4", "5", "6", "8", "10", "Aucun"]),
+    };
+  }
+  if (field === "goalTime") {
+    return {
+      title: "Temps cible",
+      input: "text",
+      value: group.goalSec !== undefined ? formatClock(group.goalSec) : "",
+      placeholder: "Ex. 25:00",
+      presets: choices(["Aucun"]),
+    };
+  }
   return null;
+}
+
+// Les réglages enregistrés que l'en-tête d'un groupe ne montre pas d'office (venus de la v2 : tours
+// d'un For Time, repos d'une répétition, travail d'un EMOM, objectifs) : montrés seulement s'ils
+// existent, pour se voir, se modifier et s'effacer (relecture finale de la tranche 2, I2).
+export function groupExtraColumns(group: Group): FieldColumn[] {
+  const columns: FieldColumn[] = [];
+  const roundsInHead = ["repeat", "superset", "circuit"].includes(group.format);
+  if (!roundsInHead && group.times !== undefined && group.times > 1) {
+    columns.push({ field: "times", label: "Tours", value: String(group.times) });
+  }
+  if (group.format === "emom" && group.workSec !== undefined) {
+    columns.push({ field: "groupWork", label: "Travail", value: formatDuration(group.workSec) });
+  }
+  const restInHead = group.format === "superset" || group.format === "circuit";
+  if (!restInHead && group.restSec !== undefined) {
+    columns.push({ field: "groupRest", label: "Repos", value: formatDuration(group.restSec) });
+  }
+  if (group.goalRounds !== undefined) {
+    const rounds = group.goalRounds;
+    columns.push({
+      field: "goalRounds",
+      label: "Objectif",
+      value: `${rounds} tour${rounds > 1 ? "s" : ""}`,
+    });
+  }
+  if (group.goalSec !== undefined) {
+    columns.push({ field: "goalTime", label: "Temps cible", value: formatClock(group.goalSec) });
+  }
+  return columns;
 }
 
 function exerciseSpec(
@@ -1000,6 +1068,25 @@ function applyGroup(group: Group, field: FieldKey, raw: string): Group | string 
       if (isNone(raw)) return omit(group, ["restSec"]);
       const seconds = parseDurationInput(raw);
       return seconds !== null && seconds <= 1800 ? { ...group, restSec: seconds } : ERRORS.duration;
+    }
+    case "groupWork": {
+      if (isNone(raw)) return omit(group, ["workSec"]);
+      const seconds = parseDurationInput(raw);
+      return seconds !== null && seconds >= 5 && seconds <= 60
+        ? { ...group, workSec: seconds }
+        : ERRORS.duration;
+    }
+    case "goalRounds": {
+      if (isNone(raw)) return omit(group, ["goalRounds"]);
+      const rounds = parseInteger(raw, 1, 100);
+      return rounds !== null ? { ...group, goalRounds: rounds } : ERRORS.number;
+    }
+    case "goalTime": {
+      if (isNone(raw)) return omit(group, ["goalSec"]);
+      const seconds = parseDurationInput(raw);
+      return seconds !== null && seconds >= 1 && seconds <= 36_000
+        ? { ...group, goalSec: seconds }
+        : ERRORS.duration;
     }
     default:
       return ERRORS.number;

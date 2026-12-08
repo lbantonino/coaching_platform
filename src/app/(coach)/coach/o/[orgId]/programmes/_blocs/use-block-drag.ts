@@ -94,11 +94,10 @@ export function dropTargetAt(
     }
     return null;
   }
-  // Le bloc visé, jamais celui qu'on déplace ni ce qu'il contient.
-  let el = hit.closest<HTMLElement>("[data-block]");
-  while (el && (blockId(el) === id || el.parentElement?.closest(`[data-block="${id}"]`))) {
-    el = el.parentElement?.closest<HTMLElement>("[data-block]") ?? null;
-  }
+  // Au-dessus du bloc qu'on déplace, ou de ce qu'il contient : nulle part, il reste à sa place (avant,
+  // il partait à la fin de la séance).
+  if (hit.closest(`[data-block="${id}"]`)) return null;
+  const el = hit.closest<HTMLElement>("[data-block]");
   if (!el || !root.contains(el)) {
     return {
       owner: null,

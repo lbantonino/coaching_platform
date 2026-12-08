@@ -39,8 +39,20 @@ describe("indices du sportif", () => {
   it("% FTP : 200–215 W pour une FTP de 250 W", () => {
     expect(targetHint({ type: "ftp", from: 80, to: 86 }, lea)).toBe("200–215 W");
   });
+  // Relecture finale, C1 : la plage ou les watts déjà enregistrés sont ceux que la publication garde.
+  it("plage de FC déjà enregistrée : l'indice la montre telle quelle, même sans repère", () => {
+    const stored = { type: "hr" as const, zone: 2, bpmFrom: 130, bpmTo: 140 };
+    expect(targetHint(stored, lea)).toBe("130–140 bpm");
+    expect(targetHint(stored, null)).toBe("130–140 bpm");
+  });
+  it("watts déjà enregistrés : l'indice les montre tels quels", () => {
+    const stored = { type: "ftp" as const, from: 80, to: 86, watts: { from: 180, to: 190 } };
+    expect(targetHint(stored, lea)).toBe("180–190 W");
+    expect(targetHint(stored, null)).toBe("180–190 W");
+  });
   it("sans repère, pas d'indice", () => {
     expect(targetHint({ type: "hr", zone: 2 }, null)).toBeNull();
+    expect(targetHint({ type: "hr", bpmFrom: 130, bpmTo: 140 }, lea)).toBeNull();
     expect(targetHint({ type: "ftp", from: 80, to: 86 }, { ...lea, ftpWatts: null })).toBeNull();
     expect(targetHint({ type: "pace", fromSecPerKm: 250, toSecPerKm: 250 }, lea)).toBeNull();
   });

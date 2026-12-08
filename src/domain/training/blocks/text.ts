@@ -128,6 +128,15 @@ export function stepName(step: Step, sport: Sport): string {
   }
 }
 
+// L'étiquette à côté du nom d'une étape dans l'éditeur (maquette, stepHtml) : la course n'est jamais
+// « Autre sport », même dans une séance Hyrox, de musculation ou de vélo.
+export function stepTag(step: Step, sport: Sport): "Station Hyrox" | "Autre sport" | null {
+  if (step.station) return "Station Hyrox";
+  const soft = step.role === "warmup" || step.role === "cooldown";
+  const other = step.sport && step.sport !== "running" && step.sport !== sport;
+  return other && !soft && !isResting(step) ? "Autre sport" : null;
+}
+
 function measureText(step: Step): string {
   const { measure } = step;
   const each =

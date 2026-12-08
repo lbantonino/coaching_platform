@@ -15,7 +15,12 @@ import {
 } from "lucide-react";
 import type { KeyboardEvent, PointerEvent, ReactNode } from "react";
 
-import { blockColumns, type FieldColumn, type FieldKey } from "@/domain/training/blocks/fields";
+import {
+  blockColumns,
+  groupExtraColumns,
+  type FieldColumn,
+  type FieldKey,
+} from "@/domain/training/blocks/fields";
 import {
   repeatEstimateText,
   stepEstimateText,
@@ -34,6 +39,7 @@ import {
   formatDuration,
   groupText,
   stepName,
+  stepTag,
   stepText,
   type TextContext,
 } from "@/domain/training/blocks/text";
@@ -116,7 +122,8 @@ const nameWidth = (level: number) =>
 
 // --- Pièces communes -----------------------------------------------------------------------------
 // Une valeur : son mot en petites capitales au-dessus, la valeur dessous (et l'indice en gris :
-// « 129–142 bpm », « ≈ 70 kg »). Touchée, elle devient un champ blanc et ouvre sa fiche.
+// « 129–142 bpm », « ≈ 70 kg »). Modifiable, c'est un champ blanc même au repos (règle du 29/11 : sur
+// téléphone, il n'y a pas de survol) ; touchée, elle ouvre sa fiche.
 export function ValueField({
   label,
   value,
@@ -153,7 +160,7 @@ export function ValueField({
       type="button"
       onClick={onEdit}
       aria-label={`${label} : ${value ?? placeholder}${value && hint ? ` (${hint})` : ""}`}
-      className={`${base} transition-[background-color,box-shadow,scale] duration-150 hover:bg-field hover:shadow-[inset_0_0_0_1px_var(--line-2)] focus-visible:bg-field focus-visible:shadow-[inset_0_0_0_1px_var(--line-2)] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-violet active:scale-[0.98]`}
+      className={`${base} bg-field shadow-[inset_0_0_0_1px_var(--line-2)] transition-[box-shadow,scale] duration-150 hover:shadow-[inset_0_0_0_1px_var(--violet-ring)] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-violet active:scale-[0.98]`}
     >
       {content}
     </button>
@@ -186,7 +193,7 @@ function RowActions({ id, name, ctx }: { id: string; name: string; ctx: RowConte
         type="button"
         onClick={() => ctx.onMenu?.(id)}
         aria-label={`Actions : ${name}`}
-        className="grid h-11 w-9 place-items-center rounded-[9px] text-muted transition-[background-color,color,scale] duration-150 hover:bg-surface-2 hover:text-text active:scale-[0.94] @lg:size-[34px]"
+        className="grid size-11 place-items-center rounded-[9px] text-muted transition-[background-color,color,scale] duration-150 hover:bg-surface-2 hover:text-text active:scale-[0.94] @lg:size-[34px]"
       >
         <Ellipsis aria-hidden size={18} strokeWidth={2} />
       </button>
@@ -196,7 +203,7 @@ function RowActions({ id, name, ctx }: { id: string; name: string; ctx: RowConte
         {...ctx.grip?.(id)}
         aria-label={`Déplacer (${name}) : glisser, ou flèches haut et bas`}
         title="Glisser pour déplacer"
-        className="grid h-11 w-[30px] cursor-grab touch-none place-items-center rounded-[9px] text-faint transition-[background-color,color] duration-150 hover:bg-surface-2 hover:text-text active:cursor-grabbing @lg:h-[34px]"
+        className="grid size-11 cursor-grab touch-none place-items-center rounded-[9px] text-faint transition-[background-color,color] duration-150 hover:bg-surface-2 hover:text-text active:cursor-grabbing @lg:h-[34px] @lg:w-[30px]"
       >
         <GripVertical aria-hidden size={16} strokeWidth={2} />
       </button>
@@ -314,11 +321,7 @@ function StepRow({ step, ctx }: { step: Step; ctx: RowContext }) {
   const resting = isResting(step);
   const columns = blockColumns(step, fieldContext(ctx));
   const estimate = ctx.inRepeat ? null : stepEstimateText(step, ctx.athlete, ctx.sport);
-  const role = step.station
-    ? "Station Hyrox"
-    : step.sport && step.sport !== ctx.sport && !isSoft(step) && !resting
-      ? "Autre sport"
-      : null;
+  const role = stepTag(step, ctx.sport);
   const notes = stepText(step, textContext(ctx)).sub;
   return (
     <RowFrame id={step.id} bar={stepBar(step, ctx)} ctx={ctx} resting={resting} name={name}>
@@ -471,7 +474,6 @@ function GroupHead({ group, ctx }: { group: Group; ctx: RowContext }) {
               sans la dernière récup
             </span>
           ) : null}
-          {estimate ? <Estimate text={estimate} where="repeat" /> : null}
         </>
       ) : group.format === "emom" || group.format === "amrap" ? (
         <>
@@ -514,6 +516,18 @@ function GroupHead({ group, ctx }: { group: Group; ctx: RowContext }) {
           />
         </>
       )}
+      {/* Réglages venus de la v2 que la maquette ne dessine pas : visibles seulement s'ils existent. */}
+      {groupExtraColumns(group).map((column) => (
+        <ValueField
+          key={column.field}
+          label={column.label}
+          value={column.value}
+          readOnly={ctx.readOnly}
+          onEdit={edit(column.field)}
+          wide={false}
+        />
+      ))}
+      {estimate ? <Estimate text={estimate} where="repeat" /> : null}
     </div>
   );
 }

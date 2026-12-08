@@ -1,5 +1,7 @@
 import { sessionDiscipline } from "./blocks/session";
 import { hrZoneRange, paceRangeFromVma } from "./aims";
+import type { Block, Target } from "./blocks/schema";
+import { PACE_MAX_SEC_PER_KM, PACE_MIN_SEC_PER_KM } from "./pace";
 import type { Discipline } from "./discipline";
 import { parseProgramSession, upgradeV1Session } from "./program-session";
 import {
@@ -214,11 +216,55 @@ export function draftFromPublication(source: PublicationSource): ProgramDraft | 
 // depuis SES repères (allure depuis la VMA, plage de FC depuis la FC max). Sans repère : on garde ce
 // qui est écrit. Les rendez-vous du coach ne se copient pas (ils appartiennent à l'agenda d'origine).
 // ---------------------------------------------------------------------------
-export type AthleteAims = { vmaKmh: number | null; hrMax: number | null };
+export type AthleteAims = { vmaKmh: number | null; hrMax: number | null; ftpWatts?: number | null };
 
-// Une séance en blocs passe telle quelle (l'évolution des valeurs arrive avec « Faire évoluer »).
+// Séance en blocs : seules les valeurs CALCULÉES déjà enregistrées (allure d'un % VMA, plage de FC
+// d'une zone, watts d'un % FTP) sont refaites depuis les repères du nouveau sportif, à toute
+// profondeur ; la publication les garderait sinon telles quelles (freeze.ts). Une valeur hors des
+// bornes du schéma laisse la cible inchangée.
+function adaptTarget(target: Target, aims: AthleteAims): Target {
+  switch (target.type) {
+    case "pace": {
+      if (!target.vmaPercent || aims.vmaKmh === null) return target;
+      const pace = paceRangeFromVma(aims.vmaKmh, target.vmaPercent.from, target.vmaPercent.to);
+      const inRange = (sec: number) => sec >= PACE_MIN_SEC_PER_KM && sec <= PACE_MAX_SEC_PER_KM;
+      return inRange(pace.fromSecPerKm) && inRange(pace.toSecPerKm)
+        ? { ...target, ...pace }
+        : target;
+    }
+    case "hr": {
+      if (target.zone === undefined || target.bpmFrom === undefined || aims.hrMax === null)
+        return target;
+      const range = hrZoneRange(aims.hrMax, target.zone);
+      return range ? { ...target, ...range } : target;
+    }
+    case "ftp": {
+      if (!target.watts || !aims.ftpWatts) return target;
+      const ftp = aims.ftpWatts;
+      const watts = {
+        from: Math.round((ftp * target.from) / 100),
+        to: Math.round((ftp * target.to) / 100),
+      };
+      return watts.from >= 1 && watts.to <= 2000 ? { ...target, watts } : target;
+    }
+    default:
+      return target;
+  }
+}
+
+function adaptBlock(block: Block, aims: AthleteAims): Block {
+  if (block.t === "group")
+    return { ...block, items: block.items.map((item) => adaptBlock(item, aims)) };
+  if (block.t !== "step" || !block.target) return block;
+  const target = adaptTarget(block.target, aims);
+  return target === block.target ? block : { ...block, target };
+}
+
 function adaptContent(content: AnySessionContent, aims: AthleteAims): AnySessionContent {
-  if ("format" in content || content.discipline !== "running") return content;
+  if ("format" in content) {
+    return { ...content, items: content.items.map((block) => adaptBlock(block, aims)) };
+  }
+  if (content.discipline !== "running") return content;
   return {
     ...content,
     items: content.items.map((item) => {

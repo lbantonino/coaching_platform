@@ -4,6 +4,7 @@ import {
   applyField,
   blockColumns,
   fieldSpec,
+  groupExtraColumns,
   type FieldContext,
 } from "@/domain/training/blocks/fields";
 import type { AthleteValues } from "@/domain/training/blocks/hints";
@@ -382,5 +383,115 @@ describe("saisies", () => {
     expect(block(applyField(sled, "load", "kg", "120", hyrox))).toMatchObject({
       load: { type: "kg", kg: 120 },
     });
+  });
+});
+
+// Relecture finale, I2 : un groupe venu de la v2 (Hyrox, EMOM) garde des réglages que l'en-tête ne
+// montrait pas ; ils se voient, se modifient et s'effacent.
+describe("réglages enregistrés d'un groupe", () => {
+  const forTime: Group = {
+    id: "ft",
+    t: "group",
+    format: "fortime",
+    times: 3,
+    restSec: 120,
+    goalSec: 1500,
+    items: [course20min],
+  };
+  const emom: Group = {
+    id: "em",
+    t: "group",
+    format: "emom",
+    minutes: 12,
+    workSec: 30,
+    items: [squat],
+  };
+  const amrap: Group = {
+    id: "am",
+    t: "group",
+    format: "amrap",
+    minutes: 15,
+    goalRounds: 5,
+    items: [squat],
+  };
+  const repeat: Group = {
+    id: "r",
+    t: "group",
+    format: "repeat",
+    times: 5,
+    restSec: 60,
+    items: [course20min],
+  };
+  const cols = (group: Group) =>
+    groupExtraColumns(group).map((column) => [column.field, column.label, column.value]);
+
+  it("montre les réglages enregistrés que l'en-tête ne montrait pas", () => {
+    expect(cols(forTime)).toEqual([
+      ["times", "Tours", "3"],
+      ["groupRest", "Repos", "2 min"],
+      ["goalTime", "Temps cible", "25:00"],
+    ]);
+    expect(cols(emom)).toEqual([["groupWork", "Travail", "30 s"]]);
+    expect(cols(amrap)).toEqual([["goalRounds", "Objectif", "5 tours"]]);
+    expect(cols(repeat)).toEqual([["groupRest", "Repos", "1 min"]]);
+  });
+  it("rien de plus quand rien n'est enregistré ; un seul tour ne se montre pas", () => {
+    expect(cols({ id: "e", t: "group", format: "emom", minutes: 10, items: [squat] })).toEqual([]);
+    expect(
+      cols({ id: "f", t: "group", format: "fortime", times: 1, items: [course20min] }),
+    ).toEqual([]);
+    // Superset et circuit : Séries ou Tours et Repos sont déjà dans l'en-tête.
+    const superset: Group = {
+      id: "s",
+      t: "group",
+      format: "superset",
+      times: 4,
+      restSec: 90,
+      items: [squat],
+    };
+    expect(cols(superset)).toEqual([]);
+  });
+  it("chaque réglage se modifie, et s'efface avec « Aucun »", () => {
+    expect(block(applyField(emom, "groupWork", undefined, "40 s", strength))).toMatchObject({
+      workSec: 40,
+    });
+    expect(block(applyField(emom, "groupWork", undefined, "Aucun", strength))).not.toHaveProperty(
+      "workSec",
+    );
+    expect(applyField(emom, "groupWork", undefined, "2 min", strength)).toHaveProperty("error");
+    expect(block(applyField(amrap, "goalRounds", undefined, "6", strength))).toMatchObject({
+      goalRounds: 6,
+    });
+    expect(block(applyField(amrap, "goalRounds", undefined, "Aucun", strength))).not.toHaveProperty(
+      "goalRounds",
+    );
+    expect(block(applyField(forTime, "goalTime", undefined, "22:30", run))).toMatchObject({
+      goalSec: 1350,
+    });
+    expect(block(applyField(forTime, "goalTime", undefined, "Aucun", run))).not.toHaveProperty(
+      "goalSec",
+    );
+    expect(block(applyField(forTime, "groupRest", undefined, "Aucun", run))).not.toHaveProperty(
+      "restSec",
+    );
+  });
+  it("titres des fiches : tours d'un EMOM ou d'un For Time, repos d'une répétition", () => {
+    expect(fieldSpec(emom, "times", strength)!.title).toBe("Combien de tours ?");
+    expect(fieldSpec(forTime, "times", run)!.title).toBe("Combien de tours ?");
+    expect(fieldSpec(repeat, "groupRest", run)!.title).toBe("Repos entre les répétitions");
+    expect(fieldSpec(forTime, "groupRest", run)!.title).toBe("Repos entre les tours");
+    expect(fieldSpec(emom, "groupWork", strength)).toMatchObject({
+      title: "Travail chaque minute",
+      value: "30 s",
+    });
+    expect(fieldSpec(amrap, "goalRounds", strength)).toMatchObject({ value: "5" });
+    expect(fieldSpec(forTime, "goalTime", run)).toMatchObject({ value: "25:00" });
+  });
+  it("durée : le choix rapide dit « 60 min », jamais « 1 h »", () => {
+    const presets = fieldSpec(course20min, "measure", run, "Durée")!.presets.map(
+      (preset) => preset.label,
+    );
+    expect(presets).toContain("60 min");
+    expect(presets).not.toContain("1 h");
   });
 });

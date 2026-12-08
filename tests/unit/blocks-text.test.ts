@@ -20,6 +20,7 @@ import {
   groupText,
   partsText,
   shortParts,
+  stepTag,
   stepText,
   targetShort,
   targetText,
@@ -500,5 +501,37 @@ describe("titre court et chiffres", () => {
     expect(
       blocksHeadline({ ...session, content: { ...session.content, sportName: "Hybride" } }),
     ).toBe("≈ 60 min");
+  });
+});
+
+// L'étiquette à côté du nom (maquette, stepHtml) : « Station Hyrox » pour une station, « Autre sport »
+// pour un sport qui n'est ni la course ni celui de la séance, hors échauffement et retour au calme.
+describe("étiquette d'une étape", () => {
+  it("une station Hyrox", () => {
+    expect(stepTag(step({ station: "sled_push" }), "hyrox")).toBe("Station Hyrox");
+  });
+
+  it("la course d'une séance Hyrox n'est pas un autre sport", () => {
+    expect(stepTag(step({ sport: "running" }), "hyrox")).toBeNull();
+  });
+
+  it("la course d'une séance de musculation ou de vélo non plus", () => {
+    expect(stepTag(step({ sport: "running" }), "strength")).toBeNull();
+    expect(stepTag(step({ sport: "running" }), "cycling")).toBeNull();
+  });
+
+  it("du vélo dans une séance de course est un autre sport", () => {
+    expect(stepTag(step({ sport: "cycling" }), "running")).toBe("Autre sport");
+  });
+
+  it("sauf en échauffement, en retour au calme ou en récup", () => {
+    expect(stepTag(step({ sport: "cycling", role: "warmup" }), "running")).toBeNull();
+    expect(stepTag(step({ sport: "cycling", role: "cooldown" }), "running")).toBeNull();
+    expect(stepTag(step({ sport: "cycling", role: "recovery" }), "running")).toBeNull();
+  });
+
+  it("le sport de la séance n'a pas d'étiquette", () => {
+    expect(stepTag(step({ sport: "cycling" }), "cycling")).toBeNull();
+    expect(stepTag(step({}), "swimming")).toBeNull();
   });
 });

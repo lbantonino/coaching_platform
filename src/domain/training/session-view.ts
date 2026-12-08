@@ -399,11 +399,11 @@ function strengthCount(content: Extract<PublishedSession["content"], { disciplin
 
 // Le même titre court partout (programme en blocs, tranche 1) : « ≈ 50 min · 10,6 km »,
 // « ≈ 60 min · 5 exercices » ; la durée toujours en minutes (règle du 11/11/2026).
+// Une séance vidée dit « Séance vide. » (comme l'en-tête de l'éditeur), jamais une durée.
 export function sessionHeadline(session: Pick<SessionBody, "content" | "durationMinutes">): string {
-  return blocksHeadline({
-    content: asBlocksContent(session.content),
-    durationMinutes: session.durationMinutes,
-  });
+  const content = asBlocksContent(session.content);
+  if (content.items.length === 0) return "Séance vide.";
+  return blocksHeadline({ content, durationMinutes: session.durationMinutes });
 }
 
 // ---------------------------------------------------------------------------
