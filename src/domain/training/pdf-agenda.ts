@@ -1,6 +1,6 @@
-import { blockLines, type CardLine, type ShortLine } from "./blocks/cards";
+import { detailLines, ENVELOPE, type CardLine, type ShortLine } from "./blocks/cards";
 import type { ReadSession } from "./blocks/from-v2";
-import { disciplineOfSport, eachBlock, type SessionContentV3 } from "./blocks/schema";
+import { disciplineOfSport, type SessionContentV3 } from "./blocks/schema";
 import { partsText } from "./blocks/text";
 import { programKindLabel, type Discipline } from "./discipline";
 import { sessionMomentLabels, type Weekday } from "./session-v2";
@@ -21,8 +21,8 @@ import type { FicheTone } from "./pdf-fiches";
 //   « → Voir la fiche, page N », un lien vers la fiche ;
 // - un seul sommaire (28/11) : les semaines, puis « Fiches et repères » et une ligne par fiche ; sur
 //   chaque page, ‹ › mène aux pages voisines et le bouton du milieu, « Sommaire », au sommaire ;
-// - les lignes sont celles des cartes de l'agenda de l'app (blockLines : Running en minutes, une info
-//   par ligne, le gras décidé par le domaine).
+// - les lignes sont celles des cartes de l'agenda de l'app, détaillées (detailLines : bpm, charges,
+//   temps cibles ; Running en minutes, une info par ligne, le gras décidé par le domaine).
 
 // Mesures de la maquette (620 × 877 px pour une page A4), servant à estimer la hauteur d'une semaine.
 const LINE = 15.4; // texte 11 px, interligne 1,4
@@ -211,18 +211,14 @@ export function cardLineCount(lines: CardLine[]): number {
 // La séance a-t-elle sa fiche dans « Fiches et repères » ? Toute la musculation (tableau des
 // exercices et charges semaine par semaine, décision d'Antonino du 10/11), et un bloc Hyrox trop
 // long pour une carte (circuit, AMRAP, simulation : son workload semaine par semaine).
-// La musculation a sa fiche dès qu'elle a un exercice (une séance v1 en texte n'en a pas : ses lignes
-// restent sur sa carte).
+// La musculation a sa fiche dès qu'elle a un bloc, même en texte seul (« Gainage » : sa fiche imprime
+// tout, la carte n'imprimerait que la première ligne de chaque bloc ; revue finale I2).
 export function hasFiche(content: SessionContentV3): boolean {
   const discipline = disciplineOfSport(content.sport);
   if (discipline === "strength") {
-    let exercise = false;
-    eachBlock(content.items, (block) => {
-      if (block.t === "exercise") exercise = true;
-    });
-    return exercise;
+    return content.items.some((block) => !(block.t === "text" && ENVELOPE.has(block.id)));
   }
-  if (discipline === "hyrox") return cardLineCount(blockLines(content)) > 4;
+  if (discipline === "hyrox") return cardLineCount(detailLines(content)) > 4;
   return false;
 }
 
@@ -260,7 +256,7 @@ function sessionView(
     title: `${race ? "★ " : ""}${session.session.title}`,
     meta: sessionMeta(session),
     // Sa fiche détaille tout (28/11) : la carte ne répète rien, sauf la ligne de résumé d'un Hyrox.
-    lines: fiche ? [] : blockLines(content),
+    lines: fiche ? [] : detailLines(content),
     fiche: fiche
       ? {
           summary: discipline === "strength" ? null : session.headline,

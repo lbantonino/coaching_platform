@@ -1,10 +1,23 @@
 import { hoursToMinutes } from "../session-view";
-import { eachBlock, type Block, type Group, type SessionContentV3, type Sport } from "./schema";
 import {
+  eachBlock,
+  type Block,
+  type Exercise,
+  type Group,
+  type SessionContentV3,
+  type Sport,
+  type Step,
+  type Target,
+} from "./schema";
+import {
+  abbreviate,
   exerciseText,
   groupText,
   shortParts,
+  stepLoadText,
   stepText,
+  targetShort,
+  targetText,
   type LinePart,
   type TextContext,
 } from "./text";
@@ -61,7 +74,9 @@ function writtenText(text: string, sport: Sport): string {
     )
     // Sans « @ » aussi : « à 4:40 min/km » -> « à 4:40 /km », « 2:10 min/500 m » -> « 2:10 /500 m ».
     .replace(/(\d:\d{2})\s?min\s?\/\s?km\b/g, "$1 /km")
-    .replace(/(\d:\d{2})\s?min\s?\/\s?500 ?m\b/g, "$1 /500 m");
+    .replace(/(\d:\d{2})\s?min\s?\/\s?500 ?m\b/g, "$1 /500 m")
+    // Sans unité : « 20 min @4:55 » -> « 20 min · 4:55 » (jamais « @ », règle du 16/11).
+    .replace(/\s*@\s*(\d+:\d{2}(?:\s?[–-]\s?\d+:\d{2})?)/g, " · $1");
   return sport === "running" ? hoursToMinutes(paced) : paced;
 }
 
@@ -169,7 +184,10 @@ const plain = (text: string): ShortLine => ({ parts: [{ text, tone: "plain" }], 
 // « Superset 4 séries », « EMOM 12 min », « Circuit 3 tours » ; un for time : son titre seul.
 function groupLabel(group: Group): string {
   const text = groupText(group);
-  if (group.format === "fortime") return text.title;
+  if (group.format === "fortime") {
+    const times = group.times ?? 1;
+    return times >= 2 ? `${text.title} ${times} tours` : text.title;
+  }
   // Un groupe titré écrit son format en tête de pastille (« Circuit · 3 tours ») : pas sur la ligne.
   const [first, ...rest] = text.badge.split(" · ");
   const badge = group.title !== undefined && rest.length > 0 ? rest.join(" · ") : (first ?? "");
@@ -215,11 +233,112 @@ export function blockLines(content: SessionContentV3): CardLine[] {
   if (textOnly) return writtenLines(items, content.sport);
   const ctx = baseContext(content, {});
   return items.flatMap((block): CardLine[] => {
-    if (block.t === "text") return [];
+    if (block.t === "text") {
+      // Muscu : l'échauffement et le retour au calme restent dans la séance dépliée (comme avant).
+      if (content.sport === "strength" && (block.id === "warmup" || block.id === "cooldown"))
+        return [];
+      // Un titre seul (ancien bloc Hyrox « simple ») : ses étapes suivent, il n'ajoute pas de ligne.
+      const first = block.lines[0];
+      return first ? [{ kind: "line", ...plain(writtenText(first, content.sport)) }] : [];
+    }
     if (block.t !== "group") {
       return shortLinesOf([block], ctx).map((line) => ({ kind: "line", ...line }));
     }
     const lines = shortLinesOf(block.items, innerContext(ctx, block));
+    return block.format === "repeat"
+      ? [{ kind: "repeat", times: block.times ?? 1, lines }]
+      : [{ kind: "group", label: groupLabel(block), lines }];
+  });
+}
+
+// --- Lignes détaillées (PDF) ------------------------------------------------
+// Ce que la carte repliée laisse à la séance dépliée, le PDF l'imprime : la cible entière (« Z2 ·
+// 135–150 bpm », bpm en gris comme avant la v3), la charge, le temps cible et la consigne (revue
+// finale de la tranche 1, C1).
+function targetParts(target: Target): LinePart[] {
+  const short = targetShort(target);
+  const full = targetText(target);
+  return full.startsWith(short) && full !== short
+    ? [
+        { text: ` ${short}`, tone: "plain" },
+        { text: full.slice(short.length), tone: "soft" },
+      ]
+    : [{ text: ` ${short}`, tone: "plain" }];
+}
+
+// « Sled push 50 m · 102 kg », « Wall balls 20 · 6 kg », « récup 1 min 30 Z1 · 100–120 bpm ».
+export function detailLine(block: Step | Exercise, ctx: TextContext): ShortLine {
+  if (block.t === "exercise") {
+    const text = exerciseText(block, ctx);
+    const parts: LinePart[] = [{ text: abbreviate(text.name), tone: "strong" }];
+    if (text.lines.length > 0) parts.push({ text: ` ${text.lines.join(" · ")}`, tone: "plain" });
+    if (text.sub.length > 0) parts.push({ text: ` · ${text.sub.join(" · ")}`, tone: "soft" });
+    return { parts, exercise: true };
+  }
+  const resting = block.role === "recovery" || block.role === "rest";
+  const bare: Step = { ...block };
+  delete bare.target;
+  const load = stepLoadText(block, ctx);
+  const { sub } = stepText(block, ctx);
+  const parts: LinePart[] = [
+    ...shortParts(bare, ctx),
+    ...(block.target ? targetParts(block.target) : []),
+    ...(load ? [{ text: ` · ${load}`, tone: "plain" as const }] : []),
+    ...(sub.length > 0 ? [{ text: ` · ${sub.join(" · ")}`, tone: "soft" as const }] : []),
+  ];
+  return { parts, exercise: !resting };
+}
+
+function detailItems(items: Block[], ctx: TextContext): ShortLine[] {
+  return items.flatMap((block): ShortLine[] => {
+    if (block.t === "text") {
+      return [...(block.title ? [block.title] : []), ...block.lines].map((line) =>
+        plain(writtenText(line, ctx.sport)),
+      );
+    }
+    if (block.t === "group") {
+      const label = block.format === "repeat" ? `${block.times ?? 1} ×` : groupLabel(block);
+      return [
+        { parts: [{ text: label, tone: "strong" }], exercise: true },
+        ...groupDetail(block, ctx),
+      ];
+    }
+    return [detailLine(block, ctx)];
+  });
+}
+
+// Les lignes d'un groupe, puis ses réglages (« Temps cible 10:00 », « limite 20 min », « Repos 1 min
+// 30 / tour »).
+function groupDetail(group: Group, ctx: TextContext): ShortLine[] {
+  const text = groupText(group);
+  return [
+    ...detailItems(group.items, innerContext(ctx, group)),
+    ...(text.sub ? [plain(text.sub)] : []),
+    ...(text.rest ? [plain(`Repos ${text.rest}`)] : []),
+  ];
+}
+
+// Les cartes de l'agenda du PDF : les lignes des cartes repliées, détaillées. Une séance en texte seul
+// (v1) garde ses lignes écrites ; un texte titré avec des lignes (réglages d'un ancien bloc Hyrox
+// simple, « Gammes ») devient un groupe ; un titre seul n'ajoute rien (ses étapes suivent).
+export function detailLines(content: SessionContentV3): CardLine[] {
+  const items = content.items.filter((block) => !(block.t === "text" && ENVELOPE.has(block.id)));
+  let textOnly = true;
+  eachBlock(items, (block) => {
+    if (block.t === "step" || block.t === "exercise") textOnly = false;
+  });
+  if (textOnly) return writtenLines(items, content.sport);
+  const ctx = baseContext(content, {});
+  return items.flatMap((block): CardLine[] => {
+    if (block.t === "text") {
+      const lines = block.lines.map((line) => plain(writtenText(line, content.sport)));
+      if (lines.length === 0) return [];
+      return block.title
+        ? [{ kind: "group", label: block.title, lines }]
+        : lines.map((line) => ({ kind: "line", ...line }));
+    }
+    if (block.t !== "group") return [{ kind: "line", ...detailLine(block, ctx) }];
+    const lines = groupDetail(block, ctx);
     return block.format === "repeat"
       ? [{ kind: "repeat", times: block.times ?? 1, lines }]
       : [{ kind: "group", label: groupLabel(block), lines }];

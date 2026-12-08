@@ -392,6 +392,16 @@ describe("groupes", () => {
       sub: "Temps cible 1:15:00",
     });
   });
+
+  // Revue finale C2 : un for time ou un EMOM de la v2 garde ses tours (« 3 tours »).
+  it("for time 3 tours, EMOM 12 min en 2 tours : les tours restent dans la pastille", () => {
+    expect(groupText(group({ format: "fortime", times: 3, timeCapSec: 1200 })).badge).toBe(
+      "3 tours · limite 20 min",
+    );
+    expect(groupText(group({ format: "emom", times: 2, minutes: 12 })).badge).toBe(
+      "12 min · 2 tours",
+    );
+  });
 });
 
 describe("lignes courtes", () => {

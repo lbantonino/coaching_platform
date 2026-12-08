@@ -166,6 +166,22 @@ describe("estimateBlocks", () => {
     expect(estimateBlocks(strengthContent([capped])).seconds).toBe(600);
   });
 
+  // Revue finale C2 : un for time de 3 tours compte ses 3 tours et le repos entre eux.
+  it("for time 3 tours de 1000 m, repos 1 min : 3 km", () => {
+    const rounds: Group = {
+      id: id(),
+      t: "group",
+      format: "fortime",
+      times: 3,
+      restSec: 60,
+      items: [run(1000, 300)],
+    };
+    expect(estimateBlocks(runningContent([rounds]))).toMatchObject({
+      seconds: 3 * 300 + 2 * 60,
+      runMeters: 3000,
+    });
+  });
+
   it("vélo 30 min : pas de distance de course", () => {
     const e = estimateBlocks({ format: "blocks", sport: "cycling", items: [bike(1800)] });
     expect(e).toMatchObject({ seconds: 1800, runMeters: 0 });

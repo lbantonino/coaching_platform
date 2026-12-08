@@ -302,10 +302,17 @@ export function groupText(group: Group): GroupText {
       break;
     case "emom":
     case "amrap":
-      badge = window ? formatDuration(window) : "";
+      badge = [window ? formatDuration(window) : null, times >= 2 ? plural(times, "tour") : null]
+        .filter(Boolean)
+        .join(" · ");
       break;
     case "fortime":
-      badge = group.timeCapSec ? `limite ${formatDuration(group.timeCapSec)}` : "";
+      badge = [
+        times >= 2 ? plural(times, "tour") : null,
+        group.timeCapSec ? `limite ${formatDuration(group.timeCapSec)}` : null,
+      ]
+        .filter(Boolean)
+        .join(" · ");
       break;
   }
   const windowInBadge =

@@ -72,9 +72,10 @@ describe("PDF Fiches et repères", () => {
     const [superset, emom] = shown.slice(1);
     if (superset?.kind !== "group" || emom?.kind !== "group") throw new Error("cadres attendus");
     expect(superset).toMatchObject({
+      // Revue finale (mineur 2, remonté) : les mots de l'app (« 3 séries », « 1 min 30 / série »).
       title: "Superset",
-      aside: "3 tours",
-      footer: "Repos 1:30 après chaque tour",
+      aside: "3 séries",
+      footer: "Repos 1 min 30 / série",
     });
     expect(superset.rows.map((row) => [row.tag, row.name, row.load])).toEqual([
       ["A1", "Fentes marchées", "8 kg"],
@@ -191,19 +192,19 @@ describe("PDF Fiches et repères", () => {
       shown.map((section) =>
         section.kind === "group" ? `${section.title} · ${section.aside}` : section.kind,
       ),
-    ).toEqual(["Superset · 1 tour", "table", "Superset · 3 tours"]);
+    ).toEqual(["Superset · 1 série", "table", "Superset · 3 séries"]);
     const last = shown[2];
     if (last?.kind !== "group") throw new Error("cadre attendu");
     expect(last.rows.map((row) => row.tag)).toEqual(["B1", "B2"]);
     // Écrit comme la carte de l'app (formatClock) : « Repos 0:45 », jamais « Repos 45 s » (relecture).
-    expect(last.footer).toBe("Repos 0:45 après chaque tour");
+    expect(last.footer).toBe("Repos 45 s / série");
   });
 
   it("un bloc texte répété garde ses lignes dans la fiche (« Gainage » : 4 tours…)", () => {
     const program = demoProgram(1);
+    // Revue finale I2 : une musculation sans exercice (texte seul) garde sa fiche, comme avant la v3.
     editStrength(program, (content) => {
       content.items = [
-        content.items[0]!,
         {
           id: "gainage",
           kind: "text",
@@ -216,7 +217,7 @@ describe("PDF Fiches et repères", () => {
     const page = fiches(fichesPdf(program).pages).find((p) => p.tone === "strength");
     const table = page?.sections.find((section) => section.kind === "table");
     if (table?.kind !== "table") throw new Error("tableau attendu");
-    expect(table.rows[1]).toEqual({
+    expect(table.rows[0]).toEqual({
       kind: "span",
       name: "Gainage",
       text: "4 tours : Planche 45 s · Dead bug 10",

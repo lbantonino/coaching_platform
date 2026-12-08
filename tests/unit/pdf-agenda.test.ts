@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { blocksOfSession } from "@/domain/training/blocks/from-v2";
 import { agendaPdf, fitWeek, hasFiche, type AgendaWeekPage } from "@/domain/training/pdf-agenda";
 import { programKindLabel } from "@/domain/training/discipline";
+import { publishedSessionSchema } from "@/domain/training/session-v2";
 
 import { card, demoProgram, hyrox, running, strength } from "./pdf-fixtures";
 
@@ -76,14 +77,105 @@ describe("PDF Agenda du programme", () => {
     expect(wednesday.fiche).toEqual({ summary: null, anchor: null, page: null });
     const thursday = week.days[3]!.sessions[0]!;
     expect(thursday).toMatchObject({ meta: "≈ 50 min", fiche: null, cut: false });
+    // Revue finale C1 : le PDF garde la ligne détaillée, bpm compris (en gris, comme avant la v3).
     expect(thursday.lines[0]).toEqual({
       kind: "line",
       parts: [
         { text: "15 min", tone: "strong" },
         { text: " Z2", tone: "plain" },
+        { text: " · 135–150 bpm", tone: "soft" },
       ],
       exercise: true,
     });
+  });
+
+  // Revue finale C1 : un Hyrox sans fiche n'est décrit que par sa carte ; la charge y reste.
+  it("Hyrox sans fiche : la charge officielle et la limite restent sur la carte du PDF", () => {
+    const input = demoProgram(1);
+    const short = publishedSessionSchema.parse({
+      schemaVersion: 2,
+      title: "Circuit court",
+      sessionType: "Circuit",
+      durationMinutes: 30,
+      athleteCanMove: false,
+      fixedDay: "fri",
+      content: {
+        discipline: "hyrox",
+        items: [
+          {
+            id: "b1",
+            kind: "block",
+            format: "circuit",
+            rounds: 5,
+            timeCapSec: 1800,
+            loads: "official",
+            lines: [
+              { id: "l1", kind: "run", meters: 600 },
+              {
+                id: "l2",
+                kind: "station",
+                station: "sled_push",
+                meters: 25,
+                loadSource: "official",
+                loadKg: 152,
+              },
+            ],
+          },
+        ],
+      },
+    });
+    expect(hasFiche(blocksOfSession(short))).toBe(false);
+    input.weeks[0]!.sessions.push(card(short));
+    const week = agendaPdf(input).pages[1] as AgendaWeekPage;
+    const [friday] = week.days[4]!.sessions;
+    const text = JSON.stringify(friday!.lines);
+    expect(text).toContain("152 kg");
+    expect(text).toContain("limite 30 min");
+  });
+
+  // Revue finale I1 : le seuil des fiches Hyrox compte les lignes détaillées (réglages compris),
+  // comme avant la v3 ; « Hyrox court » garde sa fiche.
+  it("Hyrox court : bloc simple avec temps cible et limite, puis 2 tours d'un sled push : il garde sa fiche", () => {
+    const court = publishedSessionSchema.parse({
+      schemaVersion: 2,
+      title: "Hyrox court",
+      sessionType: "Circuit",
+      durationMinutes: 40,
+      athleteCanMove: false,
+      content: {
+        discipline: "hyrox",
+        items: [
+          {
+            id: "b1",
+            kind: "block",
+            format: "simple",
+            title: "Échauffement",
+            targetSec: 600,
+            timeCapSec: 900,
+            loads: "coach",
+            lines: [{ id: "l1", kind: "run", meters: 1000 }],
+          },
+          {
+            id: "b2",
+            kind: "block",
+            format: "circuit",
+            rounds: 2,
+            loads: "official",
+            lines: [
+              {
+                id: "l2",
+                kind: "station",
+                station: "sled_push",
+                meters: 50,
+                loadSource: "official",
+                loadKg: 102,
+              },
+            ],
+          },
+        ],
+      },
+    });
+    expect(hasFiche(blocksOfSession(court))).toBe(true);
   });
 
   it("la course du programme porte une étoile, et un 90 min reste en minutes", () => {

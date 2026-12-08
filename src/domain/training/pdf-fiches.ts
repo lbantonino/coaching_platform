@@ -1,4 +1,4 @@
-import { baseContext, ENVELOPE, innerContext, type ShortLine } from "./blocks/cards";
+import { baseContext, detailLine, ENVELOPE, innerContext, type ShortLine } from "./blocks/cards";
 import type { ReadSession } from "./blocks/from-v2";
 import {
   disciplineOfSport,
@@ -10,18 +10,7 @@ import {
   type SessionContentV3,
   type Step,
 } from "./blocks/schema";
-import {
-  abbreviate,
-  exerciseText,
-  formatDistance,
-  groupText,
-  shortParts,
-  stepLoadText,
-  stepName,
-  stepText,
-  type LinePart,
-  type TextContext,
-} from "./blocks/text";
+import { abbreviate, formatDistance, groupText, stepName, type TextContext } from "./blocks/text";
 import { programKindLabel, type Discipline } from "./discipline";
 import { formatPaceRange, paceToSpeedKmh } from "./pace";
 import {
@@ -34,7 +23,7 @@ import {
   type PdfSessionInput,
   type PdfWeekInput,
 } from "./pdf-agenda";
-import { formatClock, formatKg, formatMinutes, formatSeconds } from "./session-view";
+import { formatKg, formatMinutes, formatSeconds } from "./session-view";
 
 // PDF 2 « Fiches et repères » (handoff 12_PDF_SYSTEM, maquettes PDF-08, PDF-02, PDF-06, PDF-07) :
 // le détail des séances que l'agenda renvoie ici, et les allures du programme. Tiré de la VERSION
@@ -85,7 +74,7 @@ export type PaceRow = { label: string; pace: string; speed: string; usedFor: str
 export type FicheSection =
   | { kind: "text"; label: string; text: string }
   | { kind: "table"; title: string; rows: FicheTableRow[] }
-  // Superset ou EMOM : « Superset » · « 3 tours », ses exercices, « Repos 1:30 après chaque tour ».
+  // Superset ou EMOM : « Superset » · « 3 séries », ses exercices, « Repos 1 min 30 / série ».
   | { kind: "group"; title: string; aside: string; footer: string | null; rows: FicheGroupRow[] }
   | { kind: "charges"; title: string; columns: string[]; rows: { week: string; cells: string[] }[] }
   | { kind: "blocks"; blocks: FicheBlock[] }
@@ -249,27 +238,6 @@ function linesOf(blocks: Block[], ctx: TextContext): ShortLine[] {
     }
     return [detailLine(block, ctx)];
   });
-}
-
-// La ligne courte des cartes, plus ce que la fiche est seule à imprimer : la charge, le temps cible,
-// la consigne (« Sled push 50 m · 102 kg », « Wall balls 20 · 6 kg »).
-function detailLine(block: Step | Exercise, ctx: TextContext): ShortLine {
-  if (block.t === "exercise") {
-    const text = exerciseText(block, ctx);
-    const parts: LinePart[] = [{ text: abbreviate(text.name), tone: "strong" }];
-    if (text.lines.length > 0) parts.push({ text: ` ${text.lines.join(" · ")}`, tone: "plain" });
-    if (text.sub.length > 0) parts.push({ text: ` · ${text.sub.join(" · ")}`, tone: "soft" });
-    return { parts, exercise: true };
-  }
-  const resting = block.role === "recovery" || block.role === "rest";
-  const load = stepLoadText(block, ctx);
-  const { sub } = stepText(block, ctx);
-  const parts: LinePart[] = [
-    ...shortParts(block, ctx),
-    ...(load ? [{ text: ` · ${load}`, tone: "plain" as const }] : []),
-    ...(sub.length > 0 ? [{ text: ` · ${sub.join(" · ")}`, tone: "soft" as const }] : []),
-  ];
-  return { parts, exercise: !resting };
 }
 
 function groupLines(group: BlockGroup, ctx: TextContext): ShortLine[] {
@@ -458,12 +426,13 @@ function strengthBody(content: SessionContentV3): FicheSection[] {
       flush();
       const letter = String.fromCharCode(65 + superset++);
       const exercises = block.items.filter((inner): inner is Exercise => inner.t === "exercise");
+      const text = groupText(block);
       sections.push({
         kind: "group",
-        title: groupText(block).title,
-        aside: tours(block.times ?? 1),
-        // Comme la carte de l'app : « Repos 1:30 », « Repos 0:45 » (formatClock).
-        footer: block.restSec ? `Repos ${formatClock(block.restSec)} après chaque tour` : null,
+        title: text.title,
+        // Les mots de la carte de l'app : « 3 séries », « Repos 1 min 30 / série ».
+        aside: `${block.times ?? 1} série${(block.times ?? 1) > 1 ? "s" : ""}`,
+        footer: text.rest ? `Repos ${text.rest}` : null,
         rows: exercises.map((exercise, i) => groupRow(exercise, `${letter}${i + 1}`)),
       });
     } else if (block.t === "group" && block.format === "emom") {

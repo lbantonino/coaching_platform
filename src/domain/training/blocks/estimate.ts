@@ -141,8 +141,6 @@ function estimateItems(
     if (block.format === "emom" || block.format === "amrap") {
       const window = block.minutes ? block.minutes * 60 : block.timeCapSec;
       add(total, window ? { ...inner, seconds: window } : inner, 1, false);
-    } else if (block.format === "fortime") {
-      add(total, inner);
     } else {
       const times = block.times ?? 1;
       add(total, inner, times);

@@ -328,6 +328,49 @@ describe("blockLines", () => {
     });
   });
 
+  // Revue finale I3 : un bloc texte à côté d'étapes garde sa première ligne (comme avant la v3).
+  it("course avec un bloc texte « Gammes » : sa première ligne reste sur la carte", () => {
+    const lines = blockLines(
+      content([
+        warmup(900, 2),
+        {
+          id: "g1",
+          t: "text",
+          title: "Gammes",
+          lines: ["Montées de genoux 2 × 20 m", "Talons-fesses"],
+        },
+        run("s", 1000, 250),
+      ]),
+    );
+    expect(lines).toHaveLength(3);
+    expect(lines[1]).toEqual({
+      kind: "line",
+      exercise: false,
+      parts: [{ text: "Montées de genoux 2 × 20 m", tone: "plain" }],
+    });
+  });
+
+  it("muscu : un bloc texte « Gainage » à côté d'un exercice reste ; l'échauffement non", () => {
+    const lines = blockLines(
+      strength([
+        { id: "warmup", t: "text", title: "Échauffement", lines: ["Mobilité"] },
+        squat("a"),
+        { id: "t2", t: "text", title: "Gainage", lines: ["Planche 45 s"] },
+      ]),
+    );
+    expect(lines).toHaveLength(2);
+    expect(lines[1]).toMatchObject({ kind: "line", parts: [{ text: "Planche 45 s" }] });
+  });
+
+  it("Hyrox : le titre seul d'un ancien bloc simple n'ajoute pas de ligne (sa course suit)", () => {
+    const session = blockLines({
+      format: "blocks",
+      sport: "hyrox",
+      items: [{ id: "b1", t: "text", title: "Échauffement", lines: [] }, run("l1", 1000, 360)],
+    });
+    expect(session).toHaveLength(1);
+  });
+
   it("EMOM et for time : leur étiquette", () => {
     const emom: Group = { id: "e", t: "group", format: "emom", minutes: 12, items: [squat("a")] };
     const simulation: Group = {
@@ -343,6 +386,19 @@ describe("blockLines", () => {
       "EMOM 12 min",
       "Simulation",
     ]);
+  });
+
+  it("for time 3 tours : l'étiquette garde les tours", () => {
+    const rounds: Group = {
+      id: "r",
+      t: "group",
+      format: "fortime",
+      times: 3,
+      timeCapSec: 1200,
+      items: [squat("c")],
+    };
+    const [line] = blockLines(strength([rounds]));
+    expect(line).toMatchObject({ kind: "group", label: "For time 3 tours" });
   });
 });
 
@@ -367,5 +423,15 @@ describe("lignes écrites : l'allure sans « min/km »", () => {
       "5 répétitions de 5 min à 4:40 /km",
       "Rameur 500 m en 2:10 /500 m",
     ]);
+  });
+
+  // Revue finale (mineur 5, remonté) : « jamais @ », même sans unité écrite (« 20 min @4:55 »).
+  it("« 20 min @4:55 » devient « 20 min · 4:55 » sur la carte repliée", () => {
+    const [line] = blockLines({
+      format: "blocks",
+      sport: "running",
+      items: [{ id: "t", t: "text", title: "Tempo", lines: ["20 min @4:55"] }],
+    });
+    expect(line).toMatchObject({ kind: "line", parts: [{ text: "20 min · 4:55" }] });
   });
 });
