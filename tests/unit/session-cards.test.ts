@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { sessionCards, viewStepCards } from "@/domain/training/session-cards";
+import { sessionCards } from "@/domain/training/session-cards";
 import type {
   HyroxContent,
   RunningContent,
@@ -527,78 +527,6 @@ describe("relecture : Hyrox ne perd rien de l'ancien affichage", () => {
     });
     expect(single).toMatchObject({ exerciseId: ID });
     expect(finisher).toMatchObject({ kind: "group", title: "Finisher", aside: "AMRAP 25 min" });
-  });
-});
-
-describe("séance v1 (texte) : les mêmes cartes", () => {
-  it("un bloc répété devient une grande carte ; l'échauffement reste neutre", () => {
-    expect(
-      viewStepCards([
-        { title: "Échauffement", badge: "10 min", lines: ["Footing facile"] },
-        {
-          title: "Fractionné",
-          lines: ["Récupération en trottinant"],
-          repeat: { times: 6, lines: ["400 m vite", "200 m trot"] },
-        },
-      ]),
-    ).toEqual([
-      {
-        kind: "card",
-        role: "warmup",
-        title: "Échauffement",
-        aside: "10 min",
-        lines: ["Footing facile"],
-        sub: [],
-        path: ["0"],
-      },
-      {
-        kind: "group",
-        title: "Fractionné",
-        aside: "6 fois",
-        footer: "Récupération en trottinant",
-        path: ["1"],
-        cards: [
-          { kind: "card", role: "work", title: "400 m vite", lines: [], sub: [], path: ["1", "0"] },
-          { kind: "card", role: "work", title: "200 m trot", lines: [], sub: [], path: ["1", "1"] },
-        ],
-      },
-    ]);
-  });
-});
-
-describe("séance v1 : pas de doublon", () => {
-  it("le volume en haut à droite disparaît quand la ligne commence déjà par lui", () => {
-    const [warmup] = viewStepCards([
-      {
-        title: "Échauffement",
-        badge: "20 min",
-        lines: ["20 min @6:00 min/km, allure progressive"],
-      },
-    ]);
-    expect(warmup).toEqual({
-      kind: "card",
-      role: "warmup",
-      title: "Échauffement",
-      lines: ["20 min · 6:00 /km, allure progressive"],
-      sub: [],
-      path: ["0"],
-    });
-  });
-});
-
-describe("séance v1 : les allures écrites comme dans les applications de sport", () => {
-  it("« 4 min @4:55 min/km » -> « 4 min · 4:55 /km » ; ergomètre « /500 m »", () => {
-    const [group] = viewStepCards([
-      {
-        title: "Bloc principal",
-        lines: [],
-        repeat: { times: 5, lines: ["4 min @4:55 min/km", "SkiErg 500 m @2:10 min/500 m"] },
-      },
-    ]);
-    expect(group?.kind === "group" && group.cards.map((card) => card.title)).toEqual([
-      "4 min · 4:55 /km",
-      "SkiErg 500 m · 2:10 /500 m",
-    ]);
   });
 });
 

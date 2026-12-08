@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 
 import { MoreMenu, type MoreMenuItem } from "@/components/ui/more-menu";
 import { disciplineStyles, type Discipline } from "@/domain/training/discipline";
-import type { CardRole, GroupCard, SessionCard, StepCard } from "@/domain/training/session-cards";
+import type { CardRole, GroupCard, SessionCard, StepCard } from "@/domain/training/blocks/cards";
 
 import { glue } from "./session-line";
 
@@ -112,38 +112,42 @@ function Step({
   bg: string;
 }) {
   const bar = step.role === "work" ? disciplineStyles[discipline].dot : BARS[step.role];
+  const header = Boolean(step.title || step.aside || step.exerciseId || actions);
   return (
     <li
       className={`relative flex min-w-0 flex-col overflow-hidden rounded-[14px] py-3 pr-3 pl-[18px] lg:py-2.5 ${bg}`}
     >
       <span aria-hidden className={`absolute inset-y-0 left-0 w-[5px] ${bar}`} />
       {onOpen ? <OpenButton title={step.title} onOpen={() => onOpen(step.path)} /> : null}
-      <span className="flex min-w-0 items-start gap-2.5">
-        <span
-          className={`min-w-0 flex-1 font-bold tracking-[-0.01em] text-text text-[17px] leading-[1.25] lg:text-[15.5px] lg:leading-[1.3]`}
-        >
-          {step.title}
-        </span>
-        {step.aside ? (
+      {/* Un bloc texte sans titre (note libre) : pas de ligne de titre vide. */}
+      {header ? (
+        <span className="flex min-w-0 items-start gap-2.5">
           <span
-            className={`shrink-0 pt-[3px] font-semibold whitespace-nowrap text-text-2 text-[13.5px] lg:text-[12.5px]`}
+            className={`min-w-0 flex-1 font-bold tracking-[-0.01em] text-text text-[17px] leading-[1.25] lg:text-[15.5px] lg:leading-[1.3]`}
           >
-            {step.aside}
+            {step.title}
           </span>
-        ) : null}
-        <span className="relative z-10">
-          <CardMenu
-            title={step.title}
-            path={step.path}
-            {...(step.exerciseId ? { exerciseId: step.exerciseId } : {})}
-            {...(actions ? { actions } : {})}
-          />
+          {step.aside ? (
+            <span
+              className={`shrink-0 pt-[3px] font-semibold whitespace-nowrap text-text-2 text-[13.5px] lg:text-[12.5px]`}
+            >
+              {step.aside}
+            </span>
+          ) : null}
+          <span className="relative z-10">
+            <CardMenu
+              title={step.title}
+              path={step.path}
+              {...(step.exerciseId ? { exerciseId: step.exerciseId } : {})}
+              {...(actions ? { actions } : {})}
+            />
+          </span>
         </span>
-      </span>
+      ) : null}
       {step.lines.map((line, i) => (
         <span
           key={`l${i}`}
-          className={`mt-1 text-text-2 text-[14.5px] leading-[1.4] lg:text-[13.5px]`}
+          className={`${header || i > 0 ? "mt-1" : ""} text-text-2 text-[14.5px] leading-[1.4] lg:text-[13.5px]`}
         >
           {glue(line)}
         </span>
@@ -193,17 +197,34 @@ function Group({
           <CardMenu title={group.title} path={group.path} {...(actions ? { actions } : {})} />
         </span>
       </span>
+      {group.sub ? (
+        <span className={`-mt-2 px-1.5 text-muted text-[13.5px] lg:text-[12.5px]`}>
+          {glue(group.sub)}
+        </span>
+      ) : null}
       <ol aria-label={group.title} className="m-0 flex list-none flex-col gap-2 p-0">
-        {group.cards.map((step) => (
-          <Step
-            key={step.path.join("/")}
-            step={step}
-            discipline={discipline}
-            bg={bg}
-            {...(actions ? { actions } : {})}
-            {...(onOpen ? { onOpen } : {})}
-          />
-        ))}
+        {group.cards.map((card) =>
+          card.kind === "group" ? (
+            // Un groupe dans un groupe (« Répéter » dans « Répéter ») : le même cadre, en retrait.
+            <Group
+              key={card.path.join("/")}
+              group={card}
+              discipline={discipline}
+              bg={bg}
+              {...(actions ? { actions } : {})}
+              {...(onOpen ? { onOpen } : {})}
+            />
+          ) : (
+            <Step
+              key={card.path.join("/")}
+              step={card}
+              discipline={discipline}
+              bg={bg}
+              {...(actions ? { actions } : {})}
+              {...(onOpen ? { onOpen } : {})}
+            />
+          ),
+        )}
       </ol>
       {group.footer ? (
         <span className={`px-1.5 pb-0.5 text-muted text-[13.5px] lg:text-[12.5px]`}>

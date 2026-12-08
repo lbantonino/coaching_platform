@@ -1,0 +1,223 @@
+import { hoursToMinutes } from "../session-view";
+import { eachBlock, type Block, type Group, type SessionContentV3, type Sport } from "./schema";
+import {
+  exerciseText,
+  groupText,
+  shortParts,
+  stepText,
+  type LinePart,
+  type TextContext,
+} from "./text";
+
+// Une séance en CARTES (D-187, test sur iPhone du 15/11/2026), depuis les blocs : une carte par étape
+// ou exercice, une grande carte par groupe (imbriquée si le groupe l'est), et les lignes courtes des
+// cartes repliées de l'agenda. Les phrases viennent toutes de text.ts.
+
+export type CardRole = "warmup" | "work" | "rest" | "cooldown";
+
+export type StepCard = {
+  kind: "card";
+  // La couleur de la barre : la discipline pour un exercice, gris pour un repos ou une transition.
+  role: CardRole;
+  title: string;
+  aside?: string;
+  lines: string[];
+  // En gris, dessous : le repos, le tempo, la consigne.
+  sub: string[];
+  // Où est l'étape dans la séance : les id depuis la racine.
+  path: string[];
+  // Exercice lié à la Bibliothèque : « Voir dans la Bibliothèque ».
+  exerciseId?: string;
+};
+
+export type GroupCard = {
+  kind: "group";
+  title: string;
+  aside?: string;
+  // Sous le titre : « chaque minute », « sans la dernière récup ».
+  sub?: string;
+  cards: SessionCard[];
+  // En bas de la grande carte : « Repos 2 min / série ».
+  footer?: string;
+  path: string[];
+};
+
+export type SessionCard = StepCard | GroupCard;
+
+// Max du sportif par exercice de la Bibliothèque (kg), pour les kilos estimés.
+export type CardOptions = { maxes?: Record<string, number> };
+
+const ENVELOPE = new Set(["objective", "tip"]);
+const ROUND_FORMATS = new Set<Group["format"]>(["superset", "circuit", "emom", "amrap", "fortime"]);
+
+// Lignes écrites à la main (séances v1) : l'allure comme les applications de sport (règle du 16/11 :
+// « 4 min @4:55 min/km » -> « 4 min · 4:55 /km ») et, en course, des minutes, jamais des heures.
+const PACE = /\s*@\s*(\d+:\d{2}(?:\s?[–-]\s?\d+:\d{2})?)\s?min\s?\/\s?(km|500 ?m)/g;
+function writtenText(text: string, sport: Sport): string {
+  const paced = text.replace(
+    PACE,
+    (_, pace: string, unit: string) => ` · ${pace} /${unit === "km" ? "km" : "500 m"}`,
+  );
+  return sport === "running" ? hoursToMinutes(paced) : paced;
+}
+
+function textRole(title?: string): CardRole {
+  if (title && /^échauffement/i.test(title)) return "warmup";
+  if (title && /^retour au calme/i.test(title)) return "cooldown";
+  return "work";
+}
+
+const innerContext = (ctx: TextContext, group: Group): TextContext => ({
+  ...ctx,
+  inRepeat: group.format === "repeat",
+  inRounds: ROUND_FORMATS.has(group.format),
+});
+
+function cardsOf(items: Block[], path: string[], ctx: TextContext): SessionCard[] {
+  return items.map((block): SessionCard => {
+    const at = [...path, block.id];
+    switch (block.t) {
+      case "step": {
+        const text = stepText(block, ctx);
+        const role: CardRole =
+          block.role === "recovery" || block.role === "rest"
+            ? "rest"
+            : block.role === "warmup" || block.role === "cooldown"
+              ? block.role
+              : "work";
+        return { kind: "card", role, title: text.name, lines: text.lines, sub: text.sub, path: at };
+      }
+      case "exercise": {
+        const text = exerciseText(block, ctx);
+        return {
+          kind: "card",
+          role: "work",
+          title: text.name,
+          lines: text.lines,
+          sub: text.sub,
+          path: at,
+          ...(block.exerciseId ? { exerciseId: block.exerciseId } : {}),
+        };
+      }
+      case "text":
+        return {
+          kind: "card",
+          role: textRole(block.title),
+          title: block.title ?? "",
+          lines: block.lines.map((line) => writtenText(line, ctx.sport)),
+          sub: [],
+          path: at,
+        };
+      case "group": {
+        const text = groupText(block);
+        const cards = cardsOf(block.items, at, innerContext(ctx, block));
+        // Superset et circuit : le repos est la dernière carte du tour ; ailleurs, en bas du groupe.
+        const restCard = block.format === "superset" || block.format === "circuit";
+        if (text.rest && restCard) {
+          cards.push({
+            kind: "card",
+            role: "rest",
+            title: "Repos",
+            lines: [text.rest],
+            sub: [],
+            path: [...at, "rest"],
+          });
+        }
+        return {
+          kind: "group",
+          title: text.title,
+          ...(text.badge ? { aside: text.badge } : {}),
+          ...(text.sub ? { sub: text.sub } : {}),
+          cards,
+          ...(text.rest && !restCard ? { footer: `Repos ${text.rest}` } : {}),
+          path: at,
+        };
+      }
+    }
+  });
+}
+
+function baseContext(content: SessionContentV3, options: CardOptions): TextContext {
+  return {
+    sport: content.sport,
+    inRepeat: false,
+    inRounds: false,
+    ...(options.maxes ? { maxes: options.maxes } : {}),
+    ...(content.hyroxDivision ? { hyroxDivision: content.hyroxDivision } : {}),
+  };
+}
+
+export function blockCards(content: SessionContentV3, options: CardOptions = {}): SessionCard[] {
+  return cardsOf(content.items, [], baseContext(content, options));
+}
+
+// ---------------------------------------------------------------------------
+// Lignes courtes (cartes repliées de l'agenda, PDF)
+// ---------------------------------------------------------------------------
+export type ShortLine = { parts: LinePart[]; exercise: boolean };
+export type CardLine =
+  | ({ kind: "line" } & ShortLine)
+  | { kind: "repeat"; times: number; lines: ShortLine[] }
+  | { kind: "group"; label: string; lines: ShortLine[] };
+
+const plain = (text: string): ShortLine => ({ parts: [{ text, tone: "plain" }], exercise: false });
+
+// « Superset 4 séries », « EMOM 12 min », « Circuit 3 tours » ; un for time : son titre seul.
+function groupLabel(group: Group): string {
+  const text = groupText(group);
+  if (group.format === "fortime") return text.title;
+  // Un groupe titré écrit son format en tête de pastille (« Circuit · 3 tours ») : pas sur la ligne.
+  const [first, ...rest] = text.badge.split(" · ");
+  const badge = group.title !== undefined && rest.length > 0 ? rest.join(" · ") : (first ?? "");
+  return `${text.title} ${badge}`.trim();
+}
+
+function shortLinesOf(items: Block[], ctx: TextContext): ShortLine[] {
+  return items.flatMap((block): ShortLine[] => {
+    if (block.t === "text") return [];
+    if (block.t === "group") {
+      const label = block.format === "repeat" ? `${block.times ?? 1} ×` : groupLabel(block);
+      return [{ parts: [{ text: label, tone: "strong" }], exercise: true }];
+    }
+    const resting = block.t === "step" && (block.role === "recovery" || block.role === "rest");
+    return [{ parts: shortParts(block, ctx), exercise: !resting }];
+  });
+}
+
+// Séance en texte seul (v1) : la première ligne de chaque bloc, sinon son titre.
+function writtenLines(items: Block[], sport: Sport): CardLine[] {
+  return items.flatMap((block): CardLine[] => {
+    if (block.t === "text") {
+      const first = block.lines[0] ?? block.title;
+      return first ? [{ kind: "line", ...plain(writtenText(first, sport)) }] : [];
+    }
+    if (block.t !== "group") return [];
+    const lines = block.items.flatMap((inner) =>
+      inner.t === "text" ? inner.lines.map((line) => plain(writtenText(line, sport))) : [],
+    );
+    return block.format === "repeat"
+      ? [{ kind: "repeat", times: block.times ?? 1, lines }]
+      : [{ kind: "group", label: groupLabel(block), lines }];
+  });
+}
+
+// Un élément par bloc du premier niveau ; l'objectif et le conseil n'ont pas de ligne.
+export function blockLines(content: SessionContentV3): CardLine[] {
+  const items = content.items.filter((block) => !(block.t === "text" && ENVELOPE.has(block.id)));
+  let textOnly = true;
+  eachBlock(items, (block) => {
+    if (block.t === "step" || block.t === "exercise") textOnly = false;
+  });
+  if (textOnly) return writtenLines(items, content.sport);
+  const ctx = baseContext(content, {});
+  return items.flatMap((block): CardLine[] => {
+    if (block.t === "text") return [];
+    if (block.t !== "group") {
+      return shortLinesOf([block], ctx).map((line) => ({ kind: "line", ...line }));
+    }
+    const lines = shortLinesOf(block.items, innerContext(ctx, block));
+    return block.format === "repeat"
+      ? [{ kind: "repeat", times: block.times ?? 1, lines }]
+      : [{ kind: "group", label: groupLabel(block), lines }];
+  });
+}

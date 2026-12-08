@@ -10,6 +10,7 @@ import type {
   StrengthSet,
   TextBlock,
 } from "./session-v2";
+import type { CardOptions, CardRole, GroupCard, SessionCard, StepCard } from "./blocks/cards";
 import {
   ergLabels,
   formatClock,
@@ -19,7 +20,6 @@ import {
   formatSeconds,
   hyroxFormatLabels,
   runRoleLabels,
-  type ViewStep,
 } from "./session-view";
 
 // Une séance en CARTES (test d'Antonino et de Gianluca sur iPhone, 15/11/2026, D-187) : une carte par
@@ -29,35 +29,9 @@ import {
 // 5:30 /km »), puis en gris le repos, le tempo ou la consigne. Jamais de RIR (personne ne le comprend) ;
 // les kilos si le max est connu, sinon « % du max ». Règles PURES, les mêmes partout.
 
-export type CardRole = "warmup" | "work" | "rest" | "cooldown";
-
-export type StepCard = {
-  kind: "card";
-  // La couleur de la barre : la discipline pour un exercice, gris pour un repos ou une transition.
-  role: CardRole;
-  title: string;
-  aside?: string;
-  lines: string[];
-  // En gris, dessous : le repos, le tempo, la consigne.
-  sub: string[];
-  // Où est l'étape dans la séance : [id] ou [id du groupe, id de l'étape] ; « warmup », « cooldown »
-  // pour l'échauffement et le retour au calme écrits d'un trait (musculation).
-  path: string[];
-  // Exercice lié à la Bibliothèque : « Voir dans la Bibliothèque ».
-  exerciseId?: string;
-};
-
-export type GroupCard = {
-  kind: "group";
-  title: string;
-  aside?: string;
-  cards: StepCard[];
-  // En bas de la grande carte : « Repos 1:30 entre les tours ».
-  footer?: string;
-  path: string[];
-};
-
-export type SessionCard = StepCard | GroupCard;
+// Les types des cartes sont ceux des séances en blocs (blocks/cards.ts) : ce constructeur v2 reste pour
+// l'ancien éditeur jusqu'à la tranche 2.
+export type { CardOptions, CardRole, GroupCard, SessionCard, StepCard } from "./blocks/cards";
 
 const card = (
   title: string,
@@ -133,9 +107,6 @@ function loadText(set: StrengthSet, maxKg?: number): string | null {
 const setTextFor = (set: StrengthSet, maxKg?: number) =>
   [amountText(set), loadText(set, maxKg)].filter(Boolean).join(" · ");
 const allSame = (values: string[]) => values.every((value) => value === values[0]);
-
-// Max du sportif par exercice de la Bibliothèque (kg), pour les kilos estimés de l'éditeur.
-export type CardOptions = { maxes?: Record<string, number> };
 
 function exerciseCard(
   exercise: StrengthExercise,
@@ -460,27 +431,4 @@ export function sessionCards(content: SessionContent, options: CardOptions = {})
     case "hybrid":
       return content.items.map(textCard);
   }
-}
-
-// Séance v1 (texte, publiée avant les éditeurs) : les mêmes cartes, depuis ses étapes.
-export function viewStepCards(steps: ViewStep[]): SessionCard[] {
-  return steps.map((step, i) =>
-    step.repeat
-      ? group(
-          step.title,
-          [String(i)],
-          step.repeat.lines.map((line, j) =>
-            card(paceText(line), [String(i), String(j)], { role: "work" }),
-          ),
-          {
-            aside: step.badge ?? `${step.repeat.times} fois`,
-            footer: paceLines(step.lines).join(" · ") || null,
-          },
-        )
-      : card(step.title, [String(i)], {
-          // « 20 min » en haut à droite ET en début de ligne : une seule fois, dans la ligne.
-          ...(step.badge && !step.lines[0]?.startsWith(step.badge) ? { aside: step.badge } : {}),
-          lines: paceLines(step.lines),
-        }),
-  );
 }

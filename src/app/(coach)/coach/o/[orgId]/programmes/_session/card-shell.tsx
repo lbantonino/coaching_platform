@@ -230,9 +230,12 @@ export function TextItemCard({
         dragging={dragging}
       >
         <div className="flex flex-col gap-2">
-          {found.cards.map((card, i) => (
-            <EditorCard key={i} card={card} discipline={discipline} />
-          ))}
+          {/* Séance v2 : un groupe ne contient que des cartes (pas de groupe imbriqué). */}
+          {found.cards.map((card, i) =>
+            card.kind === "card" ? (
+              <EditorCard key={i} card={card} discipline={discipline} />
+            ) : null,
+          )}
         </div>
       </EditorGroup>
     );

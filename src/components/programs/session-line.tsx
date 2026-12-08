@@ -1,6 +1,5 @@
-import type { DetailItem, LinePart } from "@/domain/training/card-lines";
-import { isExercise, lineParts } from "@/domain/training/card-lines";
-import type { Discipline } from "@/domain/training/discipline";
+import type { ShortLine } from "@/domain/training/blocks/cards";
+import type { LinePart } from "@/domain/training/blocks/text";
 
 // Une ligne de séance des cartes repliées de l'agenda (demandes d'Antonino du 10/11) : la durée ou le
 // mouvement et son volume en gras, la plage de FC en italique ; une récup, un objectif ou une consigne
@@ -42,21 +41,12 @@ function Rich({ parts }: { parts: LinePart[] }) {
   );
 }
 
-export function SessionLine({
-  text,
-  discipline,
-  item,
-}: {
-  text: string;
-  discipline: Discipline;
-  // Ligne déjà préparée par detailItems() : gras décidé par le domaine.
-  item?: DetailItem;
-}) {
-  const exercise = item ? item.exercise : isExercise(text);
-  const parts = item?.parts ?? lineParts(text, discipline);
+// Une ligne courte préparée par blockLines() : le gras est décidé par le domaine, plus aucun texte à
+// relire. Une récup, un repos ou une transition en gris : ils complètent l'effort au-dessus.
+export function SessionLine({ line }: { line: ShortLine }) {
   return (
-    <span className={`block min-w-0 leading-[1.4] ${exercise ? "" : "text-text-2"}`}>
-      <Rich parts={parts} />
+    <span className={`block min-w-0 leading-[1.4] ${line.exercise ? "" : "text-text-2"}`}>
+      <Rich parts={line.parts} />
     </span>
   );
 }
