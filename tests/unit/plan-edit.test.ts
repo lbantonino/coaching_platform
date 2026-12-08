@@ -1,9 +1,12 @@
 import { describe, expect, it } from "vitest";
 
+import { isBlocksContent } from "@/domain/training/blocks/session";
 import {
   addPhase,
   addSession,
   addWeek,
+  BLANK_EXERCISE_NAME,
+  BLANK_SESSION_TITLE,
   blankSession,
   duplicateSession,
   duplicateWeekTo,
@@ -102,20 +105,34 @@ describe("opérations de l'éditeur sur les phases", () => {
 });
 
 describe("séance vide et façon de viser du programme (BR-12)", () => {
+  const firstBlock = (session: ReturnType<typeof blankSession>) => {
+    if (!isBlocksContent(session.content)) throw new Error("séance en blocs attendue");
+    return session.content.items[0];
+  };
+  it("blankSession rend une séance en blocs", () => {
+    expect(blankSession("running").content).toMatchObject({ format: "blocks", sport: "running" });
+    expect(blankSession("strength").content).toMatchObject({ format: "blocks", sport: "strength" });
+    expect(blankSession("hyrox").content).toMatchObject({ format: "blocks", sport: "hyrox" });
+    expect(blankSession("running")).toMatchObject({
+      title: BLANK_SESSION_TITLE,
+      sessionType: "Endurance",
+      durationMinutes: 45,
+    });
+  });
   it("Running en zones de FC : la première étape vise la Z2 ; à l'allure : sans cible", () => {
-    const hr = v2(blankSession("running", { running: "hr", strength: "kg" }));
-    const first = hr.content.discipline === "running" ? hr.content.items[0] : undefined;
-    expect(first?.kind === "step" ? first.target : null).toEqual({ kind: "hr", zone: 2 });
-    const pace = v2(blankSession("running", { running: "pace", strength: "kg" }));
-    const step = pace.content.discipline === "running" ? pace.content.items[0] : undefined;
-    expect(step?.kind === "step" ? step.target : "absent").toBeUndefined();
+    const hr = firstBlock(blankSession("running", { running: "hr", strength: "kg" }));
+    expect(hr).toMatchObject({ t: "step", measure: { type: "time", seconds: 2700 } });
+    expect(hr?.t === "step" ? hr.target : null).toEqual({ type: "hr", zone: 2 });
+    const pace = firstBlock(blankSession("running", { running: "pace", strength: "kg" }));
+    expect(pace?.t === "step" ? pace.target : "absent").toBeUndefined();
   });
   it("Musculation en % du max : l'exercice part en % (70 %)", () => {
-    const pct = v2(blankSession("strength", { running: "pace", strength: "pct" }));
-    const exercise = pct.content.discipline === "strength" ? pct.content.items[0] : undefined;
-    expect(exercise?.kind === "exercise" ? [exercise.loadMode, exercise.sets[0]?.pct] : []).toEqual(
-      ["pct", 70],
-    );
+    const exercise = firstBlock(blankSession("strength", { running: "pace", strength: "pct" }));
+    expect(exercise?.t === "exercise" ? [exercise.loadMode, exercise.sets[0]?.pct] : []).toEqual([
+      "pct",
+      70,
+    ]);
+    expect(exercise).toMatchObject({ name: BLANK_EXERCISE_NAME });
   });
 });
 

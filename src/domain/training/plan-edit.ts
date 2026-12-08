@@ -1,7 +1,13 @@
+import { contentFromV2 } from "./blocks/from-v2";
 import { localId } from "./local-id";
 import type { AimDefaults, Phase, ProgramPlan, Week } from "./program-plan";
 import { copyPlacement, detachCoach, fillMoments } from "./scheduling";
-import { MAX_SESSIONS_PER_WEEK, type SessionBody, type SessionDraft } from "./session-v2";
+import {
+  MAX_SESSIONS_PER_WEEK,
+  type SessionBody,
+  type SessionContent,
+  type SessionDraft,
+} from "./session-v2";
 
 export { localId };
 
@@ -312,10 +318,19 @@ export const BLANK_EXERCISE_NAME = "Exercice à choisir";
 // Séance vide d'une discipline (« Ajouter une séance ») : valide pour le schéma, à compléter dans
 // l'éditeur de séance (04 à 06). Elle suit la façon de viser par défaut du programme (BR-12) :
 // Running en zones de FC (Z2, les bpm se calculent depuis la FC max), Musculation en % du max (70 %).
+// Tranche 2 : la séance vide est en blocs (même titre, même durée, mêmes valeurs qu'avant).
 export function blankSession(
   discipline: "running" | "strength" | "hyrox",
   aims: AimDefaults = { running: "pace", strength: "kg" },
 ): SessionBody {
+  const session = blankSessionV2(discipline, aims);
+  return { ...session, content: contentFromV2(session.content) };
+}
+
+function blankSessionV2(
+  discipline: "running" | "strength" | "hyrox",
+  aims: AimDefaults,
+): SessionBody & { content: SessionContent } {
   switch (discipline) {
     case "running":
       return {

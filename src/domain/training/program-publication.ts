@@ -1,4 +1,5 @@
-import { v2Content } from "./blocks/session";
+import { eachBlock } from "./blocks/schema";
+import { isBlocksContent, v2Content } from "./blocks/session";
 import { hrZoneRange, kgFromPercent, type OneRepMax } from "./aims";
 import { officialLoadKg, type AthleteSex } from "./hyrox-official";
 import { BLANK_EXERCISE_NAME, BLANK_SESSION_TITLE } from "./plan-edit";
@@ -11,6 +12,7 @@ import {
   weekMonday,
 } from "./scheduling";
 import type {
+  AnySessionContent,
   HyroxContent,
   PublishedSession,
   RunningContent,
@@ -289,6 +291,18 @@ function strengthExercises(content: StrengthContent): StrengthExercise[] {
   );
 }
 
+// Un exercice « Exercice à choisir » jamais relié à la Bibliothèque, dans une séance en blocs.
+function hasBlankExercise(content: AnySessionContent): boolean {
+  if (!isBlocksContent(content)) return false;
+  let blank = false;
+  eachBlock(content.items, (block) => {
+    if (block.t === "exercise" && block.name === BLANK_EXERCISE_NAME && !block.exerciseId) {
+      blank = true;
+    }
+  });
+  return blank;
+}
+
 export function validateForPublish(draft: ProgramDraft, ctx: PublishContext): PublishIssue[] {
   const issues: PublishIssue[] = [];
   const all = planSessions(draft);
@@ -367,6 +381,20 @@ export function validateForPublish(draft: ProgramDraft, ctx: PublishContext): Pu
     // Revue MVP du 13/11 (C24) : une séance ajoutée puis jamais remplie part telle quelle chez le
     // sportif (« Nouvelle séance », « Exercice à choisir »).
     const v2 = v2Content(session.content);
+    const blankExercise = v2
+      ? v2.discipline === "strength" &&
+        strengthExercises(v2).some(
+          (exercise) => exercise.name === BLANK_EXERCISE_NAME && !exercise.exerciseId,
+        )
+      : hasBlankExercise(session.content);
+    if (session.title === BLANK_SESSION_TITLE || blankExercise) {
+      issues.push({
+        level: "warning",
+        code: "incomplete_session",
+        ...where,
+        message: `${label} : séance à compléter${blankExercise ? " (exercice à choisir)" : ""}.`,
+      });
+    }
     if (!v2) {
       issues.push({
         level: "blocking",
@@ -375,19 +403,6 @@ export function validateForPublish(draft: ProgramDraft, ctx: PublishContext): Pu
         message: `${label} : séance au nouveau format en blocs, publication bientôt disponible.`,
       });
       continue;
-    }
-    const blankExercise =
-      v2.discipline === "strength" &&
-      strengthExercises(v2).some(
-        (exercise) => exercise.name === BLANK_EXERCISE_NAME && !exercise.exerciseId,
-      );
-    if (session.title === BLANK_SESSION_TITLE || blankExercise) {
-      issues.push({
-        level: "warning",
-        code: "incomplete_session",
-        ...where,
-        message: `${label} : séance à compléter${blankExercise ? " (exercice à choisir)" : ""}.`,
-      });
     }
     const content = v2;
     if (content.discipline === "strength") {
