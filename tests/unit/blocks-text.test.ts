@@ -294,7 +294,7 @@ describe("exercices", () => {
     ]);
   });
 
-  it("max reps, secondes, mètres, RIR, tempo et note", () => {
+  it("max reps, secondes, mètres, tempo et note ; jamais de RIR ni de RPE de série (décision du 17/11)", () => {
     const text = (partial: Partial<Exercise>) => exerciseText(exercise(partial), strengthCtx);
     expect(
       text({ loadMode: "bw", sets: sets(3, { type: "normal", toFailure: true }) }).lines,
@@ -306,7 +306,10 @@ describe("exercices", () => {
       "3 séries · 50 m",
     ]);
     expect(text({ sets: sets(4, { type: "normal", repsMin: 8, kg: 60, rir: 2 }) }).lines).toEqual([
-      "4 séries · 8 reps · 60 kg · RIR 2",
+      "4 séries · 8 reps · 60 kg",
+    ]);
+    expect(text({ sets: sets(4, { type: "normal", repsMin: 8, kg: 60, rpe: 8 }) }).lines).toEqual([
+      "4 séries · 8 reps · 60 kg",
     ]);
     expect(text({ tempo: "3-1-1", note: "Dos droit" }).sub).toEqual(["Tempo 3-1-1 · Dos droit"]);
   });

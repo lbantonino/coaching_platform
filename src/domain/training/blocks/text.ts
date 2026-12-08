@@ -209,14 +209,6 @@ function setLoadText(set: BlockSet, exercise: Exercise, ctx: TextContext): strin
   return set.kg !== undefined && set.kg > 0 ? kgText(set.kg) : null;
 }
 
-const effortText = (set: BlockSet) =>
-  [
-    set.rir !== undefined ? `RIR ${set.rir}` : null,
-    set.rpe !== undefined ? `RPE ${nf(set.rpe)}` : null,
-  ]
-    .filter(Boolean)
-    .join(" · ");
-
 // Des séries qui ne diffèrent que par leurs répétitions : « 5-3-1 reps ».
 function pyramidText(sets: BlockSet[]): string | null {
   const plainReps = sets.every(
@@ -234,7 +226,9 @@ function pyramidText(sets: BlockSet[]): string | null {
 // séries sont les tours du groupe, on ne les compte pas.
 function setsLines(sets: BlockSet[], exercise: Exercise, ctx: TextContext): string[] {
   const join = (...parts: (string | null)[]) => parts.filter(Boolean).join(" · ");
-  const loads = sets.map((set) => join(setLoadText(set, exercise, ctx), effortText(set)));
+  // Jamais de RIR ni de RPE de série (décisions d'Antonino des 15 et 17/11 : personne ne les comprend ;
+  // ils restent en base, jamais affichés).
+  const loads = sets.map((set) => setLoadText(set, exercise, ctx) ?? "");
   const quantities = sets.map(quantityText);
   const count = ctx.inRounds ? null : plural(sets.length, "série");
   if (loads.every((load) => load === loads[0])) {
