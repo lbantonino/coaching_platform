@@ -58,6 +58,26 @@ function paceOf(target: Target | undefined, vmaKmh: number): number {
   }
 }
 
+// Allure (s/km) d'une cible qui en donne une (allure, % VMA, zone de FC, allure nommée) ; sinon null.
+// Sans VMA connue : 15 km/h, comme l'estimation de la séance.
+export function targetPace(target: Target | undefined, vmaKmh?: number | null): number | null {
+  if (!target) return null;
+  const vma = vmaKmh ?? DEFAULT_VMA_KMH;
+  switch (target.type) {
+    case "pace":
+    case "vma":
+      return paceOf(target, vma);
+    case "hr":
+      return target.zone ? paceOf(target, vma) : null;
+    case "named": {
+      const name = target.name.toLocaleLowerCase("fr");
+      return NAMED_VMA.some(([pattern]) => pattern.test(name)) ? paceOf(target, vma) : null;
+    }
+    default:
+      return null;
+  }
+}
+
 function setWork(set: BlockSet | undefined): number {
   if (set?.seconds !== undefined) return set.seconds;
   if (set?.meters !== undefined) return set.meters / 1.2;

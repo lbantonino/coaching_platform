@@ -21,6 +21,8 @@ import {
 
 // --- Nombres ----------------------------------------------------------------
 const nf = (value: number) => String(Math.round(value * 1000) / 1000).replace(".", ",");
+// « 12,5 », « 90 » : la virgule décimale, partout où un nombre s'écrit (éditeur compris).
+export const formatNumber = nf;
 const range = (from: number, to: number, format: (value: number) => string = nf) =>
   from === to ? format(from) : `${format(from)}–${format(to)}`;
 const plural = (count: number, word: string) => `${count} ${word}${count > 1 ? "s" : ""}`;
