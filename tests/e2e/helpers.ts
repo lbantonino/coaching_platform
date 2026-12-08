@@ -229,3 +229,36 @@ export async function deleteFromSessionWindow(page: Page, name: string | RegExp)
   await expect(dialog).toBeHidden();
   await expect(page).toHaveURL(/\/coach\/o\/[0-9a-f-]+\/agenda$/);
 }
+
+// --- Éditeur de séance en blocs (tranche 2) ---------------------------------------------------------
+// L'enregistrement automatique du brouillon : une action serveur, 700 ms après la dernière
+// modification. À lancer AVANT le geste qui modifie, puis attendre la promesse (avant un rechargement).
+export function draftSaved(page: Page) {
+  return page.waitForResponse(
+    (response) =>
+      response.request().method() === "POST" && "next-action" in response.request().headers(),
+  );
+}
+
+// La durée de la première étape qui en a une : sa colonne « Durée », puis sa fiche (« 12 min »).
+export async function setFirstStepDuration(page: Page, value: string) {
+  await page
+    .locator("[data-block]")
+    .getByRole("button", { name: /^Durée :/ })
+    .first()
+    .click();
+  const sheet = page.getByRole("dialog", { name: /^Durée/ });
+  await sheet.getByRole("textbox").fill(value);
+  await sheet.getByRole("button", { name: "OK" }).click();
+  await expect(
+    page.getByRole("button", { name: `Durée : ${value}`, exact: true }).first(),
+  ).toBeVisible();
+}
+
+// Une entrée d'un menu « ⋯ » : une ligne du menu sur ordinateur, un bouton de la feuille sur téléphone.
+export function menuEntry(page: Page, name: string) {
+  return page
+    .getByRole("menuitem", { name, exact: true })
+    .or(page.getByRole("button", { name, exact: true }))
+    .filter({ visible: true });
+}

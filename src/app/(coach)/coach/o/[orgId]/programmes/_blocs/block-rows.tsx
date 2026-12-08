@@ -312,7 +312,7 @@ function StepRow({ step, ctx }: { step: Step; ctx: RowContext }) {
   const name = stepName(step, stepSport(step, ctx));
   const resting = isResting(step);
   const columns = blockColumns(step, fieldContext(ctx));
-  const estimate = ctx.inRepeat ? null : stepEstimateText(step, ctx.athlete);
+  const estimate = ctx.inRepeat ? null : stepEstimateText(step, ctx.athlete, ctx.sport);
   const role = step.station
     ? "Station Hyrox"
     : step.sport && step.sport !== ctx.sport && !isSoft(step) && !resting

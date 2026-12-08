@@ -46,8 +46,13 @@ export type FieldSpec = {
   sub?: string;
   modes?: string[];
   mode?: string;
-  input: "text" | "number" | "textarea" | "none";
+  // "none" : un mode sans saisie (Aucune, Libre…), appliqué par « Appliquer » ; "choices" : des choix
+  // rapides seulement, sans champ ni pied (catégorie Hyrox de la séance).
+  input: "text" | "number" | "textarea" | "none" | "choices";
   value: string;
+  // Le choix rapide marqué « choisi » quand le champ ne porte pas la valeur : la discipline s'écrit
+  // dans un champ vide, mais la liste montre celle de la séance.
+  current?: string;
   placeholder?: string;
   presets: { value: string; label: string }[];
   stepper?: boolean;

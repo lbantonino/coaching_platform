@@ -1,12 +1,19 @@
 import { expect, test, type Page } from "@playwright/test";
 
-import { fillAthleteName, goToCoachSection } from "./helpers";
+import {
+  draftSaved,
+  fillAthleteName,
+  goToCoachSection,
+  menuEntry,
+  openAthleteTab,
+} from "./helpers";
 
 // Éditeur de séance en blocs (tranche 2, maquette v18) : une ligne par étape façon Garmin, chaque
 // valeur avec son mot au-dessus (« Allure », « Zone », « Séries »…), touchée → une fiche d'édition.
-// La page monte l'éditeur à la Tâche 10 : d'ici là, ces parcours attendent.
+// En tête : le nom, la discipline, les totaux, et le menu « ⋯ » de la séance.
 const ORG = "0a000000-0000-4000-8000-0000000000a1";
-// Modèles Coory de la graine : « Préparation 10 km » et un programme de musculation.
+// Modèle Coory « Préparation 10 km » (séances v2 de la graine) et « Bloc force 4 semaines » (Mes
+// modèles du coach A).
 const RUNNING_TEMPLATE = "7a000000-0000-4000-8000-000000000002";
 const STRENGTH_TEMPLATE = "7a000000-0000-4000-8000-000000000011";
 
@@ -18,15 +25,37 @@ async function login(page: Page) {
   await expect(page).toHaveURL(/\/coach$/);
 }
 
-// Un sportif neuf, un brouillon depuis un modèle, puis la première séance ouverte dans l'éditeur.
-async function openSession(page: Page, template: string, phone: boolean, session: string) {
+// Depuis la page d'un programme (ou d'un modèle) : la carte de la séance, puis « Modifier la séance ».
+async function openFromProgram(page: Page, session: string) {
+  await page
+    .getByRole("button", { name: new RegExp(`^${session}`) })
+    .filter({ visible: true })
+    .first()
+    .click();
+  await page.getByRole("button", { name: "Modifier la séance" }).filter({ visible: true }).click();
+  await expect(page).toHaveURL(/\/seances\/[^/]+$/);
+  await expect(page.getByRole("heading", { name: session, level: 2 })).toBeVisible();
+}
+
+// Un sportif neuf (avec sa FC max si on la donne), un brouillon depuis un modèle, puis la séance
+// ouverte dans l'éditeur.
+async function openSession(page: Page, template: string, session: string, hrMax?: number) {
   const suffix = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+  const athlete = `Blocs ${suffix}`;
   await login(page);
   await goToCoachSection(page, "Sportifs");
   await page.getByRole("link", { name: "Nouveau sportif", exact: true }).click();
-  await fillAthleteName(page, `Blocs ${suffix}`);
+  await fillAthleteName(page, athlete);
   await page.getByRole("button", { name: "Enregistrer le sportif" }).click();
+  await expect(page.getByRole("heading", { name: athlete, level: 1 })).toBeVisible();
   const athleteId = new URL(page.url()).pathname.split("/").pop() ?? "";
+  if (hrMax) {
+    await openAthleteTab(page, "Repères");
+    await page.getByLabel("Type de repère").selectOption({ label: "FC max" });
+    await page.getByLabel("Fréquence cardiaque (bpm)").fill(String(hrMax));
+    await page.getByRole("button", { name: "Ajouter la mesure" }).click();
+    await expect(page.getByRole("status").filter({ hasText: "Mesure ajoutée." })).toBeVisible();
+  }
   await page.goto(`/coach/o/${ORG}/programmes/nouveau?sportif=${athleteId}&modele=${template}`);
   await page.getByLabel("Titre du programme").fill(`Blocs ${suffix}`);
   for (let step = 1; step < 4; step += 1) {
@@ -34,120 +63,113 @@ async function openSession(page: Page, template: string, phone: boolean, session
   }
   await page.getByRole("button", { name: "Créer le brouillon" }).click();
   await expect(page).toHaveURL(/\/programmes\/[0-9a-f-]{36}$/);
-  if (phone) await page.getByRole("button", { name: session, exact: true }).click();
-  await page.getByRole("button", { name: "Modifier la séance" }).click();
-  await expect(page).toHaveURL(/\/seances\/[^/]+$/);
-  return athleteId;
+  await openFromProgram(page, session);
 }
 
-const openRunningSession = (page: Page, phone: boolean) =>
-  openSession(page, RUNNING_TEMPLATE, phone, "Endurance");
+const blocks = (page: Page) => page.locator("[data-block]");
 
-test.fixme("changer l'allure d'une étape", async ({ page }, testInfo) => {
-  // page branchée à la Tâche 10
-  await openRunningSession(page, testInfo.project.name === "telephone");
+// Le menu « ⋯ » de la séance, puis une de ses entrées.
+async function sessionMenu(page: Page, entry: string) {
   await page
-    .getByRole("button", { name: /^Allure/ })
-    .first()
+    .getByRole("button", { name: "Plus d'actions sur la séance" })
+    .filter({ visible: true })
     .click();
-  await page.getByLabel("Allure").fill("4:10");
-  await page.getByRole("button", { name: "OK" }).click();
-  await expect(page.locator("[data-block]").first()).toContainText("4:10 /km");
+  await menuEntry(page, entry).click();
+}
+
+test("changer l'allure d'une étape", async ({ page }) => {
+  await openSession(page, RUNNING_TEMPLATE, "Endurance");
+  // L'étape de la graine vise la zone 2 : la fiche « Cible », mode Allure.
+  await blocks(page).first().getByRole("button", { name: /^Zone/ }).click();
+  const target = page.getByRole("dialog", { name: "Cible" });
+  await target.getByRole("radio", { name: "Allure" }).dispatchEvent("click");
+  await target.getByRole("textbox", { name: "Cible : Allure" }).fill("4:10");
+  const saved = draftSaved(page);
+  await target.getByRole("button", { name: "OK" }).click();
+  await expect(blocks(page).first()).toContainText("4:10 /km");
+  await saved;
   await page.reload();
-  await expect(page.locator("[data-block]").first()).toContainText("4:10 /km");
+  await expect(blocks(page).first()).toContainText("4:10 /km");
 });
 
-test.fixme("une zone montre les bpm du sportif", async ({ page }, testInfo) => {
-  // page branchée à la Tâche 10 ; le sportif a une FC max de 192 (fiche, Repères).
-  const athleteId = await openRunningSession(page, testInfo.project.name === "telephone");
-  const sessionUrl = page.url();
-  await page.goto(`/coach/o/${ORG}/sportifs/${athleteId}`);
-  await page.getByRole("button", { name: "Ajouter un repère" }).click();
-  await page.getByLabel("FC max (bpm)").fill("192");
-  await page.getByRole("button", { name: "Enregistrer" }).click();
-  await page.goto(sessionUrl);
-  await page
-    .getByRole("button", { name: /^Allure/ })
-    .first()
-    .click();
-  await page.getByRole("radio", { name: "Zone" }).dispatchEvent("click");
-  await page.getByLabel("Zone").fill("2");
-  await page.getByRole("button", { name: "OK" }).click();
-  const first = page.locator("[data-block]").first();
-  await expect(first).toContainText("Zone");
+test("une zone montre les bpm du sportif", async ({ page }) => {
+  // FC max de 192 (fiche, Repères) : zone 2 = 129–142 bpm, zone 3 = 144–159 bpm.
+  await openSession(page, RUNNING_TEMPLATE, "Endurance", 192);
+  const first = blocks(page).first();
   await expect(first).toContainText("129–142 bpm");
+  await first.getByRole("button", { name: /^Zone/ }).click();
+  const target = page.getByRole("dialog", { name: "Cible" });
+  await target.getByRole("textbox", { name: "Cible : Zone" }).fill("3");
+  await target.getByRole("button", { name: "OK" }).click();
+  await expect(first.getByRole("button", { name: "Zone : 3 (144–159 bpm)" })).toBeVisible();
 });
 
-test.fixme("musculation : Séries 4 · Reps 8 · Poids 90 kg", async ({ page }, testInfo) => {
-  // page branchée à la Tâche 10
-  await openSession(page, STRENGTH_TEMPLATE, testInfo.project.name === "telephone", "Force");
-  const exercise = page.locator("[data-block]").filter({ hasText: "Séries" }).first();
+test("musculation : Séries 5 · Reps 8 · Poids 90 kg", async ({ page }) => {
+  await openSession(page, STRENGTH_TEMPLATE, "Force A");
+  const exercise = blocks(page).filter({ hasText: "Soulevé de terre barre" }).first();
   await exercise.getByRole("button", { name: /^Séries/ }).click();
-  await page.getByLabel("Séries").fill("4");
+  await page.getByRole("textbox", { name: "Séries", exact: true }).fill("5");
   await page.getByRole("button", { name: "OK" }).click();
   await exercise.getByRole("button", { name: /^Reps/ }).click();
-  await page.getByLabel("Répétitions").fill("8");
+  await page.getByRole("textbox", { name: "Répétitions", exact: true }).fill("8");
   await page.getByRole("button", { name: "OK" }).click();
   await exercise.getByRole("button", { name: /^Poids/ }).click();
-  await page.getByRole("radio", { name: "kg" }).dispatchEvent("click");
-  await page.getByLabel("Poids").fill("90");
-  await page.getByRole("button", { name: "OK" }).click();
-  await expect(exercise).toContainText("4");
-  await expect(exercise).toContainText("8");
-  await expect(exercise).toContainText("90 kg");
+  const load = page.getByRole("dialog", { name: "Poids" });
+  await load.getByRole("radio", { name: "kg" }).dispatchEvent("click");
+  await load.getByRole("textbox", { name: "Poids : kg" }).fill("90");
+  await load.getByRole("button", { name: "OK" }).click();
+  await expect(exercise.getByRole("button", { name: "Séries : 5" })).toBeVisible();
+  await expect(exercise.getByRole("button", { name: "Reps : 8" })).toBeVisible();
+  await expect(exercise.getByRole("button", { name: /^Poids : 90 kg/ })).toBeVisible();
 });
 
-test.fixme("saisie incomprise : message, la fiche reste ouverte", async ({ page }, testInfo) => {
-  // page branchée à la Tâche 10
-  await openRunningSession(page, testInfo.project.name === "telephone");
-  await page
-    .getByRole("button", { name: /^Allure/ })
-    .first()
-    .click();
-  await page.getByLabel("Allure").fill("vite vite");
-  await page.getByRole("button", { name: "OK" }).click();
-  await expect(page.getByRole("alert")).toContainText("Allure non comprise");
-  await expect(page.getByRole("dialog", { name: "Cible" })).toBeVisible();
+test("saisie incomprise : message, la fiche reste ouverte", async ({ page }) => {
+  await openSession(page, RUNNING_TEMPLATE, "Endurance");
+  await blocks(page).first().getByRole("button", { name: /^Zone/ }).click();
+  const target = page.getByRole("dialog", { name: "Cible" });
+  await target.getByRole("radio", { name: "Allure" }).dispatchEvent("click");
+  // Un mot est une allure nommée (« seuil ») ; des chiffres seuls ne disent pas l'allure.
+  await target.getByRole("textbox", { name: "Cible : Allure" }).fill("12");
+  await target.getByRole("button", { name: "OK" }).click();
+  await expect(target.getByRole("alert")).toContainText("Allure non comprise");
+  await expect(target).toBeVisible();
 });
 
 // --- Ajouter des blocs et le menu d'un bloc (Tâche 8) ---------------------------------------------
-test.fixme("répétition puis étape dedans", async ({ page }, testInfo) => {
-  // page branchée à la Tâche 10
-  await openRunningSession(page, testInfo.project.name === "telephone");
-  const before = await page.locator("[data-block]").count();
+test("répétition puis étape dedans", async ({ page }) => {
+  await openSession(page, RUNNING_TEMPLATE, "Endurance");
+  const before = await blocks(page).count();
   await page.getByRole("button", { name: "Répétition", exact: true }).click();
   // La répétition (400 m + récup) arrive à la fin : 3 blocs de plus.
-  await expect(page.locator("[data-block]")).toHaveCount(before + 3);
-  await page.getByRole("button", { name: "Ajouter dans la répétition" }).click();
+  await expect(blocks(page)).toHaveCount(before + 3);
+  await page.getByRole("button", { name: "Ajouter dans la répétition" }).last().click();
   await expect(page.getByRole("button", { name: "Les ajouts vont ici" })).toBeVisible();
   await page.getByRole("button", { name: "Étape", exact: true }).click();
-  const repeat = page.locator("[data-block]").filter({ hasText: "Répéter" }).last();
+  const repeat = blocks(page).filter({ hasText: "Répéter" }).last();
   await expect(repeat.locator("[data-block]")).toHaveCount(3);
 });
 
-test.fixme("dupliquer puis supprimer, Annuler", async ({ page }, testInfo) => {
-  // page branchée à la Tâche 10
-  await openRunningSession(page, testInfo.project.name === "telephone");
-  const before = await page.locator("[data-block]").count();
+test("dupliquer puis supprimer, Annuler", async ({ page }) => {
+  await openSession(page, RUNNING_TEMPLATE, "Endurance");
+  const before = await blocks(page).count();
   await page
     .getByRole("button", { name: /^Actions : / })
     .first()
     .click();
-  await page.getByRole("button", { name: "Dupliquer" }).click();
-  await expect(page.locator("[data-block]")).toHaveCount(before + 1);
+  await page.getByRole("button", { name: "Dupliquer", exact: true }).click();
+  await expect(blocks(page)).toHaveCount(before + 1);
   await page
     .getByRole("button", { name: /^Actions : / })
     .first()
     .click();
-  await page.getByRole("button", { name: "Supprimer" }).click();
-  await expect(page.locator("[data-block]")).toHaveCount(before);
-  await page.getByRole("button", { name: "Annuler" }).click();
-  await expect(page.locator("[data-block]")).toHaveCount(before + 1);
+  await page.getByRole("button", { name: "Supprimer", exact: true }).click();
+  await expect(blocks(page)).toHaveCount(before);
+  await page.getByRole("button", { name: "Annuler", exact: true }).click();
+  await expect(blocks(page)).toHaveCount(before + 1);
 });
 
-test.fixme("superset avec le suivant", async ({ page }, testInfo) => {
-  // page branchée à la Tâche 10
-  await openSession(page, STRENGTH_TEMPLATE, testInfo.project.name === "telephone", "Force");
+test("superset avec le suivant", async ({ page }) => {
+  await openSession(page, STRENGTH_TEMPLATE, "Force A");
   await page.getByRole("button", { name: "Exercice", exact: true }).click();
   await page.getByRole("searchbox").fill("Pompes test");
   await page.getByRole("button", { name: /Ajouter « Pompes test » sans fiche/ }).click();
@@ -156,40 +178,39 @@ test.fixme("superset avec le suivant", async ({ page }, testInfo) => {
   await page.getByRole("button", { name: /^Ajouter \(2\)/ }).click();
   await page.getByRole("button", { name: "Actions : Pompes test" }).click();
   await page.getByRole("button", { name: "Superset avec le suivant" }).click();
-  const superset = page.locator("[data-block]").filter({ hasText: "Superset" }).last();
+  const superset = blocks(page).filter({ hasText: "Superset" }).last();
   await expect(superset).toContainText("Pompes test");
   await expect(superset).toContainText("Tractions test");
   await expect(superset.getByRole("button", { name: /^Séries : 3/ })).toBeVisible();
 });
 
-test.fixme("station Sled push depuis Plus de blocs", async ({ page }, testInfo) => {
-  // page branchée à la Tâche 10
-  await openRunningSession(page, testInfo.project.name === "telephone");
+test("station Sled push depuis Plus de blocs", async ({ page }) => {
+  await openSession(page, RUNNING_TEMPLATE, "Endurance");
   await page.getByRole("button", { name: "Plus de blocs" }).click();
   await page.getByRole("button", { name: /^Sled push/ }).click();
-  const station = page.locator("[data-block]").last();
+  const station = blocks(page).last();
   await expect(station).toContainText("Sled push");
   await expect(station).toContainText("Station Hyrox");
   await expect(station).toContainText("50 m");
   await expect(station.getByRole("button", { name: /^Poids : officiel/ })).toBeVisible();
 });
 
-test.fixme("autre sport : Padel", async ({ page }, testInfo) => {
-  // page branchée à la Tâche 10
-  await openRunningSession(page, testInfo.project.name === "telephone");
+test("autre sport : Padel", async ({ page }) => {
+  await openSession(page, RUNNING_TEMPLATE, "Endurance");
   await page.getByRole("button", { name: "Plus de blocs" }).click();
   await page.getByPlaceholder("Un autre sport, ex. Padel").fill("Padel");
   await page.getByRole("button", { name: "Ajouter", exact: true }).click();
-  const padel = page.locator("[data-block]").last();
+  const padel = blocks(page).last();
   await expect(padel).toContainText("Padel");
   await expect(padel).toContainText("Autre sport");
 });
 
 // --- Glisser par la poignée, et le clavier (Tâche 9, ordinateur) ----------------------------------
-test.fixme("flèche haut sur la poignée", async ({ page }, testInfo) => {
-  // page branchée à la Tâche 10
+test("flèche haut sur la poignée", async ({ page }, testInfo) => {
   test.skip(testInfo.project.name === "telephone", "Clavier : ordinateur seulement.");
-  await openRunningSession(page, false);
+  await openSession(page, RUNNING_TEMPLATE, "Endurance");
+  // Une étape de plus à la fin : la seconde poignée remonte en tête.
+  await page.getByRole("button", { name: "Étape", exact: true }).click();
   const second = await page.locator("[data-grip]").nth(1).getAttribute("data-grip");
   await page.locator(`[data-grip="${second}"]`).focus();
   await page.keyboard.press("ArrowUp");
@@ -198,17 +219,12 @@ test.fixme("flèche haut sur la poignée", async ({ page }, testInfo) => {
   await expect(page.getByText("Bloc déplacé en position 1.")).toBeAttached();
 });
 
-test.fixme("glisser une étape dans la répétition", async ({ page }, testInfo) => {
-  // page branchée à la Tâche 10
+test("glisser une étape dans la répétition", async ({ page }, testInfo) => {
   test.skip(testInfo.project.name === "telephone", "Glisser à la souris : ordinateur seulement.");
-  await openRunningSession(page, false);
+  await openSession(page, RUNNING_TEMPLATE, "Endurance");
   await page.getByRole("button", { name: "Répétition", exact: true }).click();
   await page.getByRole("button", { name: "Étape", exact: true }).click();
-  const repId = await page
-    .locator("[data-block]")
-    .filter({ hasText: "Répéter" })
-    .last()
-    .getAttribute("data-block");
+  const repId = await blocks(page).filter({ hasText: "Répéter" }).last().getAttribute("data-block");
   const stepId = await page.locator("[data-grip]").last().getAttribute("data-grip");
   const grip = (await page.locator(`[data-grip="${stepId}"]`).boundingBox())!;
   const body = (await page.locator(`[data-block="${repId}"] [data-group-body]`).boundingBox())!;
@@ -223,4 +239,126 @@ test.fixme("glisser une étape dans la répétition", async ({ page }, testInfo)
   await page.mouse.up();
   await expect(page.locator(`[data-block="${repId}"] [data-block="${stepId}"]`)).toBeVisible();
   await expect(page.getByText("Bloc mis dans la répétition.")).toBeVisible();
+});
+
+// --- L'en-tête de la séance et les deux pages (Tâche 10) -------------------------------------------
+test("une séance v2 de la graine garde le reste", async ({ page }) => {
+  // « Sortie longue » (v2) : un objectif, une étape, un conseil. Ouverte, l'objectif et le conseil sont
+  // des blocs texte au début et à la fin ; changer l'allure de l'étape ne touche pas au reste.
+  await openSession(page, RUNNING_TEMPLATE, "Sortie longue");
+  await expect(blocks(page)).toHaveCount(3);
+  await expect(blocks(page).first()).toContainText("Construire l'endurance de fond");
+  await expect(blocks(page).last()).toContainText("Reste en aisance respiratoire");
+  // Le texte brut (textContent) : innerText dépend de la mise en page, encore en cours après un
+  // rechargement sur téléphone.
+  const before = await blocks(page).allTextContents();
+  await blocks(page).nth(1).getByRole("button", { name: /^Zone/ }).click();
+  const target = page.getByRole("dialog", { name: "Cible" });
+  await target.getByRole("radio", { name: "Allure" }).dispatchEvent("click");
+  await target.getByRole("textbox", { name: "Cible : Allure" }).fill("5:30");
+  const saved = draftSaved(page);
+  await target.getByRole("button", { name: "OK" }).click();
+  await saved;
+  await page.reload();
+  await expect(blocks(page)).toHaveCount(3);
+  await expect(blocks(page).nth(1)).toContainText("5:30 /km");
+  await expect(blocks(page).nth(1)).toContainText("45 min");
+  const after = await blocks(page).allTextContents();
+  expect(after[0]).toBe(before[0]);
+  expect(after[2]).toBe(before[2]);
+});
+
+test("discipline Vélo : % FTP proposé", async ({ page }) => {
+  await openSession(page, RUNNING_TEMPLATE, "Endurance");
+  await page
+    .getByRole("button", { name: /^Discipline : Running/ })
+    .filter({ visible: true })
+    .click();
+  const sheet = page.getByRole("dialog", { name: "Discipline de la séance" });
+  await expect(sheet).toContainText("Pour un sport qui n'est pas dans la liste, écris son nom.");
+  await sheet.getByRole("button", { name: "Vélo", exact: true }).click();
+  await expect(
+    page.getByRole("button", { name: /^Discipline : Vélo/ }).filter({ visible: true }),
+  ).toBeVisible();
+  // L'étape suit la séance : sa cible propose le % FTP.
+  await blocks(page).first().getByRole("button", { name: /^Zone/ }).click();
+  const target = page.getByRole("dialog", { name: "Cible" });
+  await target.getByRole("radio", { name: "% FTP" }).dispatchEvent("click");
+  await target.getByRole("textbox", { name: "Cible : % FTP" }).fill("75");
+  const saved = draftSaved(page);
+  await target.getByRole("button", { name: "OK" }).click();
+  await expect(
+    blocks(page)
+      .first()
+      .getByRole("button", { name: /^% FTP : 75/ }),
+  ).toBeVisible();
+  await saved;
+  await page.reload();
+  await expect(
+    page.getByRole("button", { name: /^Discipline : Vélo/ }).filter({ visible: true }),
+  ).toBeVisible();
+  await expect(
+    blocks(page)
+      .first()
+      .getByRole("button", { name: /^% FTP : 75/ }),
+  ).toBeVisible();
+});
+
+test("Corriger la durée puis Calculer d'après le contenu", async ({ page }) => {
+  await openSession(page, RUNNING_TEMPLATE, "Endurance");
+  const totals = page.locator("[data-session-totals]");
+  // La durée en tête, puis la distance estimée (« ≈ 30 min · 5,3 km »).
+  await expect(totals).toHaveText(/^≈ 30 min/);
+  await sessionMenu(page, "Corriger la durée");
+  const duration = page.getByRole("dialog", { name: "Durée de la séance" });
+  await duration.getByRole("textbox", { name: "Durée de la séance" }).fill("4");
+  await duration.getByRole("button", { name: "OK" }).click();
+  await expect(duration.getByRole("alert")).toContainText("Entre 5 et 600 min.");
+  await duration.getByRole("textbox", { name: "Durée de la séance" }).fill("50");
+  await duration.getByRole("button", { name: "OK" }).click();
+  await expect(totals).toHaveText(/^≈ 50 min/);
+  await sessionMenu(page, "Corriger la durée");
+  await page
+    .getByRole("dialog", { name: "Durée de la séance" })
+    .getByRole("button", { name: "Calculer d'après le contenu" })
+    .click();
+  await expect(totals).toHaveText(/^≈ 30 min/);
+});
+
+test("séance d'un modèle de programme", async ({ page }) => {
+  // Un modèle « Mes modèles » (copie d'un modèle Coory, archivée à la fin) : sa séance s'ouvre sans
+  // sportif, donc sans bpm ni allure calculés, et s'enregistre dans le modèle.
+  await login(page);
+  await page.goto(`/coach/o/${ORG}/programmes/modeles/${RUNNING_TEMPLATE}`);
+  await page
+    .getByRole("button", { name: "Dupliquer dans Mes modèles" })
+    .filter({ visible: true })
+    .first()
+    .click();
+  await expect(page.getByText("Modèle dupliqué dans Mes modèles.")).toBeVisible();
+  await expect(page).not.toHaveURL(new RegExp(RUNNING_TEMPLATE));
+  const templateUrl = page.url();
+  await openFromProgram(page, "Endurance");
+  await expect(page).toHaveURL(/\/modeles\/[0-9a-f-]{36}\/seances\/[^/]+$/);
+  const first = blocks(page).first();
+  await first.getByRole("button", { name: /^Zone/ }).click();
+  const target = page.getByRole("dialog", { name: "Cible" });
+  await expect(target).toContainText("Converti pour le sportif à la publication.");
+  await target.getByRole("textbox", { name: "Cible : Zone" }).fill("3");
+  const saved = draftSaved(page);
+  await target.getByRole("button", { name: "OK" }).click();
+  await saved;
+  await page.reload();
+  await expect(first.getByRole("button", { name: "Zone : 3", exact: true })).toBeVisible();
+
+  // La copie d'essai repart aux archives.
+  await page.goto(templateUrl);
+  await page
+    .getByRole("button", { name: "Plus d'actions sur le modèle" })
+    .filter({ visible: true })
+    .first()
+    .click();
+  await menuEntry(page, "Archiver le modèle").click();
+  await page.getByRole("button", { name: "Archiver", exact: true }).click();
+  await expect(page).toHaveURL(/onglet=modeles/);
 });

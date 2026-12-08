@@ -94,9 +94,14 @@ export function loadHint(
 }
 
 // Une étape de course en temps : « dist. 3,1 km » ; en distance : « temps 4 min 10 » (à 5 s près).
-export function stepEstimateText(step: Step, athlete: AthleteValues | null): string | null {
+// Une étape sans sport à elle suit celui de la séance (`sport`) : seule la course à pied s'estime.
+export function stepEstimateText(
+  step: Step,
+  athlete: AthleteValues | null,
+  sport: Sport = "running",
+): string | null {
   if (step.station || step.role === "recovery" || step.role === "rest") return null;
-  if (step.sport && step.sport !== "running") return null;
+  if ((step.sport ?? sport) !== "running") return null;
   const pace = targetPace(step.target, athlete?.vmaKmh);
   if (!pace) return null;
   if (step.measure.type === "time") {

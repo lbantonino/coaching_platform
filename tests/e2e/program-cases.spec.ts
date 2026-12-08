@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 
-import { fillAthleteName, goToCoachSection } from "./helpers";
+import { fillAthleteName, goToCoachSection, setFirstStepDuration } from "./helpers";
 
 // Cas de test des maquettes « Programmes » (handoff 14_QA/TEST_CASES.md), phase 4 du 10/11/2026.
 // Chaque test porte le numéro du cas. Les autres cas : TC-02, TC-10 et TC-11 dans
@@ -174,7 +174,7 @@ test("TC-03, TC-18 : un modèle Coory se lit, se duplique, et ses séances se mo
   await expect(page).toHaveURL(/\/modeles\/[0-9a-f-]{36}\/seances\/[^/]+$/);
   await expect(page.getByRole("heading", { name: "Endurance", level: 2 })).toBeVisible();
   await expectNoChart(page);
-  await page.getByRole("textbox", { name: "Durée de l'étape" }).fill("12");
+  await setFirstStepDuration(page, "12 min");
   await expect(page.getByText("Enregistré", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Terminer" }).click();
   await expect(page).toHaveURL(/\/modeles\/[0-9a-f-]{36}\?semaine=1&seance=/);

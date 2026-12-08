@@ -95,6 +95,16 @@ describe("estimations d'une étape", () => {
     expect(stepEstimateText(vma, null)).toBe("dist. 4,5 km");
     expect(stepEstimateText(vma, lea)).toBe("dist. 4,8 km");
   });
+  it("une étape sans sport suit celui de la séance : pas de distance de course au vélo", () => {
+    const thirty = course(
+      { type: "time", seconds: 1800 },
+      { type: "pace", fromSecPerKm: 340, toSecPerKm: 340 },
+    );
+    expect(stepEstimateText(thirty, null, "running")).toBe("dist. 5,3 km");
+    expect(stepEstimateText(thirty, null, "cycling")).toBeNull();
+    // Une course à pied écrite comme telle dans une séance de vélo garde son estimation.
+    expect(stepEstimateText({ ...thirty, sport: "running" }, null, "cycling")).toBe("dist. 5,3 km");
+  });
   it("une répétition de 6 × 1000 m : dist. 6 km", () => {
     const repeat: Group = {
       id: "r",

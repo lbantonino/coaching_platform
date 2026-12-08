@@ -19,11 +19,14 @@ async function login(page: Page) {
   await expect(page).toHaveURL(/\/coach$/);
 }
 
-const useCard = (page: Page, title: string) =>
+// La carte du modèle Coory, par son adresse : une copie dans Mes modèles porte le même titre (d'autres
+// parcours en font une, en parallèle).
+const useCard = (page: Page, title: string, id: string) =>
   page
     .locator("main article")
     .filter({ hasText: title })
     .getByRole("link", { name: "Utiliser" })
+    .and(page.locator(`[href*="/modeles/${id}?"]`))
     .click();
 
 // Prénoms des sportifs de test : jamais un mot de libellé (« Discipline… » faisait échouer un autre
@@ -110,7 +113,7 @@ test("D-178 : « Utiliser » depuis la carte, puis l'assistant complet qui repar
   // Un modèle hybride : la carte ouvre la fenêtre sur la page du modèle ; « Plus d'options » mène à
   // l'assistant, rempli d'après le modèle.
   // La page laissée (Next 16 la garde cachée) reste dans le document : on ne vise que le visible.
-  await useCard(page, "Hybride : 2 running + 2 musculation");
+  await useCard(page, "Hybride : 2 running + 2 musculation", HYBRID_2);
   await expect(page).toHaveURL(new RegExp(`/programmes/modeles/${HYBRID_2}\\?utiliser=1$`));
   await page
     .getByRole("dialog", { name: "Utiliser ce modèle" })
@@ -132,7 +135,7 @@ test("D-178 : « Utiliser » depuis la carte, puis l'assistant complet qui repar
   await page.goBack();
   await page.goBack();
   await expect(page).toHaveURL(/onglet=modeles/);
-  await useCard(page, "Préparation 10 km");
+  await useCard(page, "Préparation 10 km", TEN_K);
   await expect(page).toHaveURL(new RegExp(`/programmes/modeles/${TEN_K}\\?utiliser=1$`));
   const sheet = page.getByRole("dialog", { name: "Utiliser ce modèle" });
   await expect(sheet.getByLabel("Titre du programme")).toHaveValue("Préparation 10 km");
@@ -214,65 +217,35 @@ test("D-179 : renommer une étape de course et un exercice", async ({ page }, te
     await expect(page).toHaveURL(phone ? /\/[0-9a-f-]{36}(\?semaine=1)?$/ : /\?semaine=1&seance=/);
   };
 
-  // Running : l'étape « Endurance » devient « Footing facile ».
+  // Running : l'étape « Endurance » devient « Footing facile » (éditeur en blocs, tranche 2 : le nom
+  // de l'étape ouvre sa fiche « Nom de l'étape »). Le nom de la ligne, pas le titre de la séance du
+  // même nom, qui se renomme d'un clic depuis le 24/11.
+  const blocks = page.locator("[data-block]");
   await openSession("Endurance");
-  // La carte de l'étape (« Endurance 40 min · zone 2 »), pas le titre de la séance du même nom, qui se
-  // renomme d'un clic depuis le 24/11.
-  if (phone)
-    await page
-      .getByRole("button", { name: /^Endurance \d/ })
-      .first()
-      .click();
-  const stepName = page.getByRole("textbox", { name: "Nom de l'étape" }).filter({ visible: true });
+  await blocks.getByRole("button", { name: "Endurance", exact: true }).first().click();
+  const stepName = page.getByRole("textbox", { name: "Nom de l'étape" });
   await expect(stepName).toHaveValue("Endurance");
   await stepName.fill("Footing facile");
-  if (phone) await page.getByRole("button", { name: "Valider l'étape" }).click();
-  await expect(
-    page
-      .getByRole("button", { name: /^Footing facile/ })
-      .filter({ visible: true })
-      .first(),
-  ).toBeVisible();
+  await page.getByRole("button", { name: "OK" }).click();
+  await expect(blocks.getByRole("button", { name: "Footing facile", exact: true })).toBeVisible();
   await finish();
 
-  // Musculation : « Back squat » devient « Squat arrière ».
+  // Musculation : « Back squat » devient « Squat arrière » (le nom ouvre le choix d'un exercice ; un
+  // nom sans fiche de la Bibliothèque s'écrit dans la recherche).
   await openSession("Force · Full body A");
-  if (phone)
-    await page
-      .getByRole("button", { name: /^Back squat/ })
-      .first()
-      .click();
-  const exerciseName = page
-    .getByRole("textbox", { name: "Nom de l'exercice" })
-    .filter({ visible: true });
-  await expect(exerciseName).toHaveValue("Back squat");
-  await exerciseName.fill("Squat arrière");
-  if (phone) await page.getByRole("button", { name: "Valider l'exercice" }).click();
-  await expect(
-    page
-      .getByRole("button", { name: /^Squat arrière/ })
-      .filter({ visible: true })
-      .first(),
-  ).toBeVisible();
+  await blocks.getByRole("button", { name: "Back squat", exact: true }).first().click();
+  await page.getByRole("searchbox").fill("Squat arrière");
+  await page.getByRole("button", { name: /Ajouter « Squat arrière » sans fiche/ }).click();
+  await expect(blocks.getByRole("button", { name: "Squat arrière", exact: true })).toBeVisible();
   await finish();
 
   // Enregistré dans le brouillon : rouvertes depuis la page du programme, les séances gardent les noms.
   await page.goto(programUrl);
   await openSession("Endurance");
-  await expect(
-    page
-      .getByRole("button", { name: /^Footing facile/ })
-      .filter({ visible: true })
-      .first(),
-  ).toBeVisible();
+  await expect(blocks.getByRole("button", { name: "Footing facile", exact: true })).toBeVisible();
   await page.goto(programUrl);
   await openSession("Force · Full body A");
-  await expect(
-    page
-      .getByRole("button", { name: /^Squat arrière/ })
-      .filter({ visible: true })
-      .first(),
-  ).toBeVisible();
+  await expect(blocks.getByRole("button", { name: "Squat arrière", exact: true })).toBeVisible();
 });
 
 // D-180 (demande d'Antonino du 14/11) : un même programme change d'objectif dans l'année (marathon,

@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 
-import { fillAthleteName, goToCoachSection } from "./helpers";
+import { fillAthleteName, goToCoachSection, setFirstStepDuration } from "./helpers";
 
 // Éditeur de programmes (phase 3b, D-157) : l'assistant crée un brouillon depuis un modèle Coory, le
 // brouillon s'ouvre dans l'éditeur, une séance Running se modifie, « Terminer » revient au programme.
@@ -50,71 +50,34 @@ test("TC-02, TC-10 : brouillon depuis un modèle Coory, séance Running modifié
   await expect(page).toHaveURL(/\/seances\/[^/]+$/);
   await expect(page.getByRole("heading", { name: "Endurance", level: 2 })).toBeVisible();
 
-  // La première étape (30 min) passe à 12 min ; sur téléphone, elle s'ouvre dans une feuille.
-  // (Éditeur en cartes, 17/11 : la carte s'appelle d'abord par son titre, « Course ».)
-  if (phone)
-    await page
-      .getByRole("button", { name: /^Course.*30 min/ })
-      .first()
-      .click();
-  await page.getByRole("textbox", { name: "Durée de l'étape" }).fill("12");
-  // Téléphone (demande du 10/11) : l'allure s'écrit sans « : » au pavé numérique, il se pose seul.
-  // Sur téléphone, l'étape s'édite dans la feuille « Modifier l'étape » (le choix y est un bouton
-  // radio caché sous son libellé, dans une feuille qui défile : on lui envoie le clic).
-  const stepPanel = phone ? page.getByRole("dialog", { name: "Modifier l'étape" }) : page;
-  if (phone) await stepPanel.getByRole("radio", { name: "Allure" }).dispatchEvent("click");
-  else
-    await stepPanel
-      .getByRole("group", { name: "Cible de l'étape" })
-      .filter({ visible: true })
-      .getByText("Allure", { exact: true })
-      .click();
-  const fastest = stepPanel
-    .getByRole("textbox", { name: "Allure la plus rapide" })
-    .filter({ visible: true });
-  await fastest.fill("");
-  await fastest.pressSequentially("455");
-  await expect(fastest).toHaveValue("4:55");
+  // La première étape (30 min) passe à 12 min : sa colonne « Durée », puis sa fiche (éditeur en
+  // blocs, tranche 2 : une ligne par étape, chaque valeur s'écrit dans sa fiche, validée par « OK »).
+  const step = page.locator("[data-block]").first();
+  await setFirstStepDuration(page, "12 min");
+  // L'allure : la cible de l'étape (zone 2 dans le modèle) passe en « Allure ».
+  await step.getByRole("button", { name: /^Zone/ }).click();
+  const target = page.getByRole("dialog", { name: "Cible" });
+  await target.getByRole("radio", { name: "Allure" }).dispatchEvent("click");
+  await target.getByRole("textbox", { name: "Cible : Allure" }).fill("4:55");
+  await target.getByRole("button", { name: "OK" }).click();
+  await expect(step).toContainText("4:55 /km");
 
-  // TC-10 : en zone de FC sans FC max (sportif neuf), pas de calcul : la plage s'écrit à la main et
-  // reste avec la zone quand on en change (elle partait sans les bpm avant la phase 4).
-  if (phone) await stepPanel.getByRole("radio", { name: "Zone de FC" }).dispatchEvent("click");
-  else
-    await stepPanel
-      .getByRole("group", { name: "Cible de l'étape" })
-      .filter({ visible: true })
-      .getByText("Zone de FC", { exact: true })
-      .click();
-  const zones = stepPanel
-    .getByRole("group", { name: "Zone de fréquence cardiaque" })
-    .filter({ visible: true });
-  const pick = (zone: string) =>
-    phone
-      ? zones.getByRole("radio", { name: zone }).dispatchEvent("click")
-      : zones.getByText(zone, { exact: true }).click();
-  await pick("Z4");
-  const low = stepPanel
-    .getByRole("textbox", { name: "FC la plus basse" })
-    .filter({ visible: true });
-  const high = stepPanel
-    .getByRole("textbox", { name: "FC la plus haute" })
-    .filter({ visible: true });
-  await expect(low).toHaveValue("");
-  await expect(stepPanel.getByText(/Pas de FC max pour/).filter({ visible: true })).toBeVisible();
-  await low.fill("150");
-  await high.fill("160");
-  await pick("Z3");
-  await expect(low).toHaveValue("150");
-  await expect(high).toHaveValue("160");
-  if (phone) await page.getByRole("button", { name: "Valider l'étape" }).click();
-  // La carte de l'étape écrit comme la séance : « 12 min · zone 3 · 150–160 bpm » (le tiret est collé
-  // à ses nombres par des caractères invisibles, glue()).
+  // TC-10 : une zone sans FC max (sportif neuf) : pas de bpm calculés ; une plage de FC s'écrit à la
+  // main en « Bpm » et reste sur la ligne.
+  await step.getByRole("button", { name: /^Allure/ }).click();
+  await target.getByRole("radio", { name: "Zone" }).dispatchEvent("click");
+  await target.getByRole("textbox", { name: "Cible : Zone" }).fill("3");
+  await target.getByRole("button", { name: "OK" }).click();
+  await expect(step.getByRole("button", { name: "Zone : 3", exact: true })).toBeVisible();
+  await expect(step).not.toContainText("bpm");
+  await step.getByRole("button", { name: /^Zone/ }).click();
+  await target.getByRole("radio", { name: "Bpm" }).dispatchEvent("click");
+  await target.getByRole("textbox", { name: "Cible : Bpm" }).fill("150-160");
+  await target.getByRole("button", { name: "OK" }).click();
   await expect(
-    page
-      .getByRole("button", { name: /^Course.*12 min · zone 3 · 150\u2060?–\u2060?160 bpm/ })
-      .filter({ visible: true })
-      .first(),
+    step.getByRole("button", { name: /^Fréquence cardiaque : 150\u2060?–\u2060?160 bpm/ }),
   ).toBeVisible();
+  await expect(step.getByRole("button", { name: "Durée : 12 min", exact: true })).toBeVisible();
 
   if (phone) {
     await page.getByRole("button", { name: "Semaine 1", exact: true }).click();
@@ -136,10 +99,7 @@ test("TC-02, TC-10 : brouillon depuis un modèle Coory, séance Running modifié
   await choice.getByRole("button", { name: /^Musculation/ }).click();
   await expect(page).toHaveURL(/\/seances\/[^/]+$/);
   await expect(
-    page
-      .getByText(/Musculation · Séance 5 · Semaine 1/i)
-      .filter({ visible: true })
-      .first(),
+    page.getByRole("button", { name: /^Discipline : Musculation/ }).filter({ visible: true }),
   ).toBeVisible();
   // La modification est enregistrée dans le brouillon : la séance l'affiche au retour.
   await page.goto(programUrl);
@@ -188,65 +148,37 @@ test("TC-11 : séries en saisie rapide, et % du max sans max connu", async ({ pa
   await page.getByRole("button", { name: "Modifier la séance" }).click();
   await expect(page.getByRole("heading", { name: "Force A", level: 2 })).toBeVisible();
 
-  // Premier exercice : « 5 x 3 » remplit cinq séries de 3 répétitions.
-  if (phone) await page.getByRole("button", { name: /^Soulevé de terre barre/ }).click();
-  await page.getByRole("textbox", { name: "Saisie rapide" }).fill("5 x 3");
-  await page.getByRole("button", { name: "Remplir" }).click();
-  await expect(page.getByRole("textbox", { name: "Répétitions de la série 5" })).toHaveValue("3");
-  // TC-11 : en % du max, sans max connu pour ce sportif neuf : le % seul et un avertissement.
-  const load = page.getByRole("group", { name: "Charge de l'exercice" }).filter({ visible: true });
-  if (phone) await load.getByRole("radio", { name: "% du max" }).dispatchEvent("click");
-  else await load.getByText("% du max", { exact: true }).click();
-  await expect(
-    page.getByText(/^Pas de max pour .+ les kg ne sont pas calculés/).filter({ visible: true }),
-  ).toBeVisible();
-  if (phone) await page.getByRole("button", { name: "Valider l'exercice" }).click();
-  // La carte de l'exercice (éditeur en cartes, 17/11) : « 5 séries », « 3 répétitions · 70 % du max ».
+  // Premier exercice : 5 séries de 3 répétitions, chacune dans sa fiche (éditeur en blocs, tranche 2).
   const deadlift = page
-    .getByRole("button", { name: /^Soulevé de terre barre/ })
-    .filter({ visible: true })
+    .locator("[data-block]")
+    .filter({ hasText: "Soulevé de terre barre" })
     .first();
-  await expect(deadlift).toContainText("5 séries");
-  await expect(deadlift).toContainText(/3 répétitions · \d+ % du max/);
+  await deadlift.getByRole("button", { name: /^Séries/ }).click();
+  await page.getByRole("textbox", { name: "Séries", exact: true }).fill("5");
+  await page.getByRole("button", { name: "OK" }).click();
+  await deadlift.getByRole("button", { name: /^Reps/ }).click();
+  await page.getByRole("textbox", { name: "Répétitions", exact: true }).fill("3");
+  await page.getByRole("button", { name: "OK" }).click();
+  await expect(deadlift.getByRole("button", { name: "Séries : 5", exact: true })).toBeVisible();
+  await expect(deadlift.getByRole("button", { name: "Reps : 3", exact: true })).toBeVisible();
+  // TC-11 : en % du max, sans max connu pour ce sportif neuf : le % seul, sans kg calculés.
+  await expect(deadlift.getByRole("button", { name: "Poids : 70 %", exact: true })).toBeVisible();
 
-  // D-166 (demande d'Antonino du 13/11) : un exercice tenu se compte en secondes. « Mesure :
-  // Secondes », puis « 3 séries de 45 s » ; le % du max disparaît (un temps se met en kg).
-  if (phone) await page.getByRole("button", { name: /^Soulevé de terre barre/ }).click();
-  const measure = page
-    .getByRole("group", { name: "Mesure de l'exercice" })
-    .filter({ visible: true });
-  if (phone) await measure.getByRole("radio", { name: "Secondes" }).dispatchEvent("click");
-  else await measure.getByText("Secondes", { exact: true }).click();
-  await expect(
-    page.getByRole("group", { name: "Charge de l'exercice" }).filter({ visible: true }),
-  ).toHaveCount(0);
-  await page.getByRole("textbox", { name: "Saisie rapide" }).fill("3 séries de 45 s");
-  await page.getByRole("button", { name: "Remplir" }).click();
-  await expect(page.getByRole("textbox", { name: "Secondes de la série 3" })).toHaveValue("45");
-  if (phone) await page.getByRole("button", { name: "Valider l'exercice" }).click();
-  await expect(deadlift).toContainText("3 séries");
-  await expect(deadlift).toContainText("45 s");
+  // D-166 (demande d'Antonino du 13/11) : un exercice tenu se compte en secondes : « 45 s » dans les
+  // répétitions, et la colonne devient « Durée ».
+  await deadlift.getByRole("button", { name: /^Reps/ }).click();
+  await page.getByRole("textbox", { name: "Répétitions", exact: true }).fill("45 s");
+  await page.getByRole("button", { name: "OK" }).click();
+  await expect(deadlift.getByRole("button", { name: "Durée : 45 s", exact: true })).toBeVisible();
+  await expect(deadlift.getByRole("button", { name: "Séries : 5", exact: true })).toBeVisible();
 
-  // Éditeur en cartes (décisions d'Antonino du 17/11) : plus de colonne RIR ; l'échauffement est une
-  // carte de la liste, son texte s'ouvre dans le panneau (la feuille sur téléphone).
+  // Décisions d'Antonino du 17/11 : jamais de RIR ; l'échauffement est un bloc de la liste (un bloc
+  // texte depuis la tranche 2), qui se supprime par son « ⋯ ».
   await expect(page.getByText("RIR", { exact: true }).filter({ visible: true })).toHaveCount(0);
-  await page
-    .getByRole("button", { name: /^Échauffement/ })
-    .filter({ visible: true })
-    .first()
-    .click();
-  await expect(page.getByLabel("Ce que fait le sportif").filter({ visible: true })).toBeVisible();
-  // « Supprimer » vide l'échauffement et ferme son panneau, sur ordinateur aussi (relecture du 17/11) :
-  // plus d'ancien texte affiché, la carte redit « Aucun ».
-  await page
-    .getByRole("button", { name: "Supprimer", exact: true })
-    .filter({ visible: true })
-    .first()
-    .click();
-  await expect(page.getByLabel("Ce que fait le sportif").filter({ visible: true })).toHaveCount(0);
-  await expect(
-    page.getByRole("button", { name: /^Échauffement.*Aucun/ }).filter({ visible: true }),
-  ).toBeVisible();
+  await page.getByRole("button", { name: "Actions : Échauffement" }).click();
+  await page.getByRole("button", { name: "Supprimer", exact: true }).click();
+  await expect(page.locator("[data-block]").filter({ hasText: "Échauffement" })).toHaveCount(0);
+  await expect(page.getByText("Bloc supprimé.")).toBeVisible();
 });
 
 // D-164 (demande d'Antonino du 11/11) : plus de 7 séances par semaine. « 8+ » ouvre un compteur de 8 à
@@ -377,7 +309,7 @@ test("TC-06, TC-07, TC-13, TC-16 : depuis la fiche, jours fixes à la phase, pub
   await week.getByRole("button", { name: /^Déplier la séance 1 : / }).click();
   await week.getByRole("link", { name: "Modifier la séance" }).filter({ visible: true }).click();
   await expect(page).toHaveURL(/\/seances\/[^/?]+\?retour=/);
-  await page.getByRole("textbox", { name: "Durée de l'étape" }).fill("12");
+  await setFirstStepDuration(page, "12 min");
   await expect(page.getByText("Enregistré", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Terminer" }).click();
   await expect(page).toHaveURL(/onglet=agenda&semaine=1/);

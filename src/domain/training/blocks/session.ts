@@ -1,7 +1,14 @@
 import type { Discipline } from "../discipline";
+import type { HyroxDivision } from "../session-ids";
 import type { AnySessionContent, SessionBody, SessionContent } from "../session-v2";
 import { blocksOfSession } from "./from-v2";
-import { disciplineOfSport, type SessionContentV3 } from "./schema";
+import {
+  SPORTS,
+  disciplineOfSport,
+  sportLabels,
+  type SessionContentV3,
+  type Sport,
+} from "./schema";
 
 // Une séance du brouillon au format en blocs (tranche 2) : la v2 y vit encore, jusqu'à sa première
 // modification dans l'éditeur en blocs.
@@ -34,4 +41,56 @@ export function toBlocksSession<T extends SessionBody>(session: T): T {
 export type V2Session<T extends SessionBody> = T & { content: SessionContent };
 export function v2Session<T extends SessionBody>(session: T): V2Session<T> | null {
   return isBlocksContent(session.content) ? null : (session as V2Session<T>);
+}
+
+// --- En-tête de la séance (tranche 2) -----------------------------------------
+const SPORT_NAME_MAX = 40;
+const plain = (text: string) =>
+  text
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .trim();
+
+// La discipline d'une séance : un sport de la liste (sans nom), ou un sport écrit à la main (avec
+// son nom). Les blocs restent ; les étapes sans sport à elles suivent celui de la séance. La
+// catégorie Hyrox fixée reste aussi (elle ne compte que pour une séance Hyrox).
+export function withSport(
+  content: SessionContentV3,
+  sport: Sport,
+  sportName?: string,
+): SessionContentV3 {
+  const next: SessionContentV3 = { ...content, sport };
+  if (sport === "other" && sportName) next.sportName = sportName;
+  else delete next.sportName;
+  return next;
+}
+
+// Ce que le coach a choisi ou écrit dans la fiche « Discipline de la séance » : un sport de la liste
+// (« vélo » ou « cycling » → Vélo), « other:Padel » (un sport déjà écrit), ou un nouveau nom (avec une
+// majuscule, 40 caractères au plus). Vide : null.
+export function sportChoice(raw: string): { sport: Sport; sportName?: string } | null {
+  const written = raw.startsWith("other:");
+  const name = (written ? raw.slice("other:".length) : raw).trim().replace(/\s+/g, " ");
+  if (!name) return null;
+  if (!written) {
+    const key = plain(name);
+    const known = SPORTS.find(
+      (sport) => sport !== "other" && (sport === key || plain(sportLabels[sport]) === key),
+    );
+    if (known) return { sport: known };
+  }
+  const short = name.slice(0, SPORT_NAME_MAX);
+  return { sport: "other", sportName: short.charAt(0).toLocaleUpperCase("fr") + short.slice(1) };
+}
+
+// Le champ « Charges » d'une séance Hyrox : une catégorie fixée, ou null pour celle du sportif.
+export function withDivision(
+  content: SessionContentV3,
+  division: HyroxDivision | null,
+): SessionContentV3 {
+  const next: SessionContentV3 = { ...content };
+  if (division) next.hyroxDivision = division;
+  else delete next.hyroxDivision;
+  return next;
 }

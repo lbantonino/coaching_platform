@@ -3,7 +3,8 @@ import { expect, test, type Page, type TestInfo } from "@playwright/test";
 import { fillAthleteName, goToCoachSection } from "./helpers";
 
 // Retouches de l'éditeur de séance demandées par Antonino le 24/11/2026 : renommer la séance en
-// cliquant sur son nom, « Valider l'exercice » toujours visible, « Terminer » aussi sur téléphone.
+// cliquant sur son nom, le bouton qui valide toujours visible, « Terminer » aussi sur téléphone.
+// Éditeur en blocs depuis la tranche 2 : une valeur s'écrit dans sa fiche, validée par « OK ».
 // Chaque test crée son sportif et son brouillon (retirés en fin de suite).
 const ORG = "0a000000-0000-4000-8000-0000000000a1";
 // Modèle « Bloc force 4 semaines » (Mes modèles du coach A, graine de développement).
@@ -75,23 +76,23 @@ test("renommer la séance en cliquant sur son nom : Entrée enregistre, vide ou 
   await expect(page.getByText("Autre nom")).toHaveCount(0);
 });
 
-test("ordinateur : « Valider l'exercice » est visible sans défiler, même avec beaucoup de séries", async ({
+test("ordinateur : « OK » de la fiche d'une valeur est visible sans défiler", async ({
   page,
 }, testInfo) => {
   test.skip(
     testInfo.project.name === "telephone",
-    "Le panneau de droite est celui de l'ordinateur.",
+    "Sur téléphone, la fiche est une feuille du bas : son pied reste à l'écran.",
   );
   await page.setViewportSize({ width: 1280, height: 640 });
   await openForceA(page, testInfo);
-  // Huit séries : le panneau est plus haut que l'écran.
-  await page.getByRole("textbox", { name: "Saisie rapide" }).fill("8 x 5");
-  await page.getByRole("button", { name: "Remplir" }).click();
-  await expect(page.getByRole("textbox", { name: "Répétitions de la série 8" })).toHaveValue("5");
-  await page.evaluate(() => window.scrollTo(0, 0));
-  await expect(page.getByRole("button", { name: "Valider l'exercice" })).toBeInViewport({
-    ratio: 1,
-  });
+  await page
+    .locator("[data-block]")
+    .filter({ hasText: "Soulevé de terre barre" })
+    .getByRole("button", { name: /^Séries/ })
+    .click();
+  const sheet = page.getByRole("dialog", { name: "Séries" });
+  await expect(sheet.getByRole("textbox", { name: "Séries", exact: true })).toHaveValue("4");
+  await expect(sheet.getByRole("button", { name: "OK" })).toBeInViewport({ ratio: 1 });
 });
 
 test("téléphone : « Terminer » revient au programme, sur la semaine de la séance", async ({

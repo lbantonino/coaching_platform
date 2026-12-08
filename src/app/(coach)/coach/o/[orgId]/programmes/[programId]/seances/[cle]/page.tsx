@@ -1,31 +1,31 @@
-import { sessionDiscipline } from "@/domain/training/blocks/session";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 
 import { PageBody, PageHeader, PageLoading, pageMainClass } from "@/components/layout/page-header";
+import type { AthleteValues } from "@/domain/training/blocks/hints";
 import { findSession } from "@/domain/training/plan-edit";
 import { orderedSessions } from "@/domain/training/scheduling";
 import { requireOrgAccess } from "@/features/auth/guards";
-import { loadAthleteContext, loadDraft, loadStrengthMaxes } from "@/features/programs/drafts";
+import { loadAthleteContext, loadDraft } from "@/features/programs/drafts";
 import { listLibraryChoices } from "@/features/programs/library-choices";
 import { createClient } from "@/lib/supabase/server";
 
+import {
+  BlocksSessionEditor,
+  SessionHeaderActions,
+  type BlocksSessionMeta,
+} from "../../../_blocs/blocks-session-editor";
 import { EditorProvider } from "../../../_editor/editor-provider";
 import { SafeBack } from "../../../_session/safe-leave";
 import { ficheReturn, programHref } from "../../../_session/links";
-import {
-  SessionEditor,
-  SessionHeaderActions,
-  type SessionMeta,
-} from "../../../_session/session-editor";
 
 export const metadata: Metadata = {
   title: "Séance",
 };
 
-// Modifier une séance du programme (04 Running ; 05 Musculation et 06 Hyrox, D-157). Adresse : la clé
-// de la séance dans le brouillon. « Terminer » revient à l'éditeur du programme, sur sa semaine ; ou,
+// Modifier une séance du programme, en blocs pour tous les sports (tranche 2). Adresse : la clé de la
+// séance dans le brouillon. « Terminer » revient à l'éditeur du programme, sur sa semaine ; ou,
 // venu de la fiche du sportif (?retour=…, demande d'Antonino du 10/11), à cette fiche.
 export default function SessionPage({
   params,
@@ -70,38 +70,36 @@ async function Session({
   if (!loaded?.draft) notFound();
   const found = findSession(loaded.draft, sessionKey);
   if (!found) notFound();
-  const athleteId = loaded.program.athleteId;
-  const isStrength = sessionDiscipline(found.session.content) === "strength";
-  const [athlete, maxes, library] = await Promise.all([
-    loadAthleteContext(supabase, organizationId, athleteId),
-    isStrength ? loadStrengthMaxes(supabase, organizationId, athleteId) : Promise.resolve({}),
-    isStrength ? listLibraryChoices(user.id, organizationId) : Promise.resolve([]),
+  // Tous les sports d'une séance peuvent s'y côtoyer : les repères du sportif et la Bibliothèque
+  // sont toujours chargés. Les max (% du max) viennent du même chargement que la VMA et la FC max.
+  const [athlete, library] = await Promise.all([
+    loadAthleteContext(supabase, organizationId, loaded.program.athleteId),
+    listLibraryChoices(user.id, organizationId),
   ]);
+  const values: AthleteValues | null = athlete
+    ? {
+        firstName: athlete.firstName,
+        vmaKmh: athlete.vmaKmh,
+        hrMax: athlete.hrMax,
+        ftpWatts: athlete.ftpWatts,
+        maxes: Object.fromEntries(
+          [...athlete.maxByExercise].map(([exerciseId, max]) => [exerciseId, max.kg]),
+        ),
+        // La catégorie de l'objectif du programme, sinon celle qu'on déduit du sportif.
+        hyroxDivision: loaded.draft.goal?.hyroxDivision ?? athlete.defaultHyroxDivision,
+        sex: athlete.sex,
+      }
+    : null;
 
   const position =
     orderedSessions(found.week).findIndex((session) => session.key === sessionKey) + 1;
-  const meta: SessionMeta = {
+  const meta: BlocksSessionMeta = {
     base,
     programId,
     sessionKey,
     weekIndex: found.week.index,
-    position,
-    athlete: {
-      firstName: athlete?.firstName ?? "ton sportif",
-      vmaKmh: athlete?.vmaKmh ?? null,
-      hrMax: athlete?.hrMax ?? null,
-    },
-    hyrox:
-      sessionDiscipline(found.session.content) === "hyrox"
-        ? {
-            firstName: athlete?.firstName ?? "ton sportif",
-            division: loaded.draft.goal?.hyroxDivision ?? athlete?.defaultHyroxDivision ?? null,
-            sex: athlete?.sex ?? null,
-          }
-        : null,
-    strength: isStrength
-      ? { athlete: { firstName: athlete?.firstName ?? "ton sportif", maxes }, library }
-      : null,
+    athlete: values,
+    library,
     // Retour vers la fiche du sportif : seulement une page de fiche de CETTE organisation (jamais une
     // adresse quelconque reçue dans l'URL).
     returnTo: ficheReturn(returnTo, organizationId)
@@ -131,7 +129,7 @@ async function Session({
         />
       </SafeBack>
       <PageBody>
-        <SessionEditor meta={meta} />
+        <BlocksSessionEditor meta={meta} />
       </PageBody>
     </EditorProvider>
   );

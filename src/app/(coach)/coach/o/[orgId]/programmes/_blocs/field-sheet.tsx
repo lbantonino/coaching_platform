@@ -17,7 +17,8 @@ import type { FieldSpec } from "@/domain/training/blocks/fields";
 // un champ (texte, nombre avec − et +, zone de texte), des choix rapides en rectangles, puis
 // « Annuler » / « OK ». Entrée valide ; une saisie incomprise laisse la fiche ouverte avec son message.
 // Un choix rapide s'applique tout de suite. Les modes sans saisie (Aucune, Poids du corps, Charge
-// officielle, Libre) s'appliquent avec « Appliquer ».
+// officielle, Libre) s'appliquent avec « Appliquer ». Une fiche de choix seuls (catégorie Hyrox de la
+// séance) n'a ni champ ni pied : toucher un choix l'applique, la croix ferme.
 
 const DIRECT_TEXT: Record<string, string> = {
   Libre: "L'étape se termine quand le sportif appuie sur le bouton tour.",
@@ -84,6 +85,7 @@ function FieldForm({
   const formId = useId();
   const errorId = useId();
   const direct = spec.input === "none";
+  const choices = spec.input === "choices";
   // Le nom du champ : sa valeur (« Allure », « Zone ») quand la fiche a des modes, sinon son titre.
   const fieldLabel =
     spec.mode && spec.input !== "none" ? `${spec.title} : ${spec.mode}` : spec.title;
@@ -130,7 +132,7 @@ function FieldForm({
             <p className="text-[14px] leading-[1.5] text-pretty text-muted">
               {DIRECT_TEXT[spec.mode ?? ""] ?? "Valide pour appliquer."}
             </p>
-          ) : spec.input === "textarea" ? (
+          ) : choices ? null : spec.input === "textarea" ? (
             <textarea
               value={value}
               onChange={(event) => setValue(event.target.value)}
@@ -194,7 +196,7 @@ function FieldForm({
                 <button
                   key={preset.value}
                   type="button"
-                  aria-pressed={preset.value === spec.value}
+                  aria-pressed={preset.value === (spec.current ?? spec.value)}
                   onClick={() => onSubmit(preset.value)}
                   className={presetClass}
                 >
@@ -205,14 +207,16 @@ function FieldForm({
           ) : null}
         </form>
       </DialogBody>
-      <DialogFooter
-        onCancel={onClose}
-        primary={
-          <button type="submit" form={formId} className={dlgPrimaryButtonClass}>
-            {direct ? "Appliquer" : "OK"}
-          </button>
-        }
-      />
+      {choices ? null : (
+        <DialogFooter
+          onCancel={onClose}
+          primary={
+            <button type="submit" form={formId} className={dlgPrimaryButtonClass}>
+              {direct ? "Appliquer" : "OK"}
+            </button>
+          }
+        />
+      )}
     </>
   );
 }
