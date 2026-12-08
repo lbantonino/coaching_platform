@@ -1,4 +1,5 @@
 import { programSessionSchema, upgradeV1Session } from "../program-session";
+import { formatClock } from "../session-view";
 import {
   publishedSessionSchema,
   type HyroxBlock,
@@ -22,6 +23,7 @@ import {
   type Target,
   type TextBlock3,
 } from "./schema";
+import { formatDuration } from "./text";
 
 // Lecture des séances v1 et v2 au format en blocs (v3), sans perte : chaque nombre et chaque texte
 // de la séance d'origine se retrouve dans les blocs (tests/unit/blocks-no-loss.test.ts). Rien n'est
@@ -30,22 +32,6 @@ import {
 // Pas de `blocksContentSchema.parse` ici : une séance v2 valide peut dépasser les plafonds de la v3
 // (40 éléments + objectif + conseil, blocs Hyrox « simple » mis à plat). La refuser ferait disparaître
 // une séance publiée de la fiche et du PDF ; les tests vérifient le schéma sur toutes les données connues.
-
-// « 45 s », « 2 min », « 1 min 30 », « 80 min ».
-function durationText(total: number): string {
-  if (total < 60) return `${total} s`;
-  const minutes = Math.floor(total / 60);
-  const seconds = total % 60;
-  return seconds ? `${minutes} min ${String(seconds).padStart(2, "0")}` : `${minutes} min`;
-}
-
-// « 12:00 », « 1:15:00 ».
-function clockText(total: number): string {
-  const hours = Math.floor(total / 3600);
-  const minutes = Math.floor((total % 3600) / 60);
-  const mmss = `${String(minutes).padStart(hours ? 2 : 1, "0")}:${String(total % 60).padStart(2, "0")}`;
-  return hours ? `${hours}:${mmss}` : mmss;
-}
 
 // --- Course -----------------------------------------------------------------
 function runTarget(target: NonNullable<RunStep["target"]>): Target {
@@ -239,9 +225,9 @@ function hyroxBlock(block: HyroxBlock): Block[] {
   if (block.format === "simple" && !(block.rounds && block.rounds >= 2)) {
     // Un bloc simple n'est qu'un titre : ses réglages deviennent des lignes, ses lignes suivent à plat.
     const settings = [
-      ...(block.restSec ? [`Repos ${durationText(block.restSec)}`] : []),
-      ...(block.targetSec ? [`Temps cible ${clockText(block.targetSec)}`] : []),
-      ...(block.timeCapSec ? [`Limite ${durationText(block.timeCapSec)}`] : []),
+      ...(block.restSec ? [`Repos ${formatDuration(block.restSec)}`] : []),
+      ...(block.targetSec ? [`Temps cible ${formatClock(block.targetSec)}`] : []),
+      ...(block.timeCapSec ? [`Limite ${formatDuration(block.timeCapSec)}`] : []),
       ...(block.targetRounds ? [`Objectif ${block.targetRounds} tours`] : []),
     ];
     return [{ id: block.id, t: "text", title: block.title ?? "Bloc", lines: settings }, ...lines];
