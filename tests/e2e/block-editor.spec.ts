@@ -184,3 +184,43 @@ test.fixme("autre sport : Padel", async ({ page }, testInfo) => {
   await expect(padel).toContainText("Padel");
   await expect(padel).toContainText("Autre sport");
 });
+
+// --- Glisser par la poignée, et le clavier (Tâche 9, ordinateur) ----------------------------------
+test.fixme("flèche haut sur la poignée", async ({ page }, testInfo) => {
+  // page branchée à la Tâche 10
+  test.skip(testInfo.project.name === "telephone", "Clavier : ordinateur seulement.");
+  await openRunningSession(page, false);
+  const second = await page.locator("[data-grip]").nth(1).getAttribute("data-grip");
+  await page.locator(`[data-grip="${second}"]`).focus();
+  await page.keyboard.press("ArrowUp");
+  await expect(page.locator("[data-grip]").first()).toHaveAttribute("data-grip", second ?? "");
+  await expect(page.locator(`[data-grip="${second}"]`)).toBeFocused();
+  await expect(page.getByText("Bloc déplacé en position 1.")).toBeAttached();
+});
+
+test.fixme("glisser une étape dans la répétition", async ({ page }, testInfo) => {
+  // page branchée à la Tâche 10
+  test.skip(testInfo.project.name === "telephone", "Glisser à la souris : ordinateur seulement.");
+  await openRunningSession(page, false);
+  await page.getByRole("button", { name: "Répétition", exact: true }).click();
+  await page.getByRole("button", { name: "Étape", exact: true }).click();
+  const repId = await page
+    .locator("[data-block]")
+    .filter({ hasText: "Répéter" })
+    .last()
+    .getAttribute("data-block");
+  const stepId = await page.locator("[data-grip]").last().getAttribute("data-grip");
+  const grip = (await page.locator(`[data-grip="${stepId}"]`).boundingBox())!;
+  const body = (await page.locator(`[data-block="${repId}"] [data-group-body]`).boundingBox())!;
+  await page.mouse.move(grip.x + grip.width / 2, grip.y + grip.height / 2);
+  await page.mouse.down();
+  const steps = 12;
+  for (let i = 1; i <= steps; i += 1) {
+    const x = grip.x + ((body.x + body.width / 2 - grip.x) * i) / steps;
+    const y = grip.y + ((body.y + body.height - 8 - grip.y) * i) / steps;
+    await page.mouse.move(x, y);
+  }
+  await page.mouse.up();
+  await expect(page.locator(`[data-block="${repId}"] [data-block="${stepId}"]`)).toBeVisible();
+  await expect(page.getByText("Bloc mis dans la répétition.")).toBeVisible();
+});

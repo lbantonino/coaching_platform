@@ -13,7 +13,7 @@ import {
   Timer,
   type LucideIcon,
 } from "lucide-react";
-import type { ReactNode } from "react";
+import type { KeyboardEvent, PointerEvent, ReactNode } from "react";
 
 import { blockColumns, type FieldColumn, type FieldKey } from "@/domain/training/blocks/fields";
 import {
@@ -63,6 +63,11 @@ export type RowContext = {
   // Le groupe où vont les ajouts (« Les ajouts vont ici »), et le bouton qui y entre ou en sort.
   into?: string | null;
   onInto?: (id: string) => void;
+  // La poignée ⋮⋮ : glisser au pointeur, ↑ et ↓ au clavier (use-block-drag).
+  grip?: (id: string) => {
+    onPointerDown: (event: PointerEvent<HTMLElement>) => void;
+    onKeyDown: (event: KeyboardEvent<HTMLElement>) => void;
+  };
 };
 
 const ROUND_FORMATS = new Set<Group["format"]>(["superset", "circuit", "emom", "amrap", "fortime"]);
@@ -187,6 +192,7 @@ function RowActions({ id, name, ctx }: { id: string; name: string; ctx: RowConte
       <button
         type="button"
         data-grip={id}
+        {...ctx.grip?.(id)}
         aria-label={`Déplacer (${name}) : glisser, ou flèches haut et bas`}
         title="Glisser pour déplacer"
         className="grid h-11 w-[30px] cursor-grab touch-none place-items-center rounded-[9px] text-faint transition-[background-color,color] duration-150 hover:bg-surface-2 hover:text-text active:cursor-grabbing @lg:h-[34px]"
@@ -533,11 +539,11 @@ function GroupRow({ group, ctx }: { group: Group; ctx: RowContext }) {
       className={`relative flex min-w-0 flex-col gap-2 overflow-hidden rounded-[14px] pt-2.5 pr-1.5 pb-2 pl-5 ${groupSurface(ctx.level)} ${into ? "shadow-[inset_0_0_0_1.5px_var(--violet-ring)]" : ""}`}
     >
       <span aria-hidden className={`absolute inset-y-0 left-0 w-1 ${bar}`} />
-      <div className="flex min-w-0 items-center gap-1.5">
+      <div data-group-head className="flex min-w-0 items-center gap-1.5">
         <GroupHead group={group} ctx={ctx} />
         <RowActions id={group.id} name={name} ctx={ctx} />
       </div>
-      <BlockList items={group.items} ctx={inner} />
+      <BlockList items={group.items} ctx={inner} body />
       {!ctx.readOnly && ctx.onInto ? (
         <button
           type="button"
@@ -571,9 +577,18 @@ export function BlockRow({ block, ctx }: { block: Block; ctx: RowContext }) {
   }
 }
 
-export function BlockList({ items, ctx }: { items: Block[]; ctx: RowContext }) {
+export function BlockList({
+  items,
+  ctx,
+  body = false,
+}: {
+  items: Block[];
+  ctx: RowContext;
+  // Le corps d'un groupe : le glisser y vise la fin du groupe.
+  body?: boolean;
+}) {
   return (
-    <div className="flex min-w-0 flex-col gap-2">
+    <div {...(body ? { "data-group-body": "" } : {})} className="flex min-w-0 flex-col gap-2">
       {items.map((block) => (
         <BlockRow key={block.id} block={block} ctx={ctx} />
       ))}

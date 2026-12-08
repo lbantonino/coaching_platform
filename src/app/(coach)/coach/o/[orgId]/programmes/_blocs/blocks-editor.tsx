@@ -1,7 +1,7 @@
 "use client";
 
 import { Dumbbell, Layers, Link2, Plus, Repeat, type LucideIcon } from "lucide-react";
-import { useState } from "react";
+import { useCallback, useRef, useState } from "react";
 
 import { useToast } from "@/components/ui/toast";
 import {
@@ -9,6 +9,7 @@ import {
   findBlock,
   insertBlocks,
   locate,
+  moveBlock,
   moveDown,
   moveUp,
   removeBlock,
@@ -19,6 +20,7 @@ import {
   updateBlock,
   wrapInRepeat,
   type EditResult,
+  type Owner,
 } from "@/domain/training/blocks/edit";
 import {
   NEEDS_EXERCISES,
@@ -46,11 +48,12 @@ import { BlockList, type RowContext } from "./block-rows";
 import { ExercisePickerSheet } from "./exercise-picker";
 import { FieldSheet } from "./field-sheet";
 import { InsertSheet } from "./insert-sheet";
+import { useBlockDrag } from "./use-block-drag";
 
 // L'éditeur d'une séance en blocs (tranche 2) : la liste des blocs, la rangée d'outils dessous, les
 // fiches (une valeur, « Plus de blocs », le choix des exercices) et le menu « ⋯ » d'un bloc. Il ne
 // garde que l'état de l'édition : le contenu vient de la page, chaque changement repart par
-// `onChange` (la page enregistre). La Tâche 9 y ajoute le glisser.
+// `onChange` (la page enregistre). Un bloc se déplace par sa poignée ⋮⋮ (glisser, ou ↑ et ↓).
 
 const ROUND_FORMATS = new Set(["superset", "circuit", "emom", "amrap", "fortime"]);
 
@@ -285,6 +288,38 @@ export function BlocksEditor({
     }
   };
 
+  // --- Glisser et clavier ------------------------------------------------------------------------
+  const listRef = useRef<HTMLDivElement>(null);
+  const moveTo = useCallback(
+    (id: string, owner: Owner, index: number) => {
+      const from = locate(content.items, id);
+      const wasInside = from?.parent ?? null;
+      const result = moveBlock(content.items, id, owner, index);
+      if (result.error) return toast(result.error);
+      if (!result.changed) return;
+      const before = content;
+      onChange({ ...content, items: result.items });
+      const message =
+        owner !== null && wasInside === null
+          ? "Bloc mis dans la répétition."
+          : owner === null && wasInside !== null
+            ? "Bloc sorti de la répétition."
+            : "Bloc déplacé.";
+      toast(message, { action: { label: "Annuler", onClick: () => onChange(before) } });
+    },
+    [content, onChange, toast],
+  );
+  const step = useCallback(
+    (id: string, direction: -1 | 1) => {
+      const result = (direction < 0 ? moveUp : moveDown)(content.items, id);
+      if (!result.changed) return false;
+      onChange({ ...content, items: result.items });
+      return true;
+    },
+    [content, onChange],
+  );
+  const drag = useBlockDrag({ root: listRef, content, onMove: moveTo, onStep: step });
+
   // --- Rendu -------------------------------------------------------------------------------------
   const rowContext: RowContext = {
     sport: content.sport,
@@ -299,6 +334,7 @@ export function BlocksEditor({
     onRename: (id) => setPicking({ purpose: "rename", id, open: true }),
     into: into?.id ?? null,
     onInto: (id) => setIntoId((current) => (current === id ? null : id)),
+    grip: drag.gripProps,
   };
   const addSport = (sport: Sport, name?: string) => insert([sportStep(sport, name)]);
   const addStation = (station: HyroxStation) => insert([stationStep(station)]);
@@ -311,8 +347,13 @@ export function BlocksEditor({
           Séance vide. Ajoute des blocs un par un avec les boutons ci-dessous.
         </p>
       ) : (
-        <BlockList items={items} ctx={rowContext} />
+        <div ref={listRef} className="min-w-0">
+          <BlockList items={items} ctx={rowContext} />
+        </div>
       )}
+      <p aria-live="polite" className="sr-only">
+        {drag.announcement}
+      </p>
 
       {readOnly ? null : (
         <div className="-mx-4 flex gap-1.5 overflow-x-auto px-4 [scrollbar-width:none] @lg:mx-0 @lg:flex-wrap @lg:overflow-visible @lg:px-0 [&::-webkit-scrollbar]:hidden">
