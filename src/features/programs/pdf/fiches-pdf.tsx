@@ -159,7 +159,7 @@ function Blocks({ blocks }: { blocks: FicheBlock[] }) {
           <View style={{ flexGrow: 1, flexShrink: 1, flexDirection: "column", gap: u(1) }}>
             <Text style={s.blockTitle}>{pdfText(block.title)}</Text>
             <SessionLines
-              lines={block.lines.map((text) => ({ kind: "line", text }))}
+              lines={block.lines.map((line) => ({ kind: "line", ...line }))}
               discipline="hyrox"
               lineHeight={BLOCK_LINE}
             />

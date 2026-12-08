@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { programPdf } from "@/domain/training/pdf-programme";
 import { renderProgramPdf } from "@/features/programs/pdf/program-pdf";
 
-import { card, demoProgram, programWithoutFiches, strength } from "./pdf-fixtures";
+import { card, demoProgram, editStrength, programWithoutFiches, strength } from "./pdf-fixtures";
 
 // Le programme d'Antonino du 28/11 : 10 semaines et 4 fiches (2 musculations, 1 Hyrox, les allures).
 function withRenfo(weeks: number) {
@@ -60,10 +60,8 @@ describe("rendu du PDF du programme", () => {
   // que le modèle le sache (sinon une page en plus, et tous les numéros du sommaire décalés).
   it("Fiches : 7 exercices en % du max (sans max connu) sur 8 semaines, exactement les pages prévues", async () => {
     const program = demoProgram(8);
-    for (const week of program.weeks) {
-      const published = week.sessions[1]!.published!;
-      if (published.content.discipline !== "strength") continue;
-      published.content.items = Array.from({ length: 7 }, (_, i) => ({
+    editStrength(program, (content) => {
+      content.items = Array.from({ length: 7 }, (_, i) => ({
         id: `p${i}`,
         kind: "exercise" as const,
         name: `Exercice numéro ${i + 1}`,
@@ -71,7 +69,7 @@ describe("rendu du PDF du programme", () => {
         sets: [70, 75, 80, 85].map((pct) => ({ type: "normal" as const, repsMin: 5, pct })),
         restSec: 120,
       }));
-    }
+    });
     const model = programPdf(program);
     const pdf = await renderProgramPdf(model, "Coach Test");
     expect(pagesOf(pdf).count).toBe(model.totalPages);

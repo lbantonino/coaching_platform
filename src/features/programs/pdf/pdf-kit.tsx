@@ -5,7 +5,7 @@ import path from "node:path";
 import { Font, Link, Page, Path, StyleSheet, Svg, Text, View } from "@react-pdf/renderer";
 import type { ReactNode } from "react";
 
-import { lineParts, isExercise, type CardLine } from "@/domain/training/card-lines";
+import type { CardLine, ShortLine } from "@/domain/training/blocks/cards";
 import type { Discipline } from "@/domain/training/discipline";
 import type { PdfNav } from "@/domain/training/pdf-agenda";
 
@@ -329,18 +329,11 @@ const TRAIT_HEIGHT = 9;
 // Retrait des lignes d'un bloc répété : leur trait se pose après le trait vertical du bloc.
 const BLOCK_INDENT = 9;
 
-function Rich({
-  text,
-  discipline,
-  lineHeight,
-}: {
-  text: string;
-  discipline: Discipline;
-  lineHeight: number;
-}) {
+// Le gras et l'italique sont décidés par le domaine (blockLines) : plus aucun texte à relire.
+function Rich({ line, lineHeight }: { line: ShortLine; lineHeight: number }) {
   return (
     <Text style={{ fontSize: u(LINE_SIZE), lineHeight, fontWeight: 500 }}>
-      {lineParts(text, discipline).map((part, i) =>
+      {line.parts.map((part, i) =>
         part.tone === "strong" ? (
           <Text key={i} style={{ fontWeight: 700, color: INK }}>
             {glue(part.text)}
@@ -358,15 +351,15 @@ function Rich({
 }
 
 function Item({
-  text,
+  line,
   discipline,
   lineHeight,
 }: {
-  text: string;
+  line: ShortLine;
   discipline: Discipline;
   lineHeight: number;
 }) {
-  const exercise = isExercise(text);
+  const { exercise } = line;
   return (
     <View style={{ flexDirection: "row", alignItems: "flex-start", gap: u(6) }}>
       <View
@@ -379,7 +372,7 @@ function Item({
         }}
       />
       <View style={{ flexShrink: 1, color: exercise ? INK : INK_2 }}>
-        <Rich text={text} discipline={discipline} lineHeight={lineHeight} />
+        <Rich line={line} lineHeight={lineHeight} />
       </View>
     </View>
   );
@@ -400,7 +393,7 @@ export function SessionLines({
     <>
       {lines.map((line, i) =>
         line.kind === "line" ? (
-          <Item key={i} text={line.text} discipline={discipline} lineHeight={lineHeight} />
+          <Item key={i} line={line} discipline={discipline} lineHeight={lineHeight} />
         ) : (
           // Bloc répété (« 5 × »), superset (« Superset · 3 tours ») ou bloc Hyrox (« AMRAP 20 min ») :
           // son nom, puis ses lignes en retrait le long du trait vertical du bloc (comme dans l'app).
@@ -435,8 +428,8 @@ export function SessionLines({
                   opacity: 0.5,
                 }}
               />
-              {line.lines.map((text, j) => (
-                <Item key={j} text={text} discipline={discipline} lineHeight={lineHeight} />
+              {line.lines.map((inner, j) => (
+                <Item key={j} line={inner} discipline={discipline} lineHeight={lineHeight} />
               ))}
             </View>
           </View>

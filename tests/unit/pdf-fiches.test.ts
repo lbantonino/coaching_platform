@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
 
+import { blocksOfSession, readStoredSession } from "@/domain/training/blocks/from-v2";
+import type { Exercise } from "@/domain/training/blocks/schema";
+import { partsText } from "@/domain/training/blocks/text";
 import {
   fichesPdf,
   loadText,
@@ -11,7 +14,7 @@ import {
   type FicheSection,
 } from "@/domain/training/pdf-fiches";
 
-import { demoProgram, hyrox, running, strength } from "./pdf-fixtures";
+import { demoProgram, editStrength, hyrox, running, strength } from "./pdf-fixtures";
 
 // PDF 2 « Fiches et repères » (phase 5) : fiches de musculation (charges semaine par semaine),
 // workload Hyrox, allures.
@@ -117,16 +120,26 @@ describe("PDF Fiches et repères", () => {
     expect(cards[0]).toMatchObject({ week: "Semaine 1", current: true, tag: "cette semaine" });
     expect(cards[1]).toMatchObject({ tag: "à venir" });
     if (cards[0]!.kind !== "workload") throw new Error("workload attendu");
-    expect(cards[0]!.blocks.map((block) => block.title)).toEqual(["Échauffement", "3 tours"]);
-    expect(cards[0]!.blocks[1]!.lines).toContain("BBJ 40 m");
+    expect(cards[0]!.blocks.map((block) => block.title)).toEqual([
+      "Échauffement",
+      "Circuit · 3 tours",
+    ]);
+    // L'échauffement (bloc simple de la v2) garde sa course sous son titre.
+    expect(cards[0]!.blocks[0]!.lines.map((line) => partsText(line.parts))).toEqual([
+      "1000 m à 6:00 /km",
+    ]);
+    const circuit = cards[0]!.blocks[1]!.lines.map((line) => partsText(line.parts));
+    expect(circuit).toContain("BBJ 40 m");
+    // Le workload est le seul détail imprimé d'un Hyrox : la charge et le temps cible restent.
+    expect(circuit).toContain("Sled push 50 m · 102 kg");
   });
 
   it("allures : course de la plus lente à la plus rapide, puis les ergomètres", () => {
-    expect(paceRows([hyrox(3), running(50)])).toEqual([
+    expect(paceRows([readStoredSession(hyrox(3))!, readStoredSession(running(50))!])).toEqual([
       { label: "Run Hyrox", pace: "6:00 /km", speed: "10 km/h", usedFor: "Circuit stations" },
       { label: "Run Hyrox", pace: "5:30 /km", speed: "10,9 km/h", usedFor: "Circuit stations" },
       {
-        label: "Course",
+        label: "Course à pied",
         pace: "4:30 – 4:40 /km",
         speed: "12,9 – 13,3 km/h",
         usedFor: "Fractionné",
@@ -136,10 +149,10 @@ describe("PDF Fiches et repères", () => {
   });
 
   it("charge d'un exercice : kg, plage, % sans max, rien", () => {
-    const content = strength(40).content;
-    if (content.discipline !== "strength" || content.items[0]?.kind !== "exercise")
-      throw new Error();
-    const squat = content.items[0];
+    const squat = blocksOfSession(strength(40)).items.find(
+      (block): block is Exercise => block.t === "exercise",
+    );
+    if (!squat) throw new Error("exercice attendu");
     expect(loadText(squat)).toBe("40 kg");
     expect(loadText({ ...squat, sets: [squat.sets[0]!, { ...squat.sets[0]!, kg: 45 }] })).toBe(
       "40-45 kg",
@@ -161,15 +174,15 @@ describe("PDF Fiches et repères", () => {
 
   it("superset en premier, d'un seul tour, deux supersets : chacun son cadre, à sa place", () => {
     const program = demoProgram(1);
-    const published = program.weeks[0]!.sessions[1]!.published!;
-    if (published.content.discipline !== "strength") throw new Error("musculation attendue");
-    const [squat, , superset] = published.content.items;
-    if (superset?.kind !== "superset" || !squat) throw new Error("superset attendu");
-    published.content.items = [
-      { ...superset, id: "a", rounds: 1 },
-      squat,
-      { ...superset, id: "b", restSec: 45 },
-    ];
+    editStrength(program, (content) => {
+      const [squat, , superset] = content.items;
+      if (superset?.kind !== "superset" || !squat) throw new Error("superset attendu");
+      content.items = [
+        { ...superset, id: "a", rounds: 1 },
+        squat,
+        { ...superset, id: "b", restSec: 45 },
+      ];
+    });
     const page = fiches(fichesPdf(program).pages).find((p) => p.tone === "strength");
     const shown = (page?.sections ?? []).filter(
       (section) => section.kind === "table" || section.kind === "group",
@@ -188,21 +201,22 @@ describe("PDF Fiches et repères", () => {
 
   it("un bloc texte répété garde ses lignes dans la fiche (« Gainage » : 4 tours…)", () => {
     const program = demoProgram(1);
-    const published = program.weeks[0]!.sessions[1]!.published!;
-    if (published.content.discipline !== "strength") throw new Error("musculation attendue");
-    published.content.items = [
-      {
-        id: "gainage",
-        kind: "text",
-        title: "Gainage",
-        lines: [],
-        repeat: { times: 4, lines: ["Planche 45 s", "Dead bug 10"] },
-      },
-    ];
+    editStrength(program, (content) => {
+      content.items = [
+        content.items[0]!,
+        {
+          id: "gainage",
+          kind: "text",
+          title: "Gainage",
+          lines: [],
+          repeat: { times: 4, lines: ["Planche 45 s", "Dead bug 10"] },
+        },
+      ];
+    });
     const page = fiches(fichesPdf(program).pages).find((p) => p.tone === "strength");
     const table = page?.sections.find((section) => section.kind === "table");
     if (table?.kind !== "table") throw new Error("tableau attendu");
-    expect(table.rows[0]).toEqual({
+    expect(table.rows[1]).toEqual({
       kind: "span",
       name: "Gainage",
       text: "4 tours : Planche 45 s · Dead bug 10",
@@ -211,10 +225,8 @@ describe("PDF Fiches et repères", () => {
 
   it("charges en % du max : « 70 % » dans les cellules, « (en % du max) » dans le titre", () => {
     const program = demoProgram(2);
-    for (const week of program.weeks) {
-      const published = week.sessions[1]!.published!;
-      if (published.content.discipline !== "strength") continue;
-      published.content.items = [
+    editStrength(program, (content) => {
+      content.items = [
         {
           id: "p1",
           kind: "exercise",
@@ -224,7 +236,7 @@ describe("PDF Fiches et repères", () => {
           restSec: 120,
         },
       ];
-    }
+    });
     const page = fiches(fichesPdf(program).pages).find((p) => p.tone === "strength");
     const charges = page?.sections.find((section) => section.kind === "charges");
     if (charges?.kind !== "charges") throw new Error("charges attendues");

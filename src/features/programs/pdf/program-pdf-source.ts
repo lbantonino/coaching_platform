@@ -43,12 +43,11 @@ export async function loadProgramPdfInput(
       // jour sans que la semaine soit « à jours fixes » (une v1 n'a jamais de jours fixes).
       fixed: week.fixed,
       sessions: week.sessions.map((session) => ({
-        content: session.content,
+        session: session.session,
         headline: session.headline,
         day: session.day,
         time: session.time,
         coachDate: session.coachDate,
-        published: session.published,
       })),
     })),
   };

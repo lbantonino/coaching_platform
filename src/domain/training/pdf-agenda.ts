@@ -1,7 +1,9 @@
-import { cardLines, type CardLine } from "./card-lines";
+import { blockLines, type CardLine, type ShortLine } from "./blocks/cards";
+import type { ReadSession } from "./blocks/from-v2";
+import { disciplineOfSport, eachBlock, type SessionContentV3 } from "./blocks/schema";
+import { partsText } from "./blocks/text";
 import { programKindLabel, type Discipline } from "./discipline";
-import type { ProgramSessionContent } from "./program-session";
-import { sessionMomentLabels, type PublishedSession, type Weekday } from "./session-v2";
+import { sessionMomentLabels, type Weekday } from "./session-v2";
 import { formatMinutes } from "./session-view";
 import type { FicheTone } from "./pdf-fiches";
 
@@ -19,8 +21,8 @@ import type { FicheTone } from "./pdf-fiches";
 //   « → Voir la fiche, page N », un lien vers la fiche ;
 // - un seul sommaire (28/11) : les semaines, puis « Fiches et repères » et une ligne par fiche ; sur
 //   chaque page, ‹ › mène aux pages voisines et le bouton du milieu, « Sommaire », au sommaire ;
-// - les lignes suivent les règles des cartes de l'agenda de l'app (card-lines.ts : Running en
-//   minutes, une info par ligne, puces, gras et italique).
+// - les lignes sont celles des cartes de l'agenda de l'app (blockLines : Running en minutes, une info
+//   par ligne, le gras décidé par le domaine).
 
 // Mesures de la maquette (620 × 877 px pour une page A4), servant à estimer la hauteur d'une semaine.
 const LINE = 15.4; // texte 11 px, interligne 1,4
@@ -53,14 +55,13 @@ const weekdayNames: Record<Weekday, string> = {
 };
 
 export type PdfSessionInput = {
-  content: ProgramSessionContent;
-  // Résumé d'une ligne (« 3 tours · 43 min », « 5 exercices »).
+  // La séance figée, lue en blocs quelle que soit sa version (le moment vient de session.moment).
+  session: ReadSession;
+  // Résumé d'une ligne (« ≈ 43 min · 4 km », « ≈ 60 min · 5 exercices »).
   headline: string;
   day: Weekday | null;
   time: string | null;
   coachDate: string | null;
-  // Séance structurée (v2) publiée, pour les fiches ; null en v1.
-  published: PublishedSession | null;
 };
 
 export type PdfWeekInput = {
@@ -210,16 +211,25 @@ export function cardLineCount(lines: CardLine[]): number {
 // La séance a-t-elle sa fiche dans « Fiches et repères » ? Toute la musculation (tableau des
 // exercices et charges semaine par semaine, décision d'Antonino du 10/11), et un bloc Hyrox trop
 // long pour une carte (circuit, AMRAP, simulation : son workload semaine par semaine).
-export function hasFiche(content: ProgramSessionContent): boolean {
-  if (content.discipline === "strength") return content.steps.length > 0;
-  if (content.discipline === "hyrox") return cardLineCount(cardLines(content)) > 4;
+// La musculation a sa fiche dès qu'elle a un exercice (une séance v1 en texte n'en a pas : ses lignes
+// restent sur sa carte).
+export function hasFiche(content: SessionContentV3): boolean {
+  const discipline = disciplineOfSport(content.sport);
+  if (discipline === "strength") {
+    let exercise = false;
+    eachBlock(content.items, (block) => {
+      if (block.t === "exercise") exercise = true;
+    });
+    return exercise;
+  }
+  if (discipline === "hyrox") return cardLineCount(blockLines(content)) > 4;
   return false;
 }
 
 // Une fiche par séance de même discipline et de même nom : la clé relie la carte d'une semaine à sa
 // fiche (pdf-fiches, lien « → Voir la fiche, page N » du 28/11).
-export const ficheKey = (content: ProgramSessionContent) =>
-  `${content.discipline ?? "hybrid"}:${content.title}`;
+export const ficheKey = (session: ReadSession) =>
+  `${disciplineOfSport(session.content.sport)}:${session.title}`;
 
 type FicheTarget = { anchor: string; page: number };
 
@@ -228,9 +238,9 @@ function sessionMeta(session: PdfSessionInput): string {
   if (session.coachDate) return time ? `coach · ${time}` : "avec le coach";
   // En minutes pour toutes les disciplines, comme la maquette (« ≈ 54 min ») ; pour le Running c'est
   // aussi la règle d'Antonino du 10/11/2026 (jamais en heures).
-  const duration = `≈ ${formatMinutes(session.content.durationMinutes * 60)}`;
+  const duration = `≈ ${formatMinutes(session.session.durationMinutes * 60)}`;
   // Plusieurs séances le même jour (D-164) : le moment d'abord (« Soir · 18:30 · ≈ 45 min »).
-  const moment = session.published?.moment ? sessionMomentLabels[session.published.moment] : null;
+  const moment = session.session.moment ? sessionMomentLabels[session.session.moment] : null;
   return [moment, time, duration].filter(Boolean).join(" · ");
 }
 
@@ -240,19 +250,20 @@ function sessionView(
   date: string | null,
   fiches: Map<string, FicheTarget>,
 ) {
-  const { content } = session;
+  const { content } = session.session;
   const race = raceDate !== null && date === raceDate;
   const fiche = hasFiche(content);
-  const target = fiche ? fiches.get(ficheKey(content)) : undefined;
+  const target = fiche ? fiches.get(ficheKey(session.session)) : undefined;
+  const discipline = disciplineOfSport(content.sport);
   return {
-    discipline: content.discipline ?? "hybrid",
-    title: `${race ? "★ " : ""}${content.title}`,
+    discipline,
+    title: `${race ? "★ " : ""}${session.session.title}`,
     meta: sessionMeta(session),
     // Sa fiche détaille tout (28/11) : la carte ne répète rien, sauf la ligne de résumé d'un Hyrox.
-    lines: fiche ? [] : cardLines(content),
+    lines: fiche ? [] : blockLines(content),
     fiche: fiche
       ? {
-          summary: content.discipline === "strength" ? null : session.headline,
+          summary: discipline === "strength" ? null : session.headline,
           anchor: target?.anchor ?? null,
           page: target?.page ?? null,
         }
@@ -263,13 +274,13 @@ function sessionView(
 
 // Une ligne longue passe à la ligne dans la carte : elle compte double.
 function visualLines(lines: CardLine[]): number {
-  const one = (text: string) => (text.length > CHARS_PER_LINE ? 2 : 1);
+  const one = (line: ShortLine) => (partsText(line.parts).length > CHARS_PER_LINE ? 2 : 1);
   return lines.reduce(
     (count, line) =>
       count +
       (line.kind === "line"
-        ? one(line.text)
-        : 1 + line.lines.reduce((sum, text) => sum + one(text), 0)),
+        ? one(line)
+        : 1 + line.lines.reduce((sum, inner) => sum + one(inner), 0)),
     0,
   );
 }
@@ -454,7 +465,7 @@ export function agendaPdf(
   const perWeek =
     input.sessionsPerWeek ?? Math.max(0, ...input.weeks.map((week) => week.sessions.length));
   const hasFiches = input.weeks.some((week) =>
-    week.sessions.some((session) => hasFiche(session.content)),
+    week.sessions.some((session) => hasFiche(session.session.content)),
   );
 
   // Ordre des pages : sommaire(s), semaines, puis (seul lien connu ici) la première fiche.

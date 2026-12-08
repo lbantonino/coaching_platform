@@ -139,7 +139,7 @@ function measureText(step: Step): string {
   return each && step.sets ? `${step.sets} × ${each}` : each;
 }
 
-function loadText(step: Step, ctx: TextContext): string | null {
+export function stepLoadText(step: Step, ctx: TextContext): string | null {
   const load = step.load;
   if (!load) return null;
   const kg =
@@ -170,7 +170,7 @@ export function stepText(step: Step, ctx: TextContext): BlockText {
   if (measureAsName(step, ctx)) {
     return { name: measureText(step), lines: target ? [target] : [], sub };
   }
-  const line = [measureText(step), target, loadText(step, ctx)].filter(Boolean).join(" · ");
+  const line = [measureText(step), target, stepLoadText(step, ctx)].filter(Boolean).join(" · ");
   return { name: stepName(step, ctx.sport), lines: line ? [line] : [], sub };
 }
 

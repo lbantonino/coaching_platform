@@ -1,9 +1,14 @@
 // Programme de démonstration pour les tests des PDF (phase 5) : trois séances v2 typiques (Running,
 // Musculation avec superset et EMOM, Hyrox en circuit) répétées chaque semaine, charges qui montent,
 // une semaine allégée, une course. Construit avec les vrais schémas et les vraies vues.
-import type { PdfProgramInput, PdfWeekInput } from "@/domain/training/pdf-agenda";
+import { readStoredSession } from "@/domain/training/blocks/from-v2";
+import type { PdfProgramInput, PdfSessionInput, PdfWeekInput } from "@/domain/training/pdf-agenda";
 import { sessionToDisplay } from "@/domain/training/program-session";
-import { publishedSessionSchema, type PublishedSession } from "@/domain/training/session-v2";
+import {
+  publishedSessionSchema,
+  type PublishedSession,
+  type StrengthContent,
+} from "@/domain/training/session-v2";
 import { sessionHeadline } from "@/domain/training/session-view";
 
 export function running(minutes: number): PublishedSession {
@@ -154,14 +159,19 @@ const add = (iso: string, days: number) => {
   return date.toISOString().slice(0, 10);
 };
 
-export const card = (published: PublishedSession) => ({
-  content: sessionToDisplay(published),
-  headline: sessionHeadline(published),
-  day: published.fixedDay ?? null,
-  time: published.fixedTime ?? null,
-  coachDate: published.withCoach?.date ?? null,
-  published,
-});
+// Une séance du PDF : la séance figée, lue en blocs comme la fiche du sportif (readStoredSession).
+export const card = (published: unknown): PdfSessionInput => {
+  const session = readStoredSession(published);
+  if (!session) throw new Error("séance illisible");
+  const v2 = publishedSessionSchema.safeParse(published);
+  return {
+    session,
+    headline: v2.success ? sessionHeadline(v2.data) : `${session.durationMinutes} min`,
+    day: session.fixedDay ?? null,
+    time: session.fixedTime ?? null,
+    coachDate: v2.success ? (v2.data.withCoach?.date ?? null) : null,
+  };
+};
 
 // `weeks` semaines à partir du lundi 9 novembre 2026 ; la semaine 4 est allégée ; course le samedi
 // de la dernière semaine.
@@ -199,14 +209,23 @@ export function demoProgram(weeks = 6, today = "2026-11-10"): PdfProgramInput {
   };
 }
 
+// Remplace la musculation de chaque semaine (la 2e séance de demoProgram) par une version modifiée.
+export function editStrength(
+  program: PdfProgramInput,
+  change: (content: StrengthContent) => void,
+): void {
+  program.weeks.forEach((week, i) => {
+    const published = strength(40 + 2.5 * i, week.light ? 3 : 4);
+    if (published.content.discipline === "strength") change(published.content);
+    week.sessions[1] = card(published);
+  });
+}
+
 // Un programme sans fiche ni allure (D-211) : une course en v1 par semaine (pas de version
 // structurée, donc pas d'allure à reprendre) ; son PDF est l'agenda seul.
 export function programWithoutFiches(weeks = 3): PdfProgramInput {
   const program = demoProgram(weeks);
-  const content = sessionToDisplay(running(40));
-  for (const week of program.weeks)
-    week.sessions = [
-      { content, headline: "40 min", day: null, time: null, coachDate: null, published: null },
-    ];
+  const v1 = card(sessionToDisplay(running(40)));
+  for (const week of program.weeks) week.sessions = [{ ...v1, headline: "40 min" }];
   return program;
 }

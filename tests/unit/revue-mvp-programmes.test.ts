@@ -28,7 +28,7 @@ import { findCoachMeeting, meetingResolver } from "@/features/agenda/coach-meeti
 import { createProgramInputSchema } from "@/features/programs/schemas";
 
 import { draft, hyroxSession, runningSession, strengthSession } from "./fixtures/program-v2";
-import { demoProgram } from "./pdf-fixtures";
+import { demoProgram, editStrength } from "./pdf-fixtures";
 
 // Revue MVP du 13/11 : les règles corrigées (C1, C2, C5, C6, C12, C14, C15, C23, C24, B1 à B5),
 // testées une par une.
@@ -437,20 +437,16 @@ describe("B3, B4 : le vrai rendez-vous du coach, lu dans l'agenda", () => {
 describe("C14 : un EMOM tenu se lit en secondes dans le PDF des fiches", () => {
   it("« 30 s », jamais « 30 s répét. »", () => {
     const program = demoProgram(6);
-    for (const week of program.weeks) {
-      for (const session of week.sessions) {
-        const content = session.published?.content;
-        if (content?.discipline !== "strength") continue;
-        for (const item of content.items) {
-          if (item.kind !== "emom") continue;
-          item.exercises = item.exercises.map((exercise) => ({
-            ...exercise,
-            loadMode: "kg" as const,
-            sets: [{ type: "normal" as const, seconds: 30 }],
-          }));
-        }
+    editStrength(program, (content) => {
+      for (const item of content.items) {
+        if (item.kind !== "emom") continue;
+        item.exercises = item.exercises.map((exercise) => ({
+          ...exercise,
+          loadMode: "kg" as const,
+          sets: [{ type: "normal" as const, seconds: 30 }],
+        }));
       }
-    }
+    });
     // Depuis le 16/11, l'EMOM a son cadre (comme sa carte dans l'app) : la colonne Répét. dit « 30 s ».
     const page = fichesPdf(program).pages.find((item) => item.kind === "fiche");
     const emom =

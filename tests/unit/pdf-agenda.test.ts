@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
 
+import { blocksOfSession } from "@/domain/training/blocks/from-v2";
 import { agendaPdf, fitWeek, hasFiche, type AgendaWeekPage } from "@/domain/training/pdf-agenda";
 import { programKindLabel } from "@/domain/training/discipline";
-import { sessionToDisplay } from "@/domain/training/program-session";
 
-import { demoProgram, hyrox, running, strength } from "./pdf-fixtures";
+import { card, demoProgram, hyrox, running, strength } from "./pdf-fixtures";
 
 // PDF 1 « Agenda du programme » (phase 5) : sommaire, une page par semaine, liens ‹ ›.
 describe("PDF Agenda du programme", () => {
@@ -76,20 +76,20 @@ describe("PDF Agenda du programme", () => {
     expect(wednesday.fiche).toEqual({ summary: null, anchor: null, page: null });
     const thursday = week.days[3]!.sessions[0]!;
     expect(thursday).toMatchObject({ meta: "≈ 50 min", fiche: null, cut: false });
-    expect(thursday.lines[0]).toEqual({ kind: "line", text: "15 min · Z2 · 135–150 bpm" });
+    expect(thursday.lines[0]).toEqual({
+      kind: "line",
+      parts: [
+        { text: "15 min", tone: "strong" },
+        { text: " Z2", tone: "plain" },
+      ],
+      exercise: true,
+    });
   });
 
   it("la course du programme porte une étoile, et un 90 min reste en minutes", () => {
     const input = demoProgram(6);
     const race = { ...running(90), title: "HYROX Test", fixedDay: "sat" as const };
-    input.weeks[5]!.sessions.push({
-      content: sessionToDisplay(race),
-      headline: "course",
-      day: "sat",
-      time: "10:40",
-      coachDate: null,
-      published: race,
-    });
+    input.weeks[5]!.sessions.push({ ...card(race), headline: "course", time: "10:40" });
     const week = agendaPdf(input).pages.at(-1) as AgendaWeekPage;
     expect(week.days[5]!.sessions[0]).toMatchObject({
       title: "★ HYROX Test",
@@ -106,9 +106,9 @@ describe("PDF Agenda du programme", () => {
   });
 
   it("fiche : toute la musculation, un Hyrox trop long pour une carte, jamais le Running", () => {
-    expect(hasFiche(sessionToDisplay(strength(40)))).toBe(true);
-    expect(hasFiche(sessionToDisplay(hyrox(3)))).toBe(true);
-    expect(hasFiche(sessionToDisplay(running(50)))).toBe(false);
+    expect(hasFiche(blocksOfSession(strength(40)))).toBe(true);
+    expect(hasFiche(blocksOfSession(hyrox(3)))).toBe(true);
+    expect(hasFiche(blocksOfSession(running(50)))).toBe(false);
   });
 
   it("une semaine trop chargée tient sur sa page : séances raccourcies et « détail dans Coory »", () => {
@@ -121,7 +121,8 @@ describe("PDF Agenda du programme", () => {
         meta: "≈ 50 min",
         lines: Array.from({ length: 6 }, (_, i) => ({
           kind: "line" as const,
-          text: `${i + 1} min`,
+          parts: [{ text: `${i + 1} min`, tone: "strong" as const }],
+          exercise: true,
         })),
         fiche: null,
         cut: false,

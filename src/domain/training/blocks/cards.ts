@@ -47,7 +47,7 @@ export type SessionCard = StepCard | GroupCard;
 // Max du sportif par exercice de la Bibliothèque (kg), pour les kilos estimés.
 export type CardOptions = { maxes?: Record<string, number> };
 
-const ENVELOPE = new Set(["objective", "tip"]);
+export const ENVELOPE = new Set(["objective", "tip"]);
 const ROUND_FORMATS = new Set<Group["format"]>(["superset", "circuit", "emom", "amrap", "fortime"]);
 
 // Lignes écrites à la main (séances v1) : l'allure comme les applications de sport (règle du 16/11 :
@@ -67,7 +67,7 @@ function textRole(title?: string): CardRole {
   return "work";
 }
 
-const innerContext = (ctx: TextContext, group: Group): TextContext => ({
+export const innerContext = (ctx: TextContext, group: Group): TextContext => ({
   ...ctx,
   inRepeat: group.format === "repeat",
   inRounds: ROUND_FORMATS.has(group.format),
@@ -137,7 +137,7 @@ function cardsOf(items: Block[], path: string[], ctx: TextContext): SessionCard[
   });
 }
 
-function baseContext(content: SessionContentV3, options: CardOptions): TextContext {
+export function baseContext(content: SessionContentV3, options: CardOptions = {}): TextContext {
   return {
     sport: content.sport,
     inRepeat: false,

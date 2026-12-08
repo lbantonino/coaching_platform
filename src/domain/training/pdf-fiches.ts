@@ -1,6 +1,28 @@
-import { abbreviate, cardText } from "./card-lines";
+import { baseContext, ENVELOPE, innerContext, type ShortLine } from "./blocks/cards";
+import type { ReadSession } from "./blocks/from-v2";
+import {
+  disciplineOfSport,
+  eachBlock,
+  type Block,
+  type BlockSet,
+  type Exercise,
+  type Group as BlockGroup,
+  type SessionContentV3,
+  type Step,
+} from "./blocks/schema";
+import {
+  abbreviate,
+  exerciseText,
+  formatDistance,
+  groupText,
+  shortParts,
+  stepLoadText,
+  stepName,
+  stepText,
+  type LinePart,
+  type TextContext,
+} from "./blocks/text";
 import { programKindLabel, type Discipline } from "./discipline";
-import { hyroxStationLabels } from "./hyrox-official";
 import { formatPaceRange, paceToSpeedKmh } from "./pace";
 import {
   WEEKDAYS,
@@ -12,23 +34,7 @@ import {
   type PdfSessionInput,
   type PdfWeekInput,
 } from "./pdf-agenda";
-import type { ProgramSessionContent } from "./program-session";
-import {
-  isTimedExercise,
-  setAmountText,
-  type PublishedSession,
-  type StrengthContent,
-  type StrengthExercise,
-} from "./session-v2";
-import {
-  ergLabels,
-  formatClock,
-  formatKg,
-  formatMinutes,
-  formatSeconds,
-  hyroxFormatLabels,
-  runRoleLabels,
-} from "./session-view";
+import { formatClock, formatKg, formatMinutes, formatSeconds } from "./session-view";
 
 // PDF 2 « Fiches et repères » (handoff 12_PDF_SYSTEM, maquettes PDF-08, PDF-02, PDF-06, PDF-07) :
 // le détail des séances que l'agenda renvoie ici, et les allures du programme. Tiré de la VERSION
@@ -71,7 +77,8 @@ export type FicheGroupRow = {
   comment: string;
 };
 
-export type FicheBlock = { n: number; title: string; lines: string[] };
+// Un bloc numéroté d'un workload : son titre, puis ses lignes courtes (celles des cartes de l'agenda).
+export type FicheBlock = { n: number; title: string; lines: ShortLine[] };
 
 export type PaceRow = { label: string; pace: string; speed: string; usedFor: string };
 
@@ -138,13 +145,13 @@ function ficheGroups(weeks: PdfWeekInput[]): Group[] {
   const groups = new Map<string, Group>();
   for (const week of weeks) {
     for (const session of week.sessions) {
-      if (!hasFiche(session.content)) continue;
-      const discipline = session.content.discipline ?? "hybrid";
-      const key = ficheKey(session.content);
+      if (!hasFiche(session.session.content)) continue;
+      const discipline = disciplineOfSport(session.session.content.sport);
+      const key = ficheKey(session.session);
       const group = groups.get(key) ?? {
         key,
         discipline,
-        title: session.content.title,
+        title: session.session.title,
         occurrences: [],
       };
       group.occurrences.push({ week, session });
@@ -194,7 +201,7 @@ function dayText(occurrences: Occurrence[]): string | null {
 }
 
 function durationText(occurrences: Occurrence[]): string {
-  const minutes = occurrences.map((o) => o.session.content.durationMinutes);
+  const minutes = occurrences.map((o) => o.session.session.durationMinutes);
   const min = Math.min(...minutes);
   const max = Math.max(...minutes);
   return min === max ? `≈ ${formatMinutes(min * 60)}` : `≈ ${min}–${max} min`;
@@ -210,46 +217,140 @@ function sessionDate(week: PdfWeekInput, session: PdfSessionInput): string {
 }
 
 // ---------------------------------------------------------------------------
-// Blocs numérotés (workload Hyrox, et fiche d'une séance v1 en texte)
+// Blocs numérotés (workload Hyrox)
 // ---------------------------------------------------------------------------
-export function blocksOf(content: ProgramSessionContent): FicheBlock[] {
-  // Lu à l'appel, pas au chargement du module (dépendance circulaire avec session-view).
-  const formatLabels = new Set(Object.values(hyroxFormatLabels));
-  return content.steps.map((step, i) => {
-    const generic = formatLabels.has(step.title);
-    const title = step.repeat
-      ? step.badge && !generic
-        ? `${step.title} · ${step.badge}`
-        : `${step.repeat.times} tours`
-      : step.badge
-        ? generic
-          ? step.badge
-          : `${step.title} · ${step.badge}`
-        : step.title;
-    const lines = step.repeat ? [...step.repeat.lines, ...step.lines] : step.lines;
-    return { n: i + 1, title, lines: lines.map((line) => cardText(line, content.discipline)) };
+const tours = (n: number) => `${n} tour${n > 1 ? "s" : ""}`;
+const written = (text: string): ShortLine => ({
+  parts: [{ text, tone: "plain" }],
+  exercise: false,
+});
+
+// « Circuit · 3 tours », « EMOM · 12 min », « Simulation · For time · limite 1 h » ; « 5 tours ».
+function groupTitle(group: BlockGroup): string {
+  if (group.format === "repeat") {
+    const times = tours(group.times ?? 1);
+    return group.title ? `${group.title} · ${times}` : times;
+  }
+  const text = groupText(group);
+  return [text.title, text.badge].filter(Boolean).join(" · ");
+}
+
+// Les lignes d'un bloc : celles des cartes de l'agenda (étape, exercice), le texte tel qu'écrit, puis
+// les réglages du groupe (« chaque minute », « Repos 1 min 30 / tour »).
+function linesOf(blocks: Block[], ctx: TextContext): ShortLine[] {
+  return blocks.flatMap((block): ShortLine[] => {
+    if (block.t === "text")
+      return [...(block.title ? [block.title] : []), ...block.lines].map(written);
+    if (block.t === "group") {
+      return [
+        { parts: [{ text: groupTitle(block), tone: "strong" }], exercise: true },
+        ...groupLines(block, ctx),
+      ];
+    }
+    return [detailLine(block, ctx)];
   });
+}
+
+// La ligne courte des cartes, plus ce que la fiche est seule à imprimer : la charge, le temps cible,
+// la consigne (« Sled push 50 m · 102 kg », « Wall balls 20 · 6 kg »).
+function detailLine(block: Step | Exercise, ctx: TextContext): ShortLine {
+  if (block.t === "exercise") {
+    const text = exerciseText(block, ctx);
+    const parts: LinePart[] = [{ text: abbreviate(text.name), tone: "strong" }];
+    if (text.lines.length > 0) parts.push({ text: ` ${text.lines.join(" · ")}`, tone: "plain" });
+    if (text.sub.length > 0) parts.push({ text: ` · ${text.sub.join(" · ")}`, tone: "soft" });
+    return { parts, exercise: true };
+  }
+  const resting = block.role === "recovery" || block.role === "rest";
+  const load = stepLoadText(block, ctx);
+  const { sub } = stepText(block, ctx);
+  const parts: LinePart[] = [
+    ...shortParts(block, ctx),
+    ...(load ? [{ text: ` · ${load}`, tone: "plain" as const }] : []),
+    ...(sub.length > 0 ? [{ text: ` · ${sub.join(" · ")}`, tone: "soft" as const }] : []),
+  ];
+  return { parts, exercise: !resting };
+}
+
+function groupLines(group: BlockGroup, ctx: TextContext): ShortLine[] {
+  const text = groupText(group);
+  return [
+    ...linesOf(group.items, innerContext(ctx, group)),
+    ...(text.sub ? [written(text.sub)] : []),
+    ...(text.rest ? [written(`Repos ${text.rest}`)] : []),
+  ];
+}
+
+// Un bloc par bloc du premier niveau (l'objectif et le conseil n'en sont pas). Un texte titré suivi
+// d'étapes ou d'exercices seuls (bloc simple de la v2 : « Échauffement », puis sa course) les garde
+// sous son titre.
+export function ficheBlocks(content: SessionContentV3): FicheBlock[] {
+  const ctx = baseContext(content);
+  const blocks: { title: string; lines: ShortLine[]; heading: boolean }[] = [];
+  for (const block of content.items) {
+    if (block.t === "text" && ENVELOPE.has(block.id)) continue;
+    const last = blocks.at(-1);
+    if (block.t === "text") {
+      blocks.push({
+        title: block.title ?? "Notes",
+        lines: block.lines.map(written),
+        heading: block.title !== undefined,
+      });
+    } else if (block.t === "group") {
+      blocks.push({ title: groupTitle(block), lines: groupLines(block, ctx), heading: false });
+    } else if (last?.heading) {
+      last.lines.push(...linesOf([block], ctx));
+    } else {
+      const name = block.t === "step" ? stepName(block, ctx.sport) : block.name;
+      blocks.push({ title: name, lines: linesOf([block], ctx), heading: false });
+    }
+  }
+  return blocks.map((block, i) => ({ n: i + 1, title: block.title, lines: block.lines }));
 }
 
 // ---------------------------------------------------------------------------
 // Musculation
 // ---------------------------------------------------------------------------
-const repsOf = (exercise: StrengthExercise) => {
+// « 6 », « 8-10 », « 30 s », « max », « 200 m » : la quantité d'une série.
+function amountText(set: BlockSet): string {
+  if (set.toFailure) return "max";
+  if (set.seconds !== undefined) {
+    return set.secondsMax !== undefined && set.secondsMax !== set.seconds
+      ? `${set.seconds}-${set.secondsMax} s`
+      : `${set.seconds} s`;
+  }
+  if (set.repsMin !== undefined) {
+    return set.repsMax !== undefined && set.repsMax !== set.repsMin
+      ? `${set.repsMin}-${set.repsMax}`
+      : `${set.repsMin}`;
+  }
+  return set.meters !== undefined ? formatDistance(set.meters) : "—";
+}
+
+const workSets = (exercise: Exercise) => {
   const work = exercise.sets.filter((set) => set.type === "normal");
-  const sets = work.length > 0 ? work : exercise.sets;
+  return work.length > 0 ? work : exercise.sets;
+};
+
+const repsOf = (exercise: Exercise) => {
+  const sets = workSets(exercise);
   // Un exercice tenu se lit en secondes (« 30 s », D-166).
-  const reps = sets.map((set) => setAmountText(set, "-"));
+  const reps = sets.map(amountText);
   return { count: sets.length, reps: new Set(reps).size === 1 ? reps[0]! : reps.join("-") };
 };
+
+// Tenu en secondes ou en mètres : l'unité est déjà écrite, pas de « répét. ».
+const countsReps = (exercise: Exercise) =>
+  workSets(exercise).every((set) => set.seconds === undefined && set.meters === undefined);
 
 const restText = (seconds?: number) =>
   seconds ? formatSeconds(seconds).replace(/^(\d+:\d{2}) min$/, "$1") : "—";
 
 // Le tempo et la consigne du coach ; plus de RIR (16/11 : l'app ne l'affiche plus, personne ne le
 // comprenait).
-function commentOf(exercise: StrengthExercise): string {
+function commentOf(exercise: Exercise): string {
   return (
-    [exercise.tempo ? `tempo ${exercise.tempo}` : null, exercise.cue ?? null]
+    [exercise.tempo ? `tempo ${exercise.tempo}` : null, exercise.note ?? null]
       .filter(Boolean)
       .join(" · ") || "—"
   );
@@ -258,7 +359,7 @@ function commentOf(exercise: StrengthExercise): string {
 // Charge d'un exercice : « 40 kg », « 40-45 kg », « 70 % du max » (sans max connu), « — » sans charge.
 // Une montée en % s'écrit en plage comme les kg (« 70-80 % du max ») ; `short` : « 70-80 % » (tableau des
 // charges semaine par semaine, dont le titre dit « en % du max » : relecture du 16/11).
-export function loadText(exercise: StrengthExercise, { short = false } = {}): string {
+export function loadText(exercise: Exercise, { short = false } = {}): string {
   const work = exercise.sets.filter((set) => set.type === "normal");
   const kgs = work.map((set) => set.kg).filter((kg): kg is number => kg !== undefined && kg > 0);
   if (kgs.length > 0) {
@@ -273,36 +374,67 @@ export function loadText(exercise: StrengthExercise, { short = false } = {}): st
   return `${min === max ? min : `${min}-${max}`} %${short ? "" : " du max"}`;
 }
 
-type Entry = { exercise: StrengthExercise; scheme: string };
+type Entry = { exercise: Exercise; scheme: string };
 
-// Les exercices d'une séance dans l'ordre, avec leur schéma (« 4 × 6 », « 10 » dans un superset).
-function entries(content: StrengthContent): Entry[] {
-  return content.items.flatMap((item): Entry[] => {
-    if (item.kind === "exercise") {
-      const { count, reps } = repsOf(item);
-      return [{ exercise: item, scheme: `${count} × ${reps}` }];
-    }
-    if (item.kind === "superset" || item.kind === "emom") {
-      return item.exercises.map((exercise) => ({ exercise, scheme: repsOf(exercise).reps }));
-    }
-    return [];
+// Les exercices d'une séance dans l'ordre, avec leur schéma (« 4 × 6 » seul, « 10 » dans un groupe).
+function entries(content: SessionContentV3): Entry[] {
+  const found: Entry[] = [];
+  eachBlock(content.items, (block, depth) => {
+    if (block.t !== "exercise") return;
+    const { count, reps } = repsOf(block);
+    found.push({ exercise: block, scheme: depth === 0 ? `${count} × ${reps}` : reps });
   });
+  return found;
 }
 
-const tours = (n: number) => `${n} tour${n > 1 ? "s" : ""}`;
-
 // Un cadre n'a pas d'en-tête de colonnes : l'unité est écrite (« 12 répét. », un exercice tenu « 30 s »).
-const groupRow = (exercise: StrengthExercise, tag: string | null): FicheGroupRow => ({
+const groupRow = (exercise: Exercise, tag: string | null): FicheGroupRow => ({
   tag,
   name: exercise.name,
-  reps: isTimedExercise(exercise) ? repsOf(exercise).reps : `${repsOf(exercise).reps} répét.`,
+  reps: countsReps(exercise) ? `${repsOf(exercise).reps} répét.` : repsOf(exercise).reps,
   load: loadText(exercise),
   comment: commentOf(exercise),
 });
 
+// Une ligne de texte du tableau : un bloc écrit, une étape ou un groupe qui n'est ni un superset ni un
+// EMOM (« Gainage » : « 4 tours : Planche 45 s · Dead bug 10 »).
+function spanRow(
+  block: Step | BlockGroup | Extract<Block, { t: "text" }>,
+  ctx: TextContext,
+): FicheTableRow {
+  if (block.t === "text") {
+    return { kind: "span", name: block.title ?? "", text: block.lines.join(" · ") || "—" };
+  }
+  if (block.t === "step") {
+    return {
+      kind: "span",
+      name: stepName(block, ctx.sport),
+      text: linesText(linesOf([block], ctx)),
+    };
+  }
+  const inner = linesText(groupLines(block, ctx));
+  // Un texte répété (v2) : « 4 tours : … », sous le titre du bloc.
+  if (block.format === "repeat") {
+    return { kind: "span", name: block.title ?? "", text: `${tours(block.times ?? 1)} : ${inner}` };
+  }
+  return { kind: "span", name: groupTitle(block), text: inner || "—" };
+}
+
+const linesText = (lines: ShortLine[]) =>
+  lines
+    .map((line) =>
+      line.parts
+        .map((part) => part.text)
+        .join("")
+        .trim(),
+    )
+    .join(" · ");
+
 // Le corps d'une fiche de musculation, DANS L'ORDRE de la séance : les exercices seuls (et les blocs
 // de texte) dans un tableau, chaque superset et chaque EMOM dans son cadre ; un tableau reprend après.
-function strengthBody(content: StrengthContent): FicheSection[] {
+// L'échauffement, le retour au calme et le conseil (blocs texte de la v2) ont leur encadré.
+function strengthBody(content: SessionContentV3): FicheSection[] {
+  const ctx = baseContext(content);
   const sections: FicheSection[] = [];
   let rows: FicheTableRow[] = [];
   let superset = 0;
@@ -310,50 +442,56 @@ function strengthBody(content: StrengthContent): FicheSection[] {
     if (rows.length > 0) sections.push({ kind: "table", title: "Musculation", rows });
     rows = [];
   };
-  for (const item of content.items) {
-    if (item.kind === "exercise") {
-      const { count, reps } = repsOf(item);
+  for (const block of content.items) {
+    if (block.t === "exercise") {
+      const { count, reps } = repsOf(block);
       rows.push({
         kind: "exercise",
-        name: item.name,
+        name: block.name,
         sets: String(count),
         reps,
-        load: loadText(item),
-        rest: restText(item.restSec),
-        comment: commentOf(item),
+        load: loadText(block),
+        rest: restText(block.restSec),
+        comment: commentOf(block),
       });
-    } else if (item.kind === "superset") {
+    } else if (block.t === "group" && block.format === "superset") {
       flush();
       const letter = String.fromCharCode(65 + superset++);
+      const exercises = block.items.filter((inner): inner is Exercise => inner.t === "exercise");
       sections.push({
         kind: "group",
-        title: "Superset",
-        aside: tours(item.rounds),
+        title: groupText(block).title,
+        aside: tours(block.times ?? 1),
         // Comme la carte de l'app : « Repos 1:30 », « Repos 0:45 » (formatClock).
-        footer: item.restSec ? `Repos ${formatClock(item.restSec)} après chaque tour` : null,
-        rows: item.exercises.map((exercise, i) => groupRow(exercise, `${letter}${i + 1}`)),
+        footer: block.restSec ? `Repos ${formatClock(block.restSec)} après chaque tour` : null,
+        rows: exercises.map((exercise, i) => groupRow(exercise, `${letter}${i + 1}`)),
       });
-    } else if (item.kind === "emom") {
+    } else if (block.t === "group" && block.format === "emom") {
       flush();
+      const exercises = block.items.filter((inner): inner is Exercise => inner.t === "exercise");
       sections.push({
         kind: "group",
         title: "EMOM",
-        aside: `${item.minutes} min`,
-        footer: item.workSec
-          ? `Chaque minute : ${item.workSec} s de travail, puis repos`
+        aside: block.minutes ? `${block.minutes} min` : groupText(block).badge,
+        footer: block.workSec
+          ? `Chaque minute : ${block.workSec} s de travail, puis repos`
           : "Chaque minute, au début de la minute",
-        rows: item.exercises.map((exercise) => groupRow(exercise, null)),
+        rows: exercises.map((exercise) => groupRow(exercise, null)),
       });
+    } else if (block.t === "text" && block.id === "objective") {
+      continue;
+    } else if (block.t === "text" && (block.id === "warmup" || block.id === "cooldown")) {
+      flush();
+      sections.push({
+        kind: "text",
+        label: block.id === "warmup" ? "Échauffement" : "Retour au calme",
+        text: block.lines.join(" · "),
+      });
+    } else if (block.t === "text" && block.id === "tip") {
+      flush();
+      sections.push({ kind: "tip", label: "Conseil", text: block.lines.join(" · ") });
     } else {
-      // Un bloc texte, avec ses lignes répétées s'il en a (« 4 tours : Planche 45 s · Dead bug 10 »).
-      const repeat = item.repeat
-        ? [`${tours(item.repeat.times)} : ${item.repeat.lines.join(" · ")}`]
-        : [];
-      rows.push({
-        kind: "span",
-        name: item.title,
-        text: [...item.lines, ...repeat].join(" · ") || "—",
-      });
+      rows.push(spanRow(block, ctx));
     }
   }
   flush();
@@ -366,8 +504,7 @@ const MAX_CHARGE_COLUMNS = 6;
 // schéma différent de celui de la fiche s'écrit devant la charge (« 3 × 6 · 40 kg », semaine allégée).
 function chargesSections(occurrences: Occurrence[], base: Entry[]): FicheSection[] {
   const rows = occurrences.map(({ week, session }) => {
-    const published = session.published?.content;
-    const own = published?.discipline === "strength" ? entries(published) : [];
+    const own = entries(session.session.content);
     return {
       week: `Semaine ${week.index} · ${pdfDayMonth(sessionDate(week, session))}`,
       cells: base.map((entry, i) => {
@@ -401,24 +538,14 @@ function chargesSections(occurrences: Occurrence[], base: Entry[]): FicheSection
   return sections;
 }
 
+// Le conseil du coach se lit avant les charges ; le superset s'explique par son cadre (16/11).
 function strengthSections(group: Group): FicheSection[] {
-  const first = group.occurrences[0]!.session;
-  const content = first.published?.content;
-  if (content?.discipline !== "strength") {
-    // Séance v1 (texte) : ses blocs numérotés.
-    return [{ kind: "blocks", blocks: blocksOf(first.content) }];
-  }
-  // Le conseil du coach ; le superset s'explique par son cadre (16/11).
-  const tip = first.published?.coachTip ?? null;
+  const { content } = group.occurrences[0]!.session.session;
+  const body = strengthBody(content);
+  const tip = body.filter((section) => section.kind === "tip");
   return [
-    ...(content.warmup
-      ? [{ kind: "text", label: "Échauffement", text: content.warmup } as const]
-      : []),
-    ...strengthBody(content),
-    ...(content.cooldown
-      ? [{ kind: "text", label: "Retour au calme", text: content.cooldown } as const]
-      : []),
-    ...(tip ? [{ kind: "tip", label: "Conseil", text: tip } as const] : []),
+    ...body.filter((section) => section.kind !== "tip"),
+    ...tip,
     ...chargesSections(group.occurrences, entries(content)),
   ];
 }
@@ -436,7 +563,7 @@ function workloadSections(group: Group, today: string): FicheSection[] {
       title: session.headline,
       tag: current ? "cette semaine" : today > week.sunday ? "passée" : "à venir",
       current,
-      blocks: blocksOf(session.content),
+      blocks: ficheBlocks(session.session.content),
     };
   });
 }
@@ -448,26 +575,27 @@ const speed = (secPerKm: number) => String(paceToSpeedKmh(secPerKm)).replace("."
 
 type PaceEntry = { label: string; sort: number; pace: string; speed: string; used: Set<string> };
 
-export function paceRows(sessions: PublishedSession[]): PaceRow[] {
+export function paceRows(sessions: ReadSession[]): PaceRow[] {
   const found = new Map<string, PaceEntry>();
   const add = (key: string, entry: Omit<PaceEntry, "used">, title: string) => {
     const current = found.get(key) ?? { ...entry, used: new Set<string>() };
     current.used.add(title);
     found.set(key, current);
   };
-  for (const session of sessions) {
-    const { content, title } = session;
-    if (content.discipline === "running") {
-      const steps = content.items.flatMap((item) =>
-        item.kind === "step" ? [item] : item.kind === "repeat" ? item.steps : [],
-      );
-      for (const step of steps) {
-        if (step.target?.kind !== "pace") continue;
-        const { fromSecPerKm: from, toSecPerKm: to } = step.target;
+  for (const { content, title } of sessions) {
+    eachBlock(content.items, (block) => {
+      if (block.t !== "step" || !block.target) return;
+      const { target } = block;
+      if (target.type === "pace") {
+        const { fromSecPerKm: from, toSecPerKm: to } = target;
         add(
           `run:${from}:${to}`,
           {
-            label: step.label ?? runRoleLabels[step.role],
+            // La course d'une séance Hyrox garde son nom, « Run Hyrox ».
+            label:
+              content.sport === "hyrox" && !block.name
+                ? "Run Hyrox"
+                : stepName(block, content.sport),
             sort: to,
             // L'unité dans la colonne, comme l'app (« 5:00 – 5:10 /km », 16/11).
             pace: `${formatPaceRange(from, to).replace("–", " – ")} /km`,
@@ -476,41 +604,21 @@ export function paceRows(sessions: PublishedSession[]): PaceRow[] {
           title,
         );
       }
-    }
-    if (content.discipline === "hyrox") {
-      for (const block of content.items) {
-        if (block.kind !== "block") continue;
-        for (const line of block.lines) {
-          if (line.kind === "run" && line.paceSecPerKm) {
-            add(
-              `run:${line.paceSecPerKm}:${line.paceSecPerKm}`,
-              {
-                label: "Run Hyrox",
-                sort: line.paceSecPerKm,
-                pace: `${formatPaceRange(line.paceSecPerKm, line.paceSecPerKm)} /km`,
-                speed: `${speed(line.paceSecPerKm)} km/h`,
-              },
-              title,
-            );
-          }
-          if ((line.kind === "erg" || line.kind === "station") && line.pacePer500m) {
-            const label =
-              line.kind === "erg" ? ergLabels[line.machine] : hyroxStationLabels[line.station];
-            add(
-              `erg:${label}:${line.pacePer500m}`,
-              {
-                label,
-                // Après les allures de course, du plus lent au plus rapide.
-                sort: -1000 + line.pacePer500m,
-                pace: `${formatPaceRange(line.pacePer500m, line.pacePer500m)} /500 m`,
-                speed: "—",
-              },
-              title,
-            );
-          }
-        }
+      if (target.type === "pace500") {
+        const label = stepName(block, content.sport);
+        add(
+          `erg:${label}:${target.fromSec}:${target.toSec}`,
+          {
+            label,
+            // Après les allures de course, du plus lent au plus rapide.
+            sort: -1000 + target.toSec,
+            pace: `${formatPaceRange(target.fromSec, target.toSec).replace("–", " – ")} /500 m`,
+            speed: "—",
+          },
+          title,
+        );
       }
-    }
+    });
   }
   return [...found.values()]
     .sort((a, b) => b.sort - a.sort)
@@ -787,7 +895,7 @@ export function fichesPdf(input: PdfProgramInput): FichesPdf {
         key: group.key,
         name: group.title,
         tone: "strength",
-        kicker: `Musculation · ${first.content.sessionType}`,
+        kicker: `Musculation · ${first.session.sessionType}`,
         subtitle,
         tocSubtitle: ["Musculation", weeks.toLowerCase(), count ? `${count} exercices` : null]
           .filter(Boolean)
@@ -799,7 +907,7 @@ export function fichesPdf(input: PdfProgramInput): FichesPdf {
         key: group.key,
         name: group.title,
         tone: "hyrox",
-        kicker: `${group.discipline === "hyrox" ? "Hyrox" : "Séance"} · ${first.content.sessionType}`,
+        kicker: `${group.discipline === "hyrox" ? "Hyrox" : "Séance"} · ${first.session.sessionType}`,
         subtitle:
           group.occurrences.length > 1
             ? `${day ? `La séance du ${day.replace(" avec le coach", "")}` : "La séance"} évolue chaque semaine · ${durationText(group.occurrences)}`
@@ -809,11 +917,7 @@ export function fichesPdf(input: PdfProgramInput): FichesPdf {
       });
     }
   }
-  const paces = paceRows(
-    input.weeks.flatMap((week) =>
-      week.sessions.flatMap((session) => (session.published ? [session.published] : [])),
-    ),
-  );
+  const paces = paceRows(input.weeks.flatMap((week) => week.sessions.map((s) => s.session)));
   if (paces.length > 0) {
     fiches.push({
       key: null,
