@@ -23,7 +23,6 @@ import {
   sessionsPerWeekFor,
 } from "@/domain/training/program-upgrade";
 import type { PublishedSession, SessionDraft } from "@/domain/training/session-v2";
-import { quickFill } from "@/domain/training/strength-edit";
 import { findCoachMeeting, meetingResolver } from "@/features/agenda/coach-meeting";
 import { createProgramInputSchema } from "@/features/programs/schemas";
 
@@ -213,23 +212,6 @@ describe("C5 : « Dupliquer vers… » ne copie pas les rendez-vous du coach", (
     const resized = resizePlan(plan, 1, { vmaKmh: null, hrMax: null });
     expect(resized.weeks[0]?.sessions[0]?.withCoach).toBeUndefined();
     expect(programDraftSchema.safeParse({ ...plan, ...resized }).success).toBe(true);
-  });
-});
-
-describe("C6 : la saisie rapide en secondes sur un exercice en % du max", () => {
-  it("passe l'exercice en kg, sans % ni RIR", () => {
-    const exercise = {
-      id: "x1",
-      kind: "exercise" as const,
-      name: "Gainage",
-      loadMode: "pct" as const,
-      sets: [{ type: "normal" as const, repsMin: 8, pct: 70, rir: 2 }],
-    };
-    const filled = quickFill(exercise, { count: 3, seconds: 30 });
-    expect(filled.loadMode).toBe("kg");
-    expect(filled.sets).toHaveLength(3);
-    expect(filled.sets.every((set) => set.seconds === 30)).toBe(true);
-    expect(filled.sets.some((set) => set.pct !== undefined || set.rir !== undefined)).toBe(false);
   });
 });
 

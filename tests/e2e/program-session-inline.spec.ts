@@ -1,12 +1,14 @@
 import { expect, test, type Locator, type Page, type TestInfo } from "@playwright/test";
 
-// « Séance choisie » modifiable dans l'éditeur de programme (demande d'Antonino du 24/11/2026,
-// option A) : le nom et la durée sur place ; une carte ouvre SON réglage (le panneau de l'éditeur de
-// séance) à la place du détail sur ordinateur, dans une fenêtre du bas sur téléphone. Chaque test crée
-// son sportif (« Nouveau sportif » de l'assistant) et son brouillon, retirés en fin de suite.
+import { setFirstStepDuration } from "./helpers";
+
+// « Séance choisie » de l'éditeur de programme. Le nom et la durée s'y changent sur place (demande
+// d'Antonino du 24/11/2026) ; depuis la tranche 2 du programme en blocs, ses cartes se lisent
+// seulement, et une étape se règle dans l'éditeur en blocs (« Modifier la séance »), puis revient
+// changée. Chaque test crée son sportif (« Nouveau sportif » de l'assistant) et son brouillon, retirés
+// en fin de suite.
 const ORG = "0a000000-0000-4000-8000-0000000000a1";
 const TEN_K = "7a000000-0000-4000-8000-000000000002";
-const STRENGTH_TEMPLATE = "7a000000-0000-4000-8000-000000000011";
 
 async function newProgram(page: Page, testInfo: TestInfo, template: string): Promise<Locator> {
   const phone = testInfo.project.name === "telephone";
@@ -33,7 +35,7 @@ async function newProgram(page: Page, testInfo: TestInfo, template: string): Pro
   return page.getByRole("complementary", { name: "Séance choisie" });
 }
 
-test("le nom, la durée et une étape de course se changent depuis la séance choisie", async ({
+test("le nom et la durée se changent depuis la séance choisie ; une étape, par « Modifier la séance »", async ({
   page,
 }, testInfo) => {
   const phone = testInfo.project.name === "telephone";
@@ -60,34 +62,39 @@ test("le nom, la durée et une étape de course se changent depuis la séance ch
   ).toBeVisible();
   await expect(detail.getByRole("button", { name: "Calculer" })).toBeVisible();
 
-  // Une étape : sa carte ouvre son réglage ; « Valider l'étape » revient au détail.
-  await detail
-    .getByRole("button", { name: /^Modifier « / })
-    .first()
-    .click();
-  const panel = phone ? page.getByRole("dialog", { name: "Modifier l'étape" }) : detail;
-  const stepName = panel.getByRole("textbox", { name: "Nom de l'étape" });
-  await stepName.fill("Footing doux");
-  await panel.getByRole("button", { name: "Valider l'étape" }).click();
-  await expect(detail.getByRole("button", { name: /^Modifier « Footing doux »/ })).toBeVisible();
-  // Le détail est revenu (le nom de la séance est toujours là).
+  // Les cartes se lisent : aucune ne s'ouvre, aucune ne propose Dupliquer ou Supprimer.
+  // (Le nombre et son unité sont collés par une espace insécable, que « \s » reconnaît ; le texte de
+  // la carte colle aussi son titre au nombre : « Course à pied30 min ».)
   await expect(
-    detail.getByRole("heading", { name: "Footing du lundi", level: 2 }).filter({ visible: true }),
-  ).toBeVisible();
-});
+    detail.getByRole("list", { name: "Étapes de la séance" }).filter({ visible: true }),
+  ).toContainText(/(?<!\d)30\smin\b/);
+  await expect(detail.getByRole("button", { name: /^Modifier « / })).toHaveCount(0);
+  await expect(detail.getByRole("button", { name: /^Plus d'actions sur « / })).toHaveCount(0);
 
-test("un exercice de musculation se règle depuis sa carte, sans ouvrir l'éditeur", async ({
-  page,
-}, testInfo) => {
-  const phone = testInfo.project.name === "telephone";
-  const detail = await newProgram(page, testInfo, STRENGTH_TEMPLATE);
-  await detail.getByRole("button", { name: /^Modifier « Soulevé de terre barre »/ }).click();
-  const panel = phone ? page.getByRole("dialog", { name: "Modifier l'étape" }) : detail;
-  await panel.getByRole("textbox", { name: "Saisie rapide" }).fill("5 x 3");
-  await panel.getByRole("button", { name: "Remplir" }).click();
-  await panel.getByRole("button", { name: "Valider l'exercice" }).click();
-  await expect(page).not.toHaveURL(/\/seances\//);
+  // Une étape se règle dans l'éditeur en blocs ; « Terminer » ramène au programme, qui la montre.
+  await page.getByRole("button", { name: "Modifier la séance" }).filter({ visible: true }).click();
+  await expect(page).toHaveURL(/\/seances\/[^/]+$/);
+  await expect(page.getByRole("heading", { name: "Footing du lundi", level: 2 })).toBeVisible();
+  await setFirstStepDuration(page, "12 min");
+  await page.getByRole("button", { name: "Terminer" }).filter({ visible: true }).click();
+  await expect(page).toHaveURL(/\/programmes\/[0-9a-f-]{36}(\?.*)?$/);
+  if (phone) {
+    await page
+      .getByRole("button", { name: /^Footing du lundi/ })
+      .filter({ visible: true })
+      .first()
+      .click();
+  }
+  const back = phone
+    ? page.locator("main")
+    : page.getByRole("complementary", { name: "Séance choisie" });
   await expect(
-    detail.getByRole("listitem").filter({ hasText: "Soulevé de terre barre" }).first(),
-  ).toContainText("5 séries");
+    back.getByRole("heading", { name: "Footing du lundi", level: 2 }).filter({ visible: true }),
+  ).toBeVisible();
+  await expect(
+    back.getByRole("list", { name: "Étapes de la séance" }).filter({ visible: true }),
+  ).toContainText(/(?<!\d)12\smin\b/);
+  await expect(
+    back.getByRole("button", { name: "Durée : 50 min. Changer la durée" }),
+  ).toBeVisible();
 });

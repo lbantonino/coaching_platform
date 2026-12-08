@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 
-import { fillAthleteName, goToCoachSection } from "./helpers";
+import { fillAthleteName, goToCoachSection, menuEntry } from "./helpers";
 
 // Téléphone : la page d'un programme ouvre sur la semaine, comme l'ordinateur (D-187, « la même
 // page ») ; « Semaine N ⌄ » ouvre la liste des semaines ; le geste de retour (balayage depuis le bord,
@@ -123,7 +123,8 @@ test("téléphone : après « Modifier la séance » puis « ← Semaine 1 », l
   await page.getByRole("button", { name: "Créer le brouillon" }).click();
   await expect(page).toHaveURL(PROGRAM);
 
-  // La semaine 1, une séance, « Modifier la séance » : la page de la séance ; on la renomme.
+  // La semaine 1, une séance, « Modifier la séance » : l'éditeur en blocs ; on la renomme par son
+  // menu « ⋯ » (téléphone).
   await expect(weekHeading(page, 1)).toBeVisible();
   await page.locator("button[aria-pressed]").filter({ visible: true }).first().click();
   await page.getByRole("button", { name: "Modifier la séance" }).filter({ visible: true }).click();
@@ -133,10 +134,11 @@ test("téléphone : après « Modifier la séance » puis « ← Semaine 1 », l
     .getByRole("button", { name: "Plus d'actions sur la séance" })
     .filter({ visible: true })
     .click();
-  await page.getByRole("dialog").getByRole("button", { name: "Renommer la séance" }).click();
-  const rename = page.getByRole("dialog", { name: "Renommer la séance" });
-  await rename.getByLabel("Nom de la séance").fill(name);
-  await rename.getByRole("button", { name: "Renommer" }).click();
+  await menuEntry(page, "Renommer la séance").click();
+  const rename = page.getByRole("dialog", { name: "Nom de la séance" });
+  await rename.getByRole("textbox", { name: "Nom de la séance" }).fill(name);
+  await rename.getByRole("button", { name: "OK" }).click();
+  await expect(page.getByRole("heading", { name, level: 2 })).toBeVisible();
   // Le retour de la barre du téléphone : « ← Semaine 1 ».
   await page.getByRole("banner").getByRole("button", { name: "Semaine 1", exact: true }).click();
 

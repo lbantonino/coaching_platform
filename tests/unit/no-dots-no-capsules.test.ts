@@ -40,11 +40,6 @@ const allowed: { file: string; snippet: string; why: string }[] = [
     why: "curseur du graphique",
   },
   {
-    file: "app/(coach)/coach/o/[orgId]/programmes/_session/strength-parts.tsx",
-    snippet: "-left-[15px] -mt-1 size-2 rounded-full",
-    why: "frise du superset",
-  },
-  {
     file: "components/blocks/upcoming-days.tsx",
     snippet: "-left-[27px] size-3 rounded-full",
     why: "frise des prochains jours",

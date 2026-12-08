@@ -145,7 +145,8 @@ export function ValueField({
       </span>
     </>
   );
-  const base = `-mx-2 -my-1 inline-flex min-w-0 flex-col items-start gap-px rounded-[8px] px-2 py-1 text-left ${wide ? "@lg:min-w-20" : ""}`;
+  // Au doigt (téléphone), 44 px de haut au moins : l'étiquette et la valeur n'en font que 43.
+  const base = `-mx-2 -my-1 inline-flex min-h-11 min-w-0 flex-col items-start justify-center gap-px rounded-[8px] px-2 py-1 text-left @lg:min-h-0 ${wide ? "@lg:min-w-20" : ""}`;
   if (readOnly) return <span className={base}>{content}</span>;
   return (
     <button
@@ -460,7 +461,7 @@ function GroupHead({ group, ctx }: { group: Group; ctx: RowContext }) {
               type="button"
               onClick={edit("times")}
               aria-label={`Nombre de fois : ${times}`}
-              className="rounded-[6px] px-[5px] py-0.5 text-[15px] font-bold text-violet-text tabular-nums underline decoration-[1.5px] underline-offset-4 transition-[background-color,scale] duration-150 hover:bg-violet-soft active:scale-[0.96]"
+              className="inline-flex min-h-11 items-center rounded-[6px] px-[5px] py-0.5 text-[15px] font-bold text-violet-text tabular-nums underline decoration-[1.5px] underline-offset-4 transition-[background-color,scale] duration-150 hover:bg-violet-soft active:scale-[0.96] @lg:min-h-0"
             >
               × {times}
             </button>

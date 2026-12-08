@@ -11,7 +11,7 @@ import type { LibraryChoice } from "@/features/programs/library-choices";
 
 // Choisir un exercice dans la Bibliothèque : un seul (renommer, relier) ou plusieurs (ajouter des
 // exercices, un superset, un circuit…). Un nom absent de la Bibliothèque s'ajoute tel quel.
-// Déplacé depuis l'ancien éditeur (_session/strength-parts) pour l'éditeur en blocs.
+// Déplacé depuis l'ancien éditeur Musculation (retiré à la tranche 2) pour l'éditeur en blocs.
 
 const normalize = (value: string) =>
   value

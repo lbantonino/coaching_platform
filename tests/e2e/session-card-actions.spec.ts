@@ -1,9 +1,11 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 
-import { fillAthleteName, goToCoachSection } from "./helpers";
+import { fillAthleteName, goToCoachSection, menuEntry } from "./helpers";
 
-// « ⋯ » des cartes d'une séance sur la page du programme (D-187, test sur iPhone du 15/11/2026) :
-// Dupliquer un exercice (la copie apparaît juste après), puis Supprimer la copie. Brouillon créé depuis
+// « ⋯ » d'un exercice (D-187, test sur iPhone du 15/11/2026). Depuis la tranche 2 du programme en
+// blocs, Dupliquer et Supprimer se font dans l'éditeur en blocs (« Modifier la séance ») : la copie
+// suit l'original, les totaux de la séance suivent. La séance choisie de la page du programme se lit
+// seulement : le « ⋯ » d'un exercice n'y garde que « Voir dans la Bibliothèque ». Brouillon créé depuis
 // le modèle Coory « Développer sa force » pour un sportif de test (nettoyé en fin de suite).
 const ORG = "0a000000-0000-4000-8000-0000000000a1";
 const FORCE = "7a000000-0000-4000-8000-000000000108";
@@ -16,14 +18,16 @@ async function login(page: Page) {
   await expect(page).toHaveURL(/\/coach$/);
 }
 
-// Le menu : sur ordinateur une liste (menuitem), sur téléphone une feuille d'actions (ses boutons ;
-// « Dupliquer » existe aussi dans la barre de la semaine, d'où la feuille visée).
-const action = (page: Page, phone: boolean, name: string): Locator =>
+// Le menu d'une carte de la page du programme : sur ordinateur une liste (menuitem), sur téléphone
+// une feuille d'actions (« Dupliquer » existe aussi dans la barre de la semaine, d'où la feuille visée).
+const cardAction = (page: Page, phone: boolean, name: string): Locator =>
   phone
     ? page.getByRole("dialog").getByRole("button", { name, exact: true }).filter({ visible: true })
     : page.getByRole("menuitem", { name }).filter({ visible: true });
 
-test("« ⋯ » d'un exercice : Dupliquer, puis Supprimer la copie", async ({ page }, testInfo) => {
+test("« ⋯ » d'un exercice dans l'éditeur en blocs : Dupliquer, puis Supprimer la copie", async ({
+  page,
+}, testInfo) => {
   const phone = testInfo.project.name === "telephone";
   const suffix = `${testInfo.project.name}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
   await login(page);
@@ -45,30 +49,37 @@ test("« ⋯ » d'un exercice : Dupliquer, puis Supprimer la copie", async ({ pa
   await page.goto(`${page.url()}?semaine=1`);
   if (phone) await page.locator("button[aria-pressed]").filter({ visible: true }).first().click();
 
-  const steps = page.getByRole("list", { name: "Étapes de la séance" }).filter({ visible: true });
-  const exercise = steps
-    .getByRole("listitem")
-    .filter({ hasText: /\d+ séries?/ })
-    .first();
-  const name = (await exercise
-    .getByRole("button", { name: /^Plus d'actions sur « / })
-    .getAttribute("aria-label"))!.replace(/^Plus d'actions sur « (.+) »$/, "$1");
-  const cardsNamed = steps.getByRole("button", { name: `Plus d'actions sur « ${name} »` });
-  const before = await cardsNamed.count();
-  // « Durée ≈ » suit la séance, comme dans l'éditeur de séance (relecture).
-  const duration = page
-    .locator("dt", { hasText: "Durée" })
+  // La séance choisie se lit : son « ⋯ » renvoie à la Bibliothèque, sans Dupliquer ni Supprimer.
+  await page
+    .getByRole("button", { name: "Plus d'actions sur « Back squat »" })
     .filter({ visible: true })
-    .locator("xpath=following-sibling::dd");
-  const minutes = (await duration.innerText()).trim();
+    .click();
+  await expect(cardAction(page, phone, "Voir dans la Bibliothèque")).toBeVisible();
+  await expect(cardAction(page, phone, "Dupliquer")).toHaveCount(0);
+  await expect(cardAction(page, phone, "Supprimer")).toHaveCount(0);
+  await page.keyboard.press("Escape");
 
-  await exercise.getByRole("button", { name: `Plus d'actions sur « ${name} »` }).click();
-  await action(page, phone, "Dupliquer").click();
-  await expect(cardsNamed).toHaveCount(before + 1);
-  await expect(duration).not.toHaveText(minutes);
+  // L'éditeur en blocs : la ligne « Back squat » et son « ⋯ ».
+  await page.getByRole("button", { name: "Modifier la séance" }).filter({ visible: true }).click();
+  await expect(page).toHaveURL(/\/seances\/[^/]+$/);
+  const menus = page.getByRole("button", { name: "Actions : Back squat", exact: true });
+  await expect(menus).toHaveCount(1);
+  // Les totaux de la tête : « ≈ 49 min · 4 exercices ». Une ancienne séance montre d'abord sa durée
+  // enregistrée ; la première modification la recalcule d'après la règle de la maquette : on suit donc
+  // le nombre d'exercices, et le sens de la durée.
+  const totals = page.locator("[data-session-totals]");
+  const minutes = async () => Number(/≈ (\d+) min/.exec((await totals.textContent()) ?? "")?.[1]);
+  await expect(totals).toContainText("4 exercices");
 
-  await cardsNamed.nth(1).click();
-  await action(page, phone, "Supprimer").click();
-  await expect(cardsNamed).toHaveCount(before);
-  await expect(duration).toHaveText(minutes);
+  await menus.click();
+  await menuEntry(page, "Dupliquer").click();
+  await expect(menus).toHaveCount(2);
+  await expect(totals).toContainText("5 exercices");
+  const longer = await minutes();
+
+  await menus.nth(1).click();
+  await menuEntry(page, "Supprimer").click();
+  await expect(menus).toHaveCount(1);
+  await expect(totals).toContainText("4 exercices");
+  expect(await minutes()).toBeLessThan(longer);
 });

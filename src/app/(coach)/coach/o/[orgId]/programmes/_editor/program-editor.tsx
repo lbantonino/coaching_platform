@@ -1,6 +1,6 @@
 "use client";
 
-import { sessionDiscipline, v2Content } from "@/domain/training/blocks/session";
+import { sessionDiscipline } from "@/domain/training/blocks/session";
 import {
   Archive,
   ArchiveRestore,
@@ -40,7 +40,6 @@ import { MobileBarTitle, phoneFabClass } from "@/components/layout/mobile-bar";
 import { EditorSessionCard } from "@/components/programs/editor-session-card";
 import { useReorder } from "@/components/programs/use-reorder";
 import { ProgramPdfButton } from "@/components/programs/program-pdf-button";
-import type { CardActions } from "@/components/programs/session-cards";
 import {
   SessionDetail,
   titleSize,
@@ -60,13 +59,6 @@ import { SegmentedControl } from "@/components/ui/segmented-control";
 import { SelectField } from "@/components/ui/select-field";
 import { useToast } from "@/components/ui/toast";
 import { disciplineLabels, disciplineStyles, type Discipline } from "@/domain/training/discipline";
-import {
-  canDuplicateAt,
-  canRemoveAt,
-  duplicateAt,
-  removeAt,
-} from "@/domain/training/session-items";
-import type { SessionContent } from "@/domain/training/session-v2";
 import { withEstimatedDuration } from "@/domain/training/session-duration";
 import {
   addPhase,
@@ -128,14 +120,11 @@ import {
 } from "@/features/programs/actions";
 
 import { openUseTemplate } from "../modeles/[templateId]/use-template-sheet";
-import type { HyroxAthlete } from "../_session/hyrox-parts";
 import { InlineDuration } from "../_session/inline-duration";
 import { InlineTitle, SESSION_TITLE_MAX } from "../_session/inline-title";
-import { DropLine, Handle, type AthleteAims } from "../_session/running-parts";
 import { rememberEditorDepth, useSafeLeave } from "../_session/safe-leave";
-import { StepPanel, stepTarget, type StepPanelAthletes } from "../_session/step-panel";
-import type { StrengthAthlete } from "../_session/strength-parts";
 
+import { DropLine, Handle } from "./drag-parts";
 import { saveStatusLabel, useEditor } from "./editor-provider";
 import {
   DayPad,
@@ -223,13 +212,6 @@ export type EditorMeta = {
   sessionTemplates: (SessionTemplateOption & { body: SessionBody; version: number })[];
   // Venu de la fiche du sportif (?retour=, revue MVP du 13/11, B15) : le retour du téléphone y ramène.
   returnTo: { href: string; label: string } | null;
-  // « Séance choisie » modifiable (24/11/2026) : ce que les panneaux d'étape savent du sportif (zones et
-  // allures, maxima, catégorie Hyrox) et les fiches de Bibliothèque des exercices du programme.
-  steps: {
-    athlete: AthleteAims;
-    strength: { athlete: StrengthAthlete; library: [string, string][] } | null;
-    hyrox: HyroxAthlete | null;
-  };
   publishContext:
     | (Omit<PublishContext, "maxByExercise" | "coachSessionIds"> & {
         maxByExercise: [
@@ -335,10 +317,6 @@ export function ProgramEditor({ meta }: { meta: EditorMeta }) {
     ordered.find((item) => item.key === meta.focus.session)?.key ?? ordered[0]?.key ?? null,
   );
   const session = ordered.find((item) => item.key === sessionKey) ?? null;
-  // « Séance choisie » modifiable (demande d'Antonino du 24/11/2026, option A) : le réglage d'une étape
-  // ouvert depuis sa carte (à la place du détail sur ordinateur, dans une fenêtre du bas sur téléphone).
-  const [openStep, setOpenStep] = useState<{ session: string; id: string } | null>(null);
-  const [stepSheet, setStepSheet] = useState(false);
   // Téléphone : le niveau ouvert de la pile.
   // Téléphone (D-187, « la même page » que l'ordinateur) : il ouvre sur la semaine, comme la colonne du
   // milieu de l'ordinateur ; la liste des semaines (sa colonne de gauche) s'ouvre par « Semaine N ⌄ ».
@@ -1092,39 +1070,9 @@ export function ProgramEditor({ meta }: { meta: EditorMeta }) {
   );
 
   const sessionPosition = session ? ordered.findIndex((item) => item.key === session.key) + 1 : 0;
-  // « ⋯ » des cartes de la séance (D-187) : dupliquer ou supprimer une étape du brouillon, avec les
-  // règles de l'éditeur de séance ; une suppression se défait avec « Annuler ».
-  const editContent = (key: string, change: (content: SessionContent) => SessionContent) =>
-    update((current) => {
-      const found = findSession(current, key);
-      const content = found ? v2Content(found.session.content) : null;
-      // La durée estimée suit la séance, comme dans l'éditeur de séance (sauf durée écrite à la main).
-      return found && content
-        ? replaceSession(
-            current,
-            withEstimatedDuration({ ...found.session, content: change(content) }),
-          )
-        : current;
-    });
-  // Une séance déjà en blocs se modifie dans l'éditeur en blocs (tranche 2) : pas d'édition v2 ici.
-  const sessionV2 = session ? v2Content(session.content) : null;
-  const cardActions: CardActions | undefined =
-    readOnly || !session || !sessionV2
-      ? undefined
-      : {
-          duplicate: (path) => editContent(session.key, (content) => duplicateAt(content, path)),
-          remove: (path) => {
-            const before = sessionV2;
-            editContent(session.key, (content) => removeAt(content, path));
-            toast("Étape supprimée.", {
-              action: { label: "Annuler", onClick: () => editContent(session.key, () => before) },
-            });
-          },
-          canDuplicate: (path) => canDuplicateAt(sessionV2, path),
-          canRemove: (path) => canRemoveAt(sessionV2, path),
-        };
-  // Le nom, la durée et le contenu d'une séance changent sur place (24/11/2026), avec les règles de
-  // l'éditeur de séance : la durée estimée suit le contenu, sauf si le coach l'a écrite.
+  // Le nom et la durée d'une séance changent sur place (24/11/2026), avec les règles de l'éditeur de
+  // séance : la durée estimée suit le contenu, sauf si le coach l'a écrite. Le contenu, lui, se règle
+  // dans l'éditeur en blocs (« Modifier la séance ») ; les cartes de la séance choisie se lisent.
   const editSession = (key: string, change: (current: SessionDraft) => SessionDraft) =>
     update((current) => {
       const found = findSession(current, key);
@@ -1132,24 +1080,6 @@ export function ProgramEditor({ meta }: { meta: EditorMeta }) {
         ? replaceSession(current, withEstimatedDuration(change(found.session)))
         : current;
     });
-  const stepAthletes: StepPanelAthletes = {
-    athlete: meta.steps.athlete,
-    strength: meta.steps.strength
-      ? {
-          athlete: meta.steps.strength.athlete,
-          libraryMeta: new Map(meta.steps.strength.library),
-        }
-      : null,
-    hyrox: meta.steps.hyrox,
-  };
-  const stepId =
-    session && sessionV2 && openStep?.session === session.key && stepTarget(sessionV2, openStep.id)
-      ? openStep.id
-      : null;
-  const closeStep = () => {
-    setOpenStep(null);
-    setStepSheet(false);
-  };
   // Le détail modifiable : seulement un brouillon (un modèle Coory reste en lecture).
   const detailEditing = (variant: "panel" | "page"): SessionDetailEditing | undefined =>
     readOnly || !session
@@ -1184,39 +1114,12 @@ export function ProgramEditor({ meta }: { meta: EditorMeta }) {
               }
             />
           ),
-          // Une carte ouvre son réglage ; sans réglage propre (répétitions, ancienne séance), l'éditeur.
-          onOpen: (path) => {
-            const id = path.at(-1) ?? null;
-            if (id && sessionV2 && stepTarget(sessionV2, id)) {
-              setOpenStep({ session: session.key, id });
-              setStepSheet(isPhone());
-            } else void openSession(session.key);
-          },
         };
-  const stepPanel =
-    session && sessionV2 && stepId ? (
-      <StepPanel
-        content={sessionV2}
-        selected={stepId}
-        athletes={stepAthletes}
-        defaultAim={plan.aimDefaults.running}
-        setContent={(change) =>
-          editSession(session.key, (current) => {
-            const content = v2Content(current.content);
-            return content ? { ...current, content: change(content) } : current;
-          })
-        }
-        onDone={closeStep}
-        onDeleted={closeStep}
-        onSimulation={() => void openSession(session.key)}
-      />
-    ) : null;
   const sessionDetail = session ? (
     <SessionDetail
       session={session}
       position={sessionPosition}
       week={`Semaine ${week?.index}`}
-      actions={cardActions}
       editing={detailEditing("panel")}
     />
   ) : (
@@ -1982,20 +1885,6 @@ export function ProgramEditor({ meta }: { meta: EditorMeta }) {
               <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
                 {dayPickerView(true)}
               </div>
-            ) : stepPanel && session && !stepSheet ? (
-              // Le réglage d'une étape à la place du détail : le panneau de l'éditeur de séance, qui
-              // défile seul (son pied « Valider … » reste en bas), avec le retour au détail en haut.
-              <div className="-m-[18px] flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto overscroll-contain p-5 [--panel-bg:var(--surface)] [--panel-pad:20px]">
-                <button
-                  type="button"
-                  onClick={closeStep}
-                  className="-ml-1 inline-flex h-8 items-center gap-1.5 self-start rounded-[9px] px-1.5 text-[13px] font-semibold text-text-2 transition-colors duration-150 hover:bg-surface-2"
-                >
-                  <ArrowLeft aria-hidden size={15} strokeWidth={2} />
-                  <span className="max-w-[240px] truncate">{session.title}</span>
-                </button>
-                {stepPanel}
-              </div>
             ) : (
               <>
                 <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
@@ -2243,20 +2132,8 @@ export function ProgramEditor({ meta }: { meta: EditorMeta }) {
               variant="page"
               position={sessionPosition}
               week={`Semaine ${week?.index}`}
-              actions={cardActions}
               editing={detailEditing("page")}
             />
-            {/* Téléphone : le réglage d'une étape, ouvert depuis sa carte, dans une fenêtre du bas. */}
-            <Overlay
-              open={stepSheet && stepPanel !== null}
-              onClose={closeStep}
-              label="Modifier l'étape"
-              size="form"
-            >
-              <DialogBody>
-                <div className="[--panel-bg:var(--dlg)] [--panel-pad:22px]">{stepPanel}</div>
-              </DialogBody>
-            </Overlay>
             {readOnly ? (
               sessionActions
             ) : (
