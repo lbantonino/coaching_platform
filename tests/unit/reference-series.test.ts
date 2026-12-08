@@ -14,6 +14,7 @@ function entry(values: Partial<ReferenceEntry> & Pick<ReferenceEntry, "kind" | "
     exercise: null,
     loadKg: null,
     reps: null,
+    watts: null,
     source: "test",
     note: null,
     ...values,
@@ -121,5 +122,18 @@ describe("referenceTone", () => {
     expect(referenceTone("pace_race")).toBe("hyrox");
     expect(referenceTone("hr_rest")).toBe("heart");
     expect(referenceTone("strength_load")).toBe("strength");
+    expect(referenceTone("power_ftp")).toBe("power");
+  });
+});
+
+describe("série de la FTP", () => {
+  it("trace la FTP en watts, axe dans le bon sens", () => {
+    const [series] = buildReferenceSeries([
+      entry({ kind: "power_ftp", watts: 260, measuredOn: "2026-10-30" }),
+      entry({ kind: "power_ftp", watts: 240, measuredOn: "2026-09-01" }),
+    ]);
+    expect(series).toMatchObject({ title: "FTP (vélo)", unit: "W", inverted: false });
+    expect(series.points.map((point) => point.valueLabel)).toEqual(["240 W", "260 W"]);
+    expect(series.progress).toBe("20 W de plus depuis le 1 septembre 2026");
   });
 });

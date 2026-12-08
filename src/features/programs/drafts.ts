@@ -32,6 +32,8 @@ export type AthleteContext = {
   availableDays: Weekday[];
   vmaKmh: number | null;
   hrMax: number | null;
+  // FTP vélo en watts (dernier repère « FTP ») : cibles vélo en % FTP.
+  ftpWatts: number | null;
   maxByExercise: Map<string, OneRepMax>;
   hyroxCategory: "open" | "pro" | "doubles" | "relay" | null;
   // Division pré-remplie (assistant, étape 2) quand l'objectif et le sexe suffisent.
@@ -40,7 +42,7 @@ export type AthleteContext = {
 
 const latestFirst = { ascending: false } as const;
 
-// Ce qu'on sait du sportif : sexe, jours disponibles, VMA, FC max, max par exercice, catégorie Hyrox.
+// Ce qu'on sait du sportif : sexe, jours disponibles, VMA, FC max, FTP, max par exercice, catégorie Hyrox.
 export async function loadAthleteContext(
   supabase: Supabase,
   organizationId: string,
@@ -55,10 +57,12 @@ export async function loadAthleteContext(
       .maybeSingle(),
     supabase
       .from("athlete_reference_metrics")
-      .select("kind, pace_min_sec_per_km, bpm, load_kg, reps, exercise_id, measured_on, created_at")
+      .select(
+        "kind, pace_min_sec_per_km, bpm, watts, load_kg, reps, exercise_id, measured_on, created_at",
+      )
       .eq("organization_id", organizationId)
       .eq("athlete_id", athleteId)
-      .in("kind", ["pace_vma", "hr_max", "strength_load"])
+      .in("kind", ["pace_vma", "hr_max", "strength_load", "power_ftp"])
       .order("measured_on", latestFirst)
       .order("created_at", latestFirst),
     supabase
@@ -78,6 +82,7 @@ export async function loadAthleteContext(
   const rows = metrics.data ?? [];
   const vma = rows.find((row) => row.kind === "pace_vma" && row.pace_min_sec_per_km !== null);
   const hrMax = rows.find((row) => row.kind === "hr_max" && row.bpm !== null);
+  const ftp = rows.find((row) => row.kind === "power_ftp" && row.watts !== null);
   const maxByExercise = new Map<string, OneRepMax>();
   for (const row of rows) {
     if (row.kind !== "strength_load" || !row.exercise_id || row.load_kg === null) continue;
@@ -101,6 +106,7 @@ export async function loadAthleteContext(
     ),
     vmaKmh: vma?.pace_min_sec_per_km ? paceToSpeedKmh(vma.pace_min_sec_per_km) : null,
     hrMax: hrMax?.bpm ?? null,
+    ftpWatts: ftp?.watts ?? null,
     maxByExercise,
     hyroxCategory,
     defaultHyroxDivision: defaultHyroxDivision(hyroxCategory, sex),
@@ -110,6 +116,7 @@ export async function loadAthleteContext(
 export function aimContext(athlete: AthleteContext, draft: ProgramDraft): AimContext {
   return {
     hrMax: athlete.hrMax,
+    ftpWatts: athlete.ftpWatts,
     maxByExercise: athlete.maxByExercise,
     hyroxDivision: draft.goal?.hyroxDivision ?? athlete.defaultHyroxDivision,
     sex: athlete.sex,

@@ -800,6 +800,7 @@ export type Database = {
           pace_min_sec_per_km: number | null;
           reps: number | null;
           source: string;
+          watts: number | null;
         };
         ComputedFields: never;
         Insert: {
@@ -819,6 +820,7 @@ export type Database = {
           pace_min_sec_per_km?: number | null;
           reps?: number | null;
           source: string;
+          watts?: number | null;
         };
         Update: {
           athlete_id?: string;
@@ -837,6 +839,7 @@ export type Database = {
           pace_min_sec_per_km?: number | null;
           reps?: number | null;
           source?: string;
+          watts?: number | null;
         };
         Relationships: [
           {

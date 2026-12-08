@@ -38,6 +38,7 @@ const groups: { label: string; kinds: ReferenceKind[] }[] = [
   },
   { label: "Fréquence cardiaque", kinds: ["hr_max", "hr_rest"] },
   { label: "Musculation / Hyrox", kinds: ["strength_load"] },
+  { label: "Vélo", kinds: ["power_ftp"] },
 ];
 
 type Props = { organizationId: string; athleteId: string; today: string };
@@ -153,6 +154,29 @@ function ReferenceFields({
               defaultValue={v?.bpm}
               className={ficheInputClass}
             />
+          </div>
+        ) : null}
+
+        {group === "power" ? (
+          <div className="flex min-w-0 flex-col gap-2">
+            <label htmlFor="ref-watts" className={ficheLabelClass}>
+              FTP (watts)
+            </label>
+            <input
+              id="ref-watts"
+              name="watts"
+              type="number"
+              inputMode="numeric"
+              min={30}
+              max={2000}
+              placeholder="250"
+              defaultValue={v?.watts}
+              aria-describedby="ref-watts-hint"
+              className={ficheInputClass}
+            />
+            <p id="ref-watts-hint" className={ficheHintClass}>
+              Puissance tenue environ une heure, mesurée sur un test vélo.
+            </p>
           </div>
         ) : null}
 

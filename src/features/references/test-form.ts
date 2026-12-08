@@ -29,6 +29,7 @@ const baseRow = (measuredOn: string, note: string) => ({
   exercise_label: null,
   load_kg: null,
   reps: null,
+  watts: null,
   source: "test" as const,
   measured_on: measuredOn,
   coach_note: note,

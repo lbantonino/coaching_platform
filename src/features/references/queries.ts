@@ -13,6 +13,7 @@ export type ReferenceEntry = {
   exercise: string | null;
   loadKg: number | null;
   reps: number | null;
+  watts: number | null;
   source: ReferenceSource;
   measuredOn: string;
   note: string | null;
@@ -33,7 +34,7 @@ export async function listReferences(
   const { data, error } = await supabase
     .from("athlete_reference_metrics")
     .select(
-      "id, kind, pace_min_sec_per_km, pace_max_sec_per_km, bpm, exercise_label, load_kg, reps, source, measured_on, coach_note",
+      "id, kind, pace_min_sec_per_km, pace_max_sec_per_km, bpm, exercise_label, load_kg, reps, watts, source, measured_on, coach_note",
     )
     .eq("organization_id", organizationId)
     .eq("athlete_id", athleteId)
@@ -52,6 +53,7 @@ export async function listReferences(
     exercise: row.exercise_label,
     loadKg: row.load_kg === null ? null : Number(row.load_kg),
     reps: row.reps,
+    watts: row.watts,
     source: row.source as ReferenceSource,
     measuredOn: row.measured_on,
     note: row.coach_note,
@@ -68,7 +70,7 @@ export async function listReferences(
     return true;
   });
 
-  // Ordre d'affichage fixe : allures (de l'endurance au race pace), puis FC, puis charges.
+  // Ordre d'affichage fixe : allures (de l'endurance au race pace), puis FC, charges, FTP.
   const order = Object.keys(referenceKindLabels);
   current.sort((a, b) => order.indexOf(a.kind) - order.indexOf(b.kind));
 

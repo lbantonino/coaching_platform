@@ -1,4 +1,5 @@
 import {
+  Bike,
   ChevronRight,
   Dumbbell,
   FileText,
@@ -322,6 +323,7 @@ const toneClasses: Record<ReferenceTone, { pill: string; text: string; icon: Luc
     text: "text-strength-fill",
     icon: Dumbbell,
   },
+  power: { pill: "bg-hybrid-soft text-hybrid", text: "text-hybrid", icon: Bike },
 };
 
 function ReferencesSection({

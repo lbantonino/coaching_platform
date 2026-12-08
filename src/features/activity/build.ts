@@ -55,6 +55,7 @@ export type ActivitySources = {
     exercise: string | null;
     loadKg: number | null;
     reps: number | null;
+    watts: number | null;
     measuredOn: string;
     createdAt: string;
   }[];

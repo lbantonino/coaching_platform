@@ -6,7 +6,11 @@ import {
   formatReferenceValue,
   splitReferenceValue,
 } from "@/features/references/format";
-import { parseReferenceForm, type ReferenceFormInput } from "@/features/references/schemas";
+import {
+  parseReferenceForm,
+  referenceGroup,
+  type ReferenceFormInput,
+} from "@/features/references/schemas";
 
 const TODAY = "2026-10-20";
 const empty: ReferenceFormInput = {
@@ -16,6 +20,7 @@ const empty: ReferenceFormInput = {
   exercise: "",
   loadKg: "",
   reps: "",
+  watts: "",
   source: "test",
   measuredOn: "2026-10-15",
   note: "",
@@ -81,6 +86,37 @@ describe("parseReferenceForm", () => {
   });
 });
 
+describe("repère FTP (vélo)", () => {
+  it("enregistre une FTP en watts", () => {
+    const result = parseReferenceForm({ ...empty, kind: "power_ftp", watts: "250" }, TODAY);
+    expect(result).toEqual({
+      ok: true,
+      values: expect.objectContaining({ kind: "power_ftp", watts: 250, bpm: null, load_kg: null }),
+    });
+  });
+
+  it("refuse une FTP hors de 30 à 2000 W", () => {
+    const result = parseReferenceForm({ ...empty, kind: "power_ftp", watts: "2500" }, TODAY);
+    expect(result).toEqual({
+      ok: false,
+      error: "FTP invalide : un nombre entier entre 30 et 2000 W.",
+    });
+    expect(parseReferenceForm({ ...empty, kind: "power_ftp", watts: "" }, TODAY).ok).toBe(false);
+  });
+
+  it("range la FTP dans le groupe puissance", () => {
+    expect(referenceGroup("power_ftp")).toBe("power");
+  });
+
+  it("ignore les watts saisis pour un autre type", () => {
+    const result = parseReferenceForm(
+      { ...empty, kind: "hr_max", bpm: "190", watts: "250" },
+      TODAY,
+    );
+    expect(result).toEqual({ ok: true, values: expect.objectContaining({ watts: null }) });
+  });
+});
+
 describe("affichage des repères", () => {
   const base = {
     paceMin: null,
@@ -89,7 +125,16 @@ describe("affichage des repères", () => {
     exercise: null,
     loadKg: null,
     reps: null,
+    watts: null,
   };
+
+  it("affiche une FTP en watts", () => {
+    expect(formatReferenceValue({ ...base, kind: "power_ftp", watts: 250 })).toBe("250 W");
+    expect(splitReferenceValue({ ...base, kind: "power_ftp", watts: 250 })).toEqual({
+      value: "250",
+      unit: "W",
+    });
+  });
 
   it("affiche une allure, sa plage et la vitesse dérivée", () => {
     expect(formatReferenceValue({ ...base, kind: "pace_5k", paceMin: 295, paceMax: 295 })).toBe(

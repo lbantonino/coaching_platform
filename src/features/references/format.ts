@@ -10,6 +10,7 @@ type Formattable = {
   exercise: string | null;
   loadKg: number | null;
   reps: number | null;
+  watts: number | null;
 };
 
 const numberFr = new Intl.NumberFormat("fr-BE", { maximumFractionDigits: 2 });
@@ -25,6 +26,7 @@ export function formatReferenceValue(entry: Formattable): string {
     return `${formatPaceRange(entry.paceMin, entry.paceMax)} /km`;
   }
   if (entry.bpm !== null) return `${entry.bpm} bpm`;
+  if (entry.watts !== null) return `${entry.watts} W`;
   if (entry.loadKg !== null) {
     const load = `${numberFr.format(entry.loadKg)} kg`;
     return entry.reps ? `${load} × ${entry.reps}` : load;
@@ -42,6 +44,7 @@ export function splitReferenceValue(entry: Formattable): { value: string; unit: 
     return { value: formatPaceRange(entry.paceMin, entry.paceMax), unit: "/km" };
   }
   if (entry.bpm !== null) return { value: String(entry.bpm), unit: "bpm" };
+  if (entry.watts !== null) return { value: String(entry.watts), unit: "W" };
   if (entry.loadKg !== null) {
     const load = `${numberFr.format(entry.loadKg)} kg`;
     return entry.reps

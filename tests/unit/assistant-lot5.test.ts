@@ -10,6 +10,8 @@ import {
   mergeAvailability,
   mergeGoal,
   photoRefusal,
+  referenceLine,
+  referenceValueText,
 } from "@/features/assistant/sportifs";
 import { shapeAthleteSheet, shapeGoals, shapeReferences } from "@/features/assistant/tools/shape";
 import { goalFormValues } from "@/features/goals/form-values";
@@ -55,6 +57,12 @@ describe("Task 1 : schémas stricts du lot 5", () => {
       ok("ajouter_repere", {
         athleteId,
         repere: { kind: "hr_max", bpm: "192", source: "test", measuredOn: "2026-11-10" },
+      }),
+    ).toBe(true);
+    expect(
+      ok("ajouter_repere", {
+        athleteId,
+        repere: { kind: "power_ftp", watts: "250", source: "test", measuredOn: "2026-11-10" },
       }),
     ).toBe(true);
     expect(
@@ -289,6 +297,7 @@ describe("Task 2 : voir_objectifs et voir_reperes", () => {
       loadKg: null,
       reps: null,
       source: "test" as const,
+      watts: null,
       measuredOn: "2026-11-10",
       note: null,
     };
@@ -358,5 +367,22 @@ describe("relecture n°4 : une note illisible n'est jamais écrasée", () => {
       ok: true,
       body: "14/11/2026 : Texte",
     });
+  });
+});
+
+describe("FTP (vélo) dans l'assistant", () => {
+  it("écrit la carte et la valeur en watts", () => {
+    expect(referenceLine({ kind: "power_ftp", watts: "250" })).toBe("FTP (vélo) : 250 W");
+    expect(
+      referenceValueText({
+        paceMin: null,
+        paceMax: null,
+        bpm: null,
+        exercise: null,
+        loadKg: null,
+        reps: null,
+        watts: 250,
+      }),
+    ).toBe("250 W");
   });
 });

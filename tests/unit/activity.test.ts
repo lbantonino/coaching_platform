@@ -68,6 +68,7 @@ describe("buildActivity (historique de la fiche)", () => {
           exercise: "Squat",
           loadKg: 110,
           reps: 1,
+          watts: null,
           measuredOn: "2026-09-27",
           createdAt: "2026-09-27T17:00:00+00:00",
         },

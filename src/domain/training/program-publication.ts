@@ -29,6 +29,9 @@ import type {
 // Ce qu'on sait du sportif pour calculer les valeurs (D-153).
 export type AimContext = {
   hrMax: number | null;
+  // FTP vélo en watts (dernier repère « FTP ») : figer une cible vélo en % FTP. Facultatif : les
+  // contextes sans vélo (tests, anciens appels) n'ont pas à la fournir.
+  ftpWatts?: number | null;
   // Max par exercice de la Bibliothèque (repère relié, C-11 ; estimé si plusieurs répétitions).
   maxByExercise: ReadonlyMap<string, OneRepMax>;
   hyroxDivision: HyroxDivision | null;

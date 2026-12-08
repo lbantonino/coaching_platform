@@ -25,7 +25,7 @@ export async function listAthleteActivity(
     supabase
       .from("athlete_reference_metrics")
       .select(
-        "id, kind, pace_min_sec_per_km, pace_max_sec_per_km, bpm, exercise_label, load_kg, reps, measured_on, created_at",
+        "id, kind, pace_min_sec_per_km, pace_max_sec_per_km, bpm, exercise_label, load_kg, reps, watts, measured_on, created_at",
       )
       .match(scope),
     supabase
@@ -60,6 +60,7 @@ export async function listAthleteActivity(
       exercise: row.exercise_label,
       loadKg: row.load_kg === null ? null : Number(row.load_kg),
       reps: row.reps,
+      watts: row.watts,
       measuredOn: row.measured_on,
       createdAt: row.created_at,
     })),

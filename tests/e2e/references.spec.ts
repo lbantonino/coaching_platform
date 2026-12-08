@@ -101,6 +101,27 @@ test("le coach enregistre des repères datés et conserve l'historique", async (
   await page.keyboard.press("Escape");
 });
 
+test("le coach ajoute une FTP de 250 W", async ({ page }, testInfo) => {
+  const name = `FTP ${testInfo.project.name}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+  await openNewAthleteProfile(page, name);
+  await addMeasure(page, "FTP (vélo)", (p) => p.getByLabel("FTP (watts)").fill("250"));
+  await expect(page.getByRole("status").filter({ hasText: "Mesure ajoutée." })).toBeVisible();
+
+  // La FTP s'affiche en carte (« FTP (vélo) », 250 W) et dans le menu « Changer ».
+  const cards = page.getByRole("list", { name: "Repères affichés" });
+  await expect(cards).toContainText("FTP (vélo)");
+  await expect(cards).toContainText("250");
+  const menu = await openReferenceMenu(page);
+  await expect(menu).toContainText("250 W");
+  await page.keyboard.press("Escape");
+
+  // L'historique la garde avec son unité.
+  await page.getByText("Historique et corrections (1 mesure)").click();
+  await expect(page.getByRole("list", { name: "Historique des repères" })).toContainText(
+    "FTP (vélo) : 250 W",
+  );
+});
+
 test("le graphique montre l'évolution d'un repère dès deux mesures", async ({ page }, testInfo) => {
   const name = `Courbe ${testInfo.project.name}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
   await openNewAthleteProfile(page, name);

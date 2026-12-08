@@ -3,6 +3,7 @@
 import {
   ArrowDown,
   ArrowLeftRight,
+  Bike,
   ChevronDown,
   Dumbbell,
   HeartPulse,
@@ -27,6 +28,7 @@ import {
   type ReferenceSeries,
   type ReferenceTone,
 } from "@/features/references/series";
+import type { ReferenceGroup } from "@/features/references/schemas";
 
 // Onglet Repères, partie interactive (maquette « Sportifs » du 03/11/2026, page 2g) : deux cartes de
 // repère interchangeables (« Changer », « Inverser les deux cartes »), le graphique d'évolution
@@ -35,7 +37,7 @@ import {
 
 export type ReferenceCardData = {
   key: string;
-  group: "pace" | "hr" | "strength";
+  group: ReferenceGroup;
   tone: ReferenceTone;
   name: string;
   value: string;
@@ -56,16 +58,19 @@ const tones: Record<ReferenceTone, { text: string; soft: string; line: string }>
   },
   heart: { text: "text-accent-text", soft: "bg-accent-soft", line: "var(--accent)" },
   strength: { text: "text-strength", soft: "bg-strength-soft", line: "var(--strength-fill)" },
+  power: { text: "text-hybrid", soft: "bg-hybrid-soft", line: "var(--hybrid-fill)" },
 };
 const icons: Record<ReferenceCardData["group"], LucideIcon> = {
   pace: Timer,
   hr: HeartPulse,
   strength: Dumbbell,
+  power: Bike,
 };
 const categories: Record<ReferenceCardData["group"], string> = {
   pace: "Running",
   hr: "Cardio",
   strength: "Musculation",
+  power: "Vélo",
 };
 
 // Périodes du graphique (« Depuis le début » en plus de la maquette : un historique plus long reste
@@ -219,16 +224,17 @@ function ChoiceMenu({
   );
 }
 
-// Choix groupés des menus : allures et FC d'un côté, charges de l'autre (libellés de la maquette).
+// Choix groupés des menus : allures et FC, puis charges (libellés de la maquette), puis vélo (FTP).
 function groupsOf<T extends { key: string; label: string; aside?: string; group: string }>(
   items: T[],
 ): ChoiceGroup[] {
   return [
     {
       label: "Allures et repères running",
-      options: items.filter((item) => item.group !== "strength"),
+      options: items.filter((item) => item.group === "pace" || item.group === "hr"),
     },
     { label: "Charges de référence", options: items.filter((item) => item.group === "strength") },
+    { label: "Vélo", options: items.filter((item) => item.group === "power") },
   ].filter((group) => group.options.length > 0);
 }
 
@@ -540,7 +546,12 @@ function Evolution({
                 key: item.key,
                 label: item.title,
                 aside: item.points[item.points.length - 1].valueLabel,
-                group: item.kind === "strength_load" ? "strength" : "pace",
+                group:
+                  item.kind === "strength_load"
+                    ? "strength"
+                    : item.kind === "power_ftp"
+                      ? "power"
+                      : "pace",
               })),
             )}
             onPick={onPick}

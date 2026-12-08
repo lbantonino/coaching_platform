@@ -16,10 +16,11 @@ export const referenceKindLabels = {
   hr_max: "FC max",
   hr_rest: "FC repos",
   strength_load: "Charge de référence",
+  power_ftp: "FTP (vélo)",
 } as const;
 
 export type ReferenceKind = keyof typeof referenceKindLabels;
-export type ReferenceGroup = "pace" | "hr" | "strength";
+export type ReferenceGroup = "pace" | "hr" | "strength" | "power";
 
 export const referenceSourceLabels = {
   test: "Test",
@@ -32,6 +33,7 @@ export type ReferenceSource = keyof typeof referenceSourceLabels;
 export function referenceGroup(kind: ReferenceKind): ReferenceGroup {
   if (kind.startsWith("pace_")) return "pace";
   if (kind.startsWith("hr_")) return "hr";
+  if (kind.startsWith("power_")) return "power";
   return "strength";
 }
 
@@ -52,6 +54,7 @@ export type ReferenceFormInput = {
   exercise: string;
   loadKg: string;
   reps: string;
+  watts: string;
   source: string;
   measuredOn: string;
   note: string;
@@ -66,6 +69,7 @@ export type ReferenceValues = {
   exercise_label: string | null;
   load_kg: number | null;
   reps: number | null;
+  watts: number | null;
   source: ReferenceSource;
   measured_on: string;
   coach_note: string | null;
@@ -101,6 +105,7 @@ export function parseReferenceForm(input: ReferenceFormInput, today: string): Re
     exercise_label: null,
     load_kg: null,
     reps: null,
+    watts: null,
     source: source.data,
     measured_on: measuredOn,
     coach_note: note === "" ? null : note,
@@ -121,6 +126,12 @@ export function parseReferenceForm(input: ReferenceFormInput, today: string): Re
       };
     }
     values.bpm = bpm;
+  } else if (group === "power") {
+    const watts = Number(input.watts.trim());
+    if (input.watts.trim() === "" || !Number.isInteger(watts) || watts < 30 || watts > 2000) {
+      return { ok: false, error: "FTP invalide : un nombre entier entre 30 et 2000 W." };
+    }
+    values.watts = watts;
   } else {
     const exercise = input.exercise.trim();
     if (exercise.length < 1 || exercise.length > 80) {

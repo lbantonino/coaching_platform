@@ -44,6 +44,7 @@ export async function addReference(
     exercise: field("exercise"),
     loadKg: field("loadKg"),
     reps: field("reps"),
+    watts: field("watts"),
     source: field("source"),
     measuredOn: field("measuredOn"),
     note: field("note"),

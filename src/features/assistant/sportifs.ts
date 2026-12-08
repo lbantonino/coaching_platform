@@ -121,6 +121,7 @@ export const SPORTIFS_PARAMS = {
       exercise: short(80).optional(),
       loadKg: short(10).optional(),
       reps: short(4).optional(),
+      watts: short(5).optional(),
       source: z.enum(Object.keys(referenceSourceLabels) as [ReferenceSource, ...ReferenceSource[]]),
       measuredOn: isoDay,
       note: short(300).optional(),
@@ -463,7 +464,8 @@ export function goalLine(goal: {
     .join(" ");
 }
 
-// « FC max : 192 bpm » ; « Seuil : 4:30 /km » ; « Charge de référence : Squat 100 kg × 5 ».
+// « FC max : 192 bpm » ; « Seuil : 4:30 /km » ; « Charge de référence : Squat 100 kg × 5 » ;
+// « FTP (vélo) : 250 W ».
 export function referenceLine(repere: {
   kind: string;
   pace?: string;
@@ -471,16 +473,18 @@ export function referenceLine(repere: {
   exercise?: string;
   loadKg?: string;
   reps?: string;
+  watts?: string;
 }): string {
   const label = referenceKindLabels[repere.kind as ReferenceKind] ?? repere.kind;
   if (repere.kind.startsWith("hr_")) return `${label} : ${repere.bpm ?? "?"} bpm`;
+  if (repere.kind.startsWith("power_")) return `${label} : ${repere.watts ?? "?"} W`;
   if (repere.kind === "strength_load") {
     return `${label} : ${repere.exercise ?? "?"} ${repere.loadKg ?? "?"} kg${repere.reps ? ` × ${repere.reps}` : ""}`;
   }
   return `${label} : ${repere.pace ?? "?"} /km`;
 }
 
-// La valeur d'un repère enregistré : « 192 bpm », « 4:20-4:40 /km », « Squat 100 kg × 5 ».
+// La valeur d'un repère enregistré : « 192 bpm », « 4:20-4:40 /km », « Squat 100 kg × 5 », « 250 W ».
 export function referenceValueText(row: {
   paceMin: number | null;
   paceMax: number | null;
@@ -488,8 +492,10 @@ export function referenceValueText(row: {
   exercise: string | null;
   loadKg: number | null;
   reps: number | null;
+  watts: number | null;
 }): string {
   if (row.bpm !== null) return `${row.bpm} bpm`;
+  if (row.watts !== null) return `${row.watts} W`;
   if (row.loadKg !== null) {
     return `${row.exercise ?? "?"} ${row.loadKg} kg${row.reps ? ` × ${row.reps}` : ""}`;
   }

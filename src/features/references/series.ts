@@ -9,18 +9,20 @@ import { referenceKindLabels, referenceSourceLabels, type ReferenceKind } from "
 // testé par Vitest. La page le calcule côté serveur et passe le résultat au graphique.
 
 // Couleur d'un repère (D-25), partagée par les tuiles et le graphique : allures en bleu Running,
-// race pace en orange Hyrox, fréquences cardiaques en rouge, charges en violet Musculation.
-export type ReferenceTone = "run" | "hyrox" | "heart" | "strength";
+// race pace en orange Hyrox, fréquences cardiaques en rouge, charges en violet Musculation, FTP (vélo)
+// dans la couleur Hybride (pas de couleur Vélo dans la charte).
+export type ReferenceTone = "run" | "hyrox" | "heart" | "strength" | "power";
 
 export function referenceTone(kind: ReferenceKind): ReferenceTone {
   if (kind === "pace_race") return "hyrox";
   if (kind.startsWith("pace_")) return "run";
   if (kind.startsWith("hr_")) return "heart";
+  if (kind.startsWith("power_")) return "power";
   return "strength";
 }
 
 // Unité de l'axe : la VMA est une vitesse, les autres allures restent en min/km.
-export type SeriesUnit = "km/h" | "min/km" | "bpm" | "kg";
+export type SeriesUnit = "km/h" | "min/km" | "bpm" | "kg" | "W";
 
 export type SeriesPoint = {
   id: string;
@@ -55,7 +57,7 @@ export function seriesKey(entry: Pick<ReferenceEntry, "kind" | "exercise">): str
     : entry.kind;
 }
 
-// Valeur tracée : vitesse pour la VMA, milieu de plage pour une allure, bpm, ou charge en kg.
+// Valeur tracée : vitesse pour la VMA, milieu de plage pour une allure, bpm, watts, ou charge en kg.
 function plottedValue(entry: ReferenceEntry): { unit: SeriesUnit; value: number } | null {
   if (entry.kind === "pace_vma" && entry.paceMin !== null) {
     return { unit: "km/h", value: paceToSpeedKmh(entry.paceMin) };
@@ -64,6 +66,7 @@ function plottedValue(entry: ReferenceEntry): { unit: SeriesUnit; value: number 
     return { unit: "min/km", value: (entry.paceMin + entry.paceMax) / 2 };
   }
   if (entry.bpm !== null) return { unit: "bpm", value: entry.bpm };
+  if (entry.watts !== null) return { unit: "W", value: entry.watts };
   if (entry.loadKg !== null) return { unit: "kg", value: entry.loadKg };
   return null;
 }

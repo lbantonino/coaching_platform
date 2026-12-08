@@ -194,6 +194,7 @@ export const SPORTIFS_TOOLS: Anthropic.Tool[] = [
             exercise: { type: "string" },
             loadKg: { type: "string" },
             reps: { type: "string" },
+            watts: { type: "string", description: "FTP en watts (power_ftp)." },
             source: { type: "string", enum: Object.keys(referenceSourceLabels) },
             measuredOn: date,
             note: { type: "string" },
@@ -531,6 +532,7 @@ export async function proposeSportifs(
           exercise: repere.exercise ?? "",
           loadKg: repere.loadKg ?? "",
           reps: repere.reps ?? "",
+          watts: repere.watts ?? "",
           source: repere.source ?? "",
           measuredOn: repere.measuredOn ?? "",
           note: repere.note ?? "",
@@ -563,6 +565,7 @@ export async function proposeSportifs(
           exercise: row.exercise_label,
           loadKg: row.load_kg,
           reps: row.reps,
+          watts: row.watts,
         });
       });
       return { ok: true, params: { zones } };
