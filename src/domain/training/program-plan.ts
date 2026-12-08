@@ -52,6 +52,8 @@ export const phaseSchema = z
 
 export const weekSchema = z.object({
   index: weekIndex,
+  // Nom de la semaine (« Semaine choc ») ; absent : celui de sa phase (weekName).
+  name: text(40).optional(),
   // Semaine allégée (étiquette « allégée » dans l'éditeur).
   light: z.boolean(),
   // « Dans l'ordre, sans jour » (le sportif choisit) ou « Jours fixes » (03b).
@@ -199,6 +201,15 @@ export function planSessions(plan: { weeks: Week[] }): { week: Week; session: Se
 // Phase d'une semaine, s'il y en a une.
 export function phaseOfWeek(phases: Phase[], index: number): Phase | null {
   return phases.find((phase) => phase.weekFrom <= index && index <= phase.weekTo) ?? null;
+}
+
+// Nom d'une semaine : le sien, sinon celui de sa phase (les phases deviennent des noms de semaine).
+export function weekName(
+  plan: Pick<ProgramPlan, "weeks" | "phases">,
+  index: number,
+): string | null {
+  const week = plan.weeks.find((candidate) => candidate.index === index);
+  return week?.name ?? phaseOfWeek(plan.phases, index)?.name ?? null;
 }
 
 // Le plan d'un brouillon, pour l'enregistrer comme modèle (sans dates, sans objectif, sans rendez-vous

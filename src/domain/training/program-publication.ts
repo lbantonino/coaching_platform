@@ -1,7 +1,7 @@
 import { hrZoneRange, kgFromPercent, type OneRepMax } from "./aims";
 import { officialLoadKg, type AthleteSex } from "./hyrox-official";
 import { BLANK_EXERCISE_NAME, BLANK_SESSION_TITLE } from "./plan-edit";
-import { phaseOfWeek, planSessions, type HyroxDivision, type ProgramDraft } from "./program-plan";
+import { planSessions, weekName, type HyroxDivision, type ProgramDraft } from "./program-plan";
 import {
   orderedSessions,
   plannedDate,
@@ -193,10 +193,10 @@ export function buildPublication(draft: ProgramDraft, ctx: AimContext): Publicat
       aimDefaults: draft.aimDefaults,
       ...(draft.goal ? { goal: draft.goal } : {}),
       phases: draft.phases,
-      // « label » : le nom de la phase, lu par l'agenda comme en v1.
+      // « label » : le nom de la semaine, sinon de sa phase, lu par l'agenda comme en v1.
       weeks: draft.weeks.map((week) => ({
         index: week.index,
-        label: phaseOfWeek(draft.phases, week.index)?.name ?? null,
+        label: weekName(draft, week.index),
         light: week.light,
         scheduling: week.scheduling,
       })),
