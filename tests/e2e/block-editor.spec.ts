@@ -1,0 +1,111 @@
+import { expect, test, type Page } from "@playwright/test";
+
+import { fillAthleteName, goToCoachSection } from "./helpers";
+
+// Éditeur de séance en blocs (tranche 2, maquette v18) : une ligne par étape façon Garmin, chaque
+// valeur avec son mot au-dessus (« Allure », « Zone », « Séries »…), touchée → une fiche d'édition.
+// La page monte l'éditeur à la Tâche 10 : d'ici là, ces parcours attendent.
+const ORG = "0a000000-0000-4000-8000-0000000000a1";
+// Modèles Coory de la graine : « Préparation 10 km » et un programme de musculation.
+const RUNNING_TEMPLATE = "7a000000-0000-4000-8000-000000000002";
+const STRENGTH_TEMPLATE = "7a000000-0000-4000-8000-000000000011";
+
+async function login(page: Page) {
+  await page.goto("/login");
+  await page.getByLabel("Adresse e-mail").fill("coach-a@example.test");
+  await page.getByLabel("Mot de passe", { exact: true }).fill("demo-coach-local");
+  await page.getByRole("button", { name: "Se connecter" }).click();
+  await expect(page).toHaveURL(/\/coach$/);
+}
+
+// Un sportif neuf, un brouillon depuis un modèle, puis la première séance ouverte dans l'éditeur.
+async function openSession(page: Page, template: string, phone: boolean, session: string) {
+  const suffix = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+  await login(page);
+  await goToCoachSection(page, "Sportifs");
+  await page.getByRole("link", { name: "Nouveau sportif", exact: true }).click();
+  await fillAthleteName(page, `Blocs ${suffix}`);
+  await page.getByRole("button", { name: "Enregistrer le sportif" }).click();
+  const athleteId = new URL(page.url()).pathname.split("/").pop() ?? "";
+  await page.goto(`/coach/o/${ORG}/programmes/nouveau?sportif=${athleteId}&modele=${template}`);
+  await page.getByLabel("Titre du programme").fill(`Blocs ${suffix}`);
+  for (let step = 1; step < 4; step += 1) {
+    await page.getByRole("button", { name: "Continuer" }).click();
+  }
+  await page.getByRole("button", { name: "Créer le brouillon" }).click();
+  await expect(page).toHaveURL(/\/programmes\/[0-9a-f-]{36}$/);
+  if (phone) await page.getByRole("button", { name: session, exact: true }).click();
+  await page.getByRole("button", { name: "Modifier la séance" }).click();
+  await expect(page).toHaveURL(/\/seances\/[^/]+$/);
+  return athleteId;
+}
+
+const openRunningSession = (page: Page, phone: boolean) =>
+  openSession(page, RUNNING_TEMPLATE, phone, "Endurance");
+
+test.fixme("changer l'allure d'une étape", async ({ page }, testInfo) => {
+  // page branchée à la Tâche 10
+  await openRunningSession(page, testInfo.project.name === "telephone");
+  await page
+    .getByRole("button", { name: /^Allure/ })
+    .first()
+    .click();
+  await page.getByLabel("Allure").fill("4:10");
+  await page.getByRole("button", { name: "OK" }).click();
+  await expect(page.locator("[data-block]").first()).toContainText("4:10 /km");
+  await page.reload();
+  await expect(page.locator("[data-block]").first()).toContainText("4:10 /km");
+});
+
+test.fixme("une zone montre les bpm du sportif", async ({ page }, testInfo) => {
+  // page branchée à la Tâche 10 ; le sportif a une FC max de 192 (fiche, Repères).
+  const athleteId = await openRunningSession(page, testInfo.project.name === "telephone");
+  const sessionUrl = page.url();
+  await page.goto(`/coach/o/${ORG}/sportifs/${athleteId}`);
+  await page.getByRole("button", { name: "Ajouter un repère" }).click();
+  await page.getByLabel("FC max (bpm)").fill("192");
+  await page.getByRole("button", { name: "Enregistrer" }).click();
+  await page.goto(sessionUrl);
+  await page
+    .getByRole("button", { name: /^Allure/ })
+    .first()
+    .click();
+  await page.getByRole("radio", { name: "Zone" }).dispatchEvent("click");
+  await page.getByLabel("Zone").fill("2");
+  await page.getByRole("button", { name: "OK" }).click();
+  const first = page.locator("[data-block]").first();
+  await expect(first).toContainText("Zone");
+  await expect(first).toContainText("129–142 bpm");
+});
+
+test.fixme("musculation : Séries 4 · Reps 8 · Poids 90 kg", async ({ page }, testInfo) => {
+  // page branchée à la Tâche 10
+  await openSession(page, STRENGTH_TEMPLATE, testInfo.project.name === "telephone", "Force");
+  const exercise = page.locator("[data-block]").filter({ hasText: "Séries" }).first();
+  await exercise.getByRole("button", { name: /^Séries/ }).click();
+  await page.getByLabel("Séries").fill("4");
+  await page.getByRole("button", { name: "OK" }).click();
+  await exercise.getByRole("button", { name: /^Reps/ }).click();
+  await page.getByLabel("Répétitions").fill("8");
+  await page.getByRole("button", { name: "OK" }).click();
+  await exercise.getByRole("button", { name: /^Poids/ }).click();
+  await page.getByRole("radio", { name: "kg" }).dispatchEvent("click");
+  await page.getByLabel("Poids").fill("90");
+  await page.getByRole("button", { name: "OK" }).click();
+  await expect(exercise).toContainText("4");
+  await expect(exercise).toContainText("8");
+  await expect(exercise).toContainText("90 kg");
+});
+
+test.fixme("saisie incomprise : message, la fiche reste ouverte", async ({ page }, testInfo) => {
+  // page branchée à la Tâche 10
+  await openRunningSession(page, testInfo.project.name === "telephone");
+  await page
+    .getByRole("button", { name: /^Allure/ })
+    .first()
+    .click();
+  await page.getByLabel("Allure").fill("vite vite");
+  await page.getByRole("button", { name: "OK" }).click();
+  await expect(page.getByRole("alert")).toContainText("Allure non comprise");
+  await expect(page.getByRole("dialog", { name: "Cible" })).toBeVisible();
+});
