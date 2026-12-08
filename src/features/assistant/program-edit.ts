@@ -51,10 +51,10 @@ import {
   type SessionDraft,
   type Weekday,
 } from "@/domain/training/session-v2";
-import { appPaces } from "@/domain/training/card-lines";
 import { sessionHeadline, sessionSteps } from "@/domain/training/session-view";
 import { mondayOf } from "@/features/programs/template-use";
 
+import { appPaces } from "./paces";
 import { dayInWords } from "./rules";
 
 // Assistant IA, lot 3b (D-182, règle d'Antonino du 14/11/2026 : l'assistant fait TOUT ce que le coach

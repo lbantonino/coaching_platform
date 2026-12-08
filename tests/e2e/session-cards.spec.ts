@@ -1,7 +1,8 @@
 import { expect, test, type Page } from "@playwright/test";
 
 // Séances en cartes (test d'Antonino et de Gianluca sur iPhone, 15/11/2026, D-187) : une carte par
-// exercice, le volume en haut à droite, jamais de RIR ; « ⋯ » d'un exercice lié : « Voir dans la
+// exercice, jamais de RIR ; depuis le programme en blocs (08/12), le volume ouvre la ligne de la carte
+// (« 4 séries · 8 reps · 70 % max », conception validée) ; « ⋯ » d'un exercice lié : « Voir dans la
 // Bibliothèque ». Modèle Coory « Développer sa force » (graine), en lecture seule : rien n'est écrit.
 const ORG = "0a000000-0000-4000-8000-0000000000a1";
 const FORCE = "7a000000-0000-4000-8000-000000000108";
@@ -14,7 +15,7 @@ async function login(page: Page) {
   await expect(page).toHaveURL(/\/coach$/);
 }
 
-test("une séance de musculation en cartes : « séries » en haut, pas de RIR, lien vers la Bibliothèque", async ({
+test("une séance de musculation en cartes : « 4 séries · … », pas de RIR, lien vers la Bibliothèque", async ({
   page,
 }, testInfo) => {
   const phone = testInfo.project.name === "telephone";
@@ -25,7 +26,7 @@ test("une séance de musculation en cartes : « séries » en haut, pas de RIR, 
 
   const steps = page.getByRole("list", { name: "Étapes de la séance" }).filter({ visible: true });
   await expect(steps).toBeVisible();
-  await expect(steps.getByText(/^\d+ séries?$/).first()).toBeVisible();
+  await expect(steps.getByText(/^\d+\sséries?\s·\s\d+/).first()).toBeVisible();
   await expect(page.getByText(/\bRIR\b/).filter({ visible: true })).toHaveCount(0);
 
   // Un exercice lié : son « ⋯ » propose la fiche de la Bibliothèque (modèle en lecture : rien d'autre).

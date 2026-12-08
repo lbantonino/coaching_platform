@@ -345,3 +345,27 @@ describe("blockLines", () => {
     ]);
   });
 });
+
+// Règle d'Antonino (16/11) : une allure s'écrit « 5:30 /km », jamais « min/km », même dans une ligne
+// écrite à la main sans « @ » (l'ancienne relecture la convertissait aussi).
+describe("lignes écrites : l'allure sans « min/km »", () => {
+  it("« à 4:40 min/km » devient « à 4:40 /km », « 2:10 min/500 m » devient « 2:10 /500 m »", () => {
+    const content: SessionContentV3 = {
+      format: "blocks",
+      sport: "running",
+      items: [
+        {
+          id: "t",
+          t: "text",
+          title: "Séries",
+          lines: ["5 répétitions de 5 min à 4:40 min/km", "Rameur 500 m en 2:10 min/500 m"],
+        },
+      ],
+    };
+    const [card] = blockCards(content);
+    expect(card?.kind === "card" ? card.lines : []).toEqual([
+      "5 répétitions de 5 min à 4:40 /km",
+      "Rameur 500 m en 2:10 /500 m",
+    ]);
+  });
+});

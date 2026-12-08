@@ -54,10 +54,14 @@ const ROUND_FORMATS = new Set<Group["format"]>(["superset", "circuit", "emom", "
 // « 4 min @4:55 min/km » -> « 4 min · 4:55 /km ») et, en course, des minutes, jamais des heures.
 const PACE = /\s*@\s*(\d+:\d{2}(?:\s?[–-]\s?\d+:\d{2})?)\s?min\s?\/\s?(km|500 ?m)/g;
 function writtenText(text: string, sport: Sport): string {
-  const paced = text.replace(
-    PACE,
-    (_, pace: string, unit: string) => ` · ${pace} /${unit === "km" ? "km" : "500 m"}`,
-  );
+  const paced = text
+    .replace(
+      PACE,
+      (_, pace: string, unit: string) => ` · ${pace} /${unit === "km" ? "km" : "500 m"}`,
+    )
+    // Sans « @ » aussi : « à 4:40 min/km » -> « à 4:40 /km », « 2:10 min/500 m » -> « 2:10 /500 m ».
+    .replace(/(\d:\d{2})\s?min\s?\/\s?km\b/g, "$1 /km")
+    .replace(/(\d:\d{2})\s?min\s?\/\s?500 ?m\b/g, "$1 /500 m");
   return sport === "running" ? hoursToMinutes(paced) : paced;
 }
 
