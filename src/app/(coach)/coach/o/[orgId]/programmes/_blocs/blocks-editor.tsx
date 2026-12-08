@@ -1,25 +1,56 @@
 "use client";
 
+import { Dumbbell, Layers, Link2, Plus, Repeat, type LucideIcon } from "lucide-react";
 import { useState } from "react";
 
-import { findBlock, locate, updateBlock } from "@/domain/training/blocks/edit";
+import { useToast } from "@/components/ui/toast";
+import {
+  duplicateBlock,
+  findBlock,
+  insertBlocks,
+  locate,
+  moveDown,
+  moveUp,
+  removeBlock,
+  supersetWithNext,
+  toggleSkipLastRest,
+  ungroup,
+  unwrap,
+  updateBlock,
+  wrapInRepeat,
+  type EditResult,
+} from "@/domain/training/blocks/edit";
+import {
+  NEEDS_EXERCISES,
+  makeInsert,
+  sportStep,
+  stationStep,
+  type InsertKind,
+  type PickedExercise,
+} from "@/domain/training/blocks/factory";
 import {
   applyField,
   fieldSpec,
   type FieldContext,
   type FieldKey,
+  type FieldSpec,
 } from "@/domain/training/blocks/fields";
 import type { AthleteValues } from "@/domain/training/blocks/hints";
-import type { SessionContentV3 } from "@/domain/training/blocks/schema";
+import type { Block, SessionContentV3, Sport } from "@/domain/training/blocks/schema";
 import type { AimDefaults } from "@/domain/training/program-plan";
+import type { HyroxStation } from "@/domain/training/session-ids";
 import type { LibraryChoice } from "@/features/programs/library-choices";
 
+import { BlockMenu, blockMenuEntries, blockTitle, type BlockAction } from "./block-menu";
 import { BlockList, type RowContext } from "./block-rows";
+import { ExercisePickerSheet } from "./exercise-picker";
 import { FieldSheet } from "./field-sheet";
+import { InsertSheet } from "./insert-sheet";
 
-// L'éditeur d'une séance en blocs (tranche 2) : la liste des blocs et la fiche de la valeur touchée.
-// Il ne garde que l'état de l'édition : le contenu vient de la page, chaque changement repart par
-// `onChange` (la page enregistre). Les Tâches 8 et 9 y ajoutent les menus, les ajouts et le glisser.
+// L'éditeur d'une séance en blocs (tranche 2) : la liste des blocs, la rangée d'outils dessous, les
+// fiches (une valeur, « Plus de blocs », le choix des exercices) et le menu « ⋯ » d'un bloc. Il ne
+// garde que l'état de l'édition : le contenu vient de la page, chaque changement repart par
+// `onChange` (la page enregistre). La Tâche 9 y ajoute le glisser.
 
 const ROUND_FORMATS = new Set(["superset", "circuit", "emom", "amrap", "fortime"]);
 
@@ -33,22 +64,79 @@ export type BlocksEditorProps = {
   sessionTitle: string;
 };
 
+// La fiche ouverte : une valeur d'un bloc, ou la note à ajouter.
 type Editing = {
-  id: string;
-  field: FieldKey;
+  target: { id: string; field: FieldKey } | "note";
   mode?: string;
   open: boolean;
   // Chaque ouverture repart de la valeur du bloc.
   seq: number;
 };
 
-export function BlocksEditor({ content, onChange, athlete, readOnly }: BlocksEditorProps) {
+// Le sélecteur d'exercices : pour un ajout (un ou plusieurs) ou pour renommer un exercice.
+type Picking = { purpose: "insert"; kind: InsertKind } | { purpose: "rename"; id: string };
+
+const NOTE_SPEC: FieldSpec = {
+  title: "Note",
+  sub: "Une consigne, un WOD, un conseil : écrite et imprimée telle quelle.",
+  input: "textarea",
+  value: "",
+  placeholder: "Écris ta note",
+  presets: [],
+};
+
+// Combien d'exercices choisir avant de valider, et le bouton qui valide.
+const PICK_RULES: Partial<Record<InsertKind, { title: string; minimum: number; verb: string }>> = {
+  exercise: { title: "Ajouter des exercices", minimum: 1, verb: "Ajouter" },
+  superset: { title: "Créer un superset", minimum: 2, verb: "Créer le superset" },
+  triset: { title: "Créer un triset", minimum: 3, verb: "Créer le triset" },
+  circuit: { title: "Créer un circuit", minimum: 1, verb: "Créer le circuit" },
+  emom: { title: "Créer un EMOM", minimum: 1, verb: "Créer l'EMOM" },
+  amrap: { title: "Créer un AMRAP", minimum: 1, verb: "Créer l'AMRAP" },
+  fortime: { title: "Créer un For time", minimum: 1, verb: "Créer le For time" },
+};
+
+const TOOLS: { kind: InsertKind | "more"; label: string; icon: LucideIcon }[] = [
+  { kind: "step", label: "Étape", icon: Plus },
+  { kind: "repeat", label: "Répétition", icon: Repeat },
+  { kind: "exercise", label: "Exercice", icon: Dumbbell },
+  { kind: "superset", label: "Superset", icon: Link2 },
+  { kind: "more", label: "Plus de blocs", icon: Layers },
+];
+
+// Ce que dit la notification après une action du menu (avec « Annuler »).
+const DONE: Partial<Record<BlockAction, string>> = {
+  duplicate: "Bloc dupliqué.",
+  repeat: "Bloc mis dans une répétition.",
+  superset: "Superset créé.",
+  ungroup: "Bloc défait.",
+  remove: "Bloc supprimé.",
+};
+
+export function BlocksEditor({
+  content,
+  onChange,
+  athlete,
+  aims,
+  readOnly,
+  library,
+}: BlocksEditorProps) {
+  const toast = useToast();
   const [editing, setEditing] = useState<Editing | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [menu, setMenu] = useState<{ id: string; open: boolean } | null>(null);
+  const [inserting, setInserting] = useState(false);
+  const [picking, setPicking] = useState<(Picking & { open: boolean }) | null>(null);
+  const [intoId, setIntoId] = useState<string | null>(null);
+
+  const items = content.items;
+  // Les ajouts vont dans ce groupe tant qu'il existe.
+  const intoGroup = intoId ? findBlock(items, intoId) : null;
+  const into = intoGroup?.t === "group" ? intoGroup : null;
 
   // Le contexte d'un bloc : sa séance, et s'il compte en tours (dans un superset, un circuit…).
   const contextOf = (id: string): FieldContext => {
-    const parent = locate(content.items, id)?.parent ?? null;
+    const parent = locate(items, id)?.parent ?? null;
     return {
       sport: content.sport,
       inRounds: parent !== null && ROUND_FORMATS.has(parent.format),
@@ -57,30 +145,147 @@ export function BlocksEditor({ content, onChange, athlete, readOnly }: BlocksEdi
     };
   };
 
-  const block = editing ? findBlock(content.items, editing.id) : null;
-  const ctx = editing ? contextOf(editing.id) : null;
-  const spec = block && editing && ctx ? fieldSpec(block, editing.field, ctx, editing.mode) : null;
+  // --- Valeur d'un bloc et note ------------------------------------------------------------------
+  const target = editing && editing.target !== "note" ? editing.target : null;
+  const block = target ? findBlock(items, target.id) : null;
+  const fieldCtx = target ? contextOf(target.id) : null;
+  const spec =
+    editing?.target === "note"
+      ? NOTE_SPEC
+      : block && target && fieldCtx
+        ? fieldSpec(block, target.field, fieldCtx, editing?.mode)
+        : null;
 
-  const open = (id: string, field: FieldKey) => {
+  const openSheet = (next: Editing["target"]) => {
     setError(null);
-    setEditing((previous) => ({ id, field, open: true, seq: (previous?.seq ?? 0) + 1 }));
+    setEditing((previous) => ({ target: next, open: true, seq: (previous?.seq ?? 0) + 1 }));
   };
-  const close = () => setEditing((previous) => (previous ? { ...previous, open: false } : null));
+  const closeSheet = () =>
+    setEditing((previous) => (previous ? { ...previous, open: false } : null));
   const chooseMode = (mode: string) => {
     setError(null);
     setEditing((previous) => (previous ? { ...previous, mode } : null));
   };
+
+  // --- Écrire le contenu ---------------------------------------------------------------------------
+  const write = (next: Block[]) => onChange({ ...content, items: next });
+  // Une opération de la séance : son erreur (plafond) en notification ; sinon le nouveau contenu,
+  // et « Annuler » rend celui d'avant.
+  const run = (result: EditResult, done?: string) => {
+    if (result.error) {
+      toast(result.error);
+      return false;
+    }
+    if (!result.changed) return false;
+    const before = content;
+    write(result.items);
+    if (done) toast(done, { action: { label: "Annuler", onClick: () => onChange(before) } });
+    return true;
+  };
+  // Ajouter à la fin de la séance, ou du groupe où vont les ajouts.
+  const insert = (blocks: Block[]) => {
+    const owner = into?.id ?? null;
+    const at = into ? into.items.length : items.length;
+    if (run(insertBlocks(items, owner, at, blocks))) setInserting(false);
+  };
+  const insertCtx = {
+    sport: content.sport,
+    ...(content.sportName ? { sportName: content.sportName } : {}),
+    aims,
+  };
+  const startInsert = (kind: InsertKind) => {
+    if (kind === "text") {
+      setInserting(false);
+      openSheet("note");
+      return;
+    }
+    if (NEEDS_EXERCISES.has(kind)) {
+      setInserting(false);
+      setPicking({ purpose: "insert", kind, open: true });
+      return;
+    }
+    insert(makeInsert(kind, insertCtx));
+  };
+
   const submit = (raw: string) => {
-    if (!block || !editing || !ctx || !spec) return;
-    const result = applyField(block, editing.field, spec.mode, raw, ctx);
+    if (editing?.target === "note") {
+      const blocks = makeInsert("text", insertCtx, [], raw);
+      if (blocks.length === 0) {
+        setError("Écris au moins une ligne.");
+        return;
+      }
+      insert(blocks);
+      closeSheet();
+      return;
+    }
+    if (!block || !target || !fieldCtx || !spec) return;
+    const result = applyField(block, target.field, spec.mode, raw, fieldCtx);
     if ("error" in result) {
       setError(result.error);
       return;
     }
-    onChange({ ...content, items: updateBlock(content.items, block.id, () => result.block) });
-    close();
+    write(updateBlock(items, block.id, () => result.block));
+    closeSheet();
   };
 
+  // --- Exercices -----------------------------------------------------------------------------------
+  const pickRule = picking?.purpose === "insert" ? PICK_RULES[picking.kind] : undefined;
+  const closePicker = () =>
+    setPicking((previous) => (previous ? { ...previous, open: false } : null));
+  const picked = (chosen: PickedExercise[]) => {
+    if (!picking) return;
+    if (picking.purpose === "insert") {
+      insert(makeInsert(picking.kind, insertCtx, chosen));
+    } else if (chosen[0]) {
+      const choice = chosen[0];
+      write(
+        updateBlock(items, picking.id, (current) => {
+          if (current.t !== "exercise") return current;
+          const renamed = { ...current, name: choice.name.slice(0, 80) };
+          if (choice.exerciseId) return { ...renamed, exerciseId: choice.exerciseId };
+          delete renamed.exerciseId;
+          return renamed;
+        }),
+      );
+    }
+    closePicker();
+  };
+
+  // --- Menu « ⋯ » ------------------------------------------------------------------------------------
+  const menuBlock = menu ? findBlock(items, menu.id) : null;
+  const act = (action: BlockAction) => {
+    if (!menu) return;
+    const id = menu.id;
+    const done = DONE[action];
+    switch (action) {
+      case "duplicate":
+        return run(duplicateBlock(items, id), done);
+      case "repeat":
+        return run(wrapInRepeat(items, id), done);
+      case "superset":
+        return run(supersetWithNext(items, id), done);
+      case "ungroup":
+        if (intoId === id) setIntoId(null);
+        return run(ungroup(items, id), done);
+      case "remove":
+        if (intoId === id) setIntoId(null);
+        return run(removeBlock(items, id), done);
+      case "unwrap":
+        return run(unwrap(items, id));
+      case "up":
+        return run(moveUp(items, id));
+      case "down":
+        return run(moveDown(items, id));
+      case "skipLast":
+        return run(toggleSkipLastRest(items, id));
+      case "tempo":
+        return openSheet({ id, field: "tempo" });
+      case "note":
+        return openSheet({ id, field: "note" });
+    }
+  };
+
+  // --- Rendu -------------------------------------------------------------------------------------
   const rowContext: RowContext = {
     sport: content.sport,
     athlete,
@@ -89,12 +294,42 @@ export function BlocksEditor({ content, onChange, athlete, readOnly }: BlocksEdi
     inRounds: false,
     level: 0,
     readOnly,
-    onEdit: open,
+    onEdit: (id, field) => openSheet({ id, field }),
+    onMenu: (id) => setMenu({ id, open: true }),
+    onRename: (id) => setPicking({ purpose: "rename", id, open: true }),
+    into: into?.id ?? null,
+    onInto: (id) => setIntoId((current) => (current === id ? null : id)),
   };
+  const addSport = (sport: Sport, name?: string) => insert([sportStep(sport, name)]);
+  const addStation = (station: HyroxStation) => insert([stationStep(station)]);
+  const where = into ? `Dans « ${blockTitle(into, content.sport)} »` : undefined;
 
   return (
-    <div className="@container flex min-w-0 flex-col gap-2">
-      <BlockList items={content.items} ctx={rowContext} />
+    <div className="@container flex min-w-0 flex-col gap-3">
+      {items.length === 0 ? (
+        <p className="rounded-[14px] border border-dashed border-line-2 px-4 py-4 text-[13.5px] leading-[1.5] text-pretty text-text-2">
+          Séance vide. Ajoute des blocs un par un avec les boutons ci-dessous.
+        </p>
+      ) : (
+        <BlockList items={items} ctx={rowContext} />
+      )}
+
+      {readOnly ? null : (
+        <div className="-mx-4 flex gap-1.5 overflow-x-auto px-4 [scrollbar-width:none] @lg:mx-0 @lg:flex-wrap @lg:overflow-visible @lg:px-0 [&::-webkit-scrollbar]:hidden">
+          {TOOLS.map((tool) => (
+            <button
+              key={tool.kind}
+              type="button"
+              onClick={() => (tool.kind === "more" ? setInserting(true) : startInsert(tool.kind))}
+              className="inline-flex h-11 shrink-0 items-center gap-1.5 rounded-[9px] bg-chip px-3 text-[13px] font-semibold whitespace-nowrap text-text transition-[background-color,scale] duration-150 hover:bg-surface-2 active:scale-[0.97] @lg:h-9"
+            >
+              <tool.icon aria-hidden size={15} strokeWidth={2} className="shrink-0" />
+              {tool.label}
+            </button>
+          ))}
+        </div>
+      )}
+
       <FieldSheet
         open={editing?.open ?? false}
         spec={spec}
@@ -102,7 +337,46 @@ export function BlocksEditor({ content, onChange, athlete, readOnly }: BlocksEdi
         error={error}
         onMode={chooseMode}
         onSubmit={submit}
-        onClose={close}
+        onClose={closeSheet}
+      />
+      <InsertSheet
+        open={inserting}
+        onClose={() => setInserting(false)}
+        {...(where ? { where } : {})}
+        athlete={athlete}
+        {...(content.hyroxDivision ? { hyroxDivision: content.hyroxDivision } : {})}
+        onInsert={startInsert}
+        onStation={addStation}
+        onSport={addSport}
+      />
+      <ExercisePickerSheet
+        open={picking?.open ?? false}
+        onClose={closePicker}
+        title={picking?.purpose === "rename" ? "Changer d'exercice" : (pickRule?.title ?? "")}
+        {...(picking?.purpose === "insert" && pickRule
+          ? {
+              subtitle:
+                pickRule.minimum >= 2
+                  ? `Choisis ${pickRule.minimum} exercices ou plus, dans l'ordre où ils s'enchaînent.`
+                  : "Choisis un ou plusieurs exercices, dans l'ordre.",
+            }
+          : {})}
+        library={library}
+        multiple={picking?.purpose === "insert"}
+        minimum={pickRule?.minimum ?? 1}
+        submitLabel={(count) =>
+          count >= (pickRule?.minimum ?? 1)
+            ? `${pickRule?.verb ?? "Ajouter"} (${count})`
+            : (pickRule?.verb ?? "Ajouter")
+        }
+        onPick={picked}
+      />
+      <BlockMenu
+        open={menu?.open ?? false}
+        onClose={() => setMenu((previous) => (previous ? { ...previous, open: false } : null))}
+        title={menuBlock ? blockTitle(menuBlock, content.sport) : ""}
+        entries={menu ? blockMenuEntries(items, menu.id) : []}
+        onAction={act}
       />
     </div>
   );

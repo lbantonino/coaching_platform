@@ -109,3 +109,78 @@ test.fixme("saisie incomprise : message, la fiche reste ouverte", async ({ page 
   await expect(page.getByRole("alert")).toContainText("Allure non comprise");
   await expect(page.getByRole("dialog", { name: "Cible" })).toBeVisible();
 });
+
+// --- Ajouter des blocs et le menu d'un bloc (Tâche 8) ---------------------------------------------
+test.fixme("répétition puis étape dedans", async ({ page }, testInfo) => {
+  // page branchée à la Tâche 10
+  await openRunningSession(page, testInfo.project.name === "telephone");
+  const before = await page.locator("[data-block]").count();
+  await page.getByRole("button", { name: "Répétition", exact: true }).click();
+  // La répétition (400 m + récup) arrive à la fin : 3 blocs de plus.
+  await expect(page.locator("[data-block]")).toHaveCount(before + 3);
+  await page.getByRole("button", { name: "Ajouter dans la répétition" }).click();
+  await expect(page.getByRole("button", { name: "Les ajouts vont ici" })).toBeVisible();
+  await page.getByRole("button", { name: "Étape", exact: true }).click();
+  const repeat = page.locator("[data-block]").filter({ hasText: "Répéter" }).last();
+  await expect(repeat.locator("[data-block]")).toHaveCount(3);
+});
+
+test.fixme("dupliquer puis supprimer, Annuler", async ({ page }, testInfo) => {
+  // page branchée à la Tâche 10
+  await openRunningSession(page, testInfo.project.name === "telephone");
+  const before = await page.locator("[data-block]").count();
+  await page
+    .getByRole("button", { name: /^Actions : / })
+    .first()
+    .click();
+  await page.getByRole("button", { name: "Dupliquer" }).click();
+  await expect(page.locator("[data-block]")).toHaveCount(before + 1);
+  await page
+    .getByRole("button", { name: /^Actions : / })
+    .first()
+    .click();
+  await page.getByRole("button", { name: "Supprimer" }).click();
+  await expect(page.locator("[data-block]")).toHaveCount(before);
+  await page.getByRole("button", { name: "Annuler" }).click();
+  await expect(page.locator("[data-block]")).toHaveCount(before + 1);
+});
+
+test.fixme("superset avec le suivant", async ({ page }, testInfo) => {
+  // page branchée à la Tâche 10
+  await openSession(page, STRENGTH_TEMPLATE, testInfo.project.name === "telephone", "Force");
+  await page.getByRole("button", { name: "Exercice", exact: true }).click();
+  await page.getByRole("searchbox").fill("Pompes test");
+  await page.getByRole("button", { name: /Ajouter « Pompes test » sans fiche/ }).click();
+  await page.getByRole("searchbox").fill("Tractions test");
+  await page.getByRole("button", { name: /Ajouter « Tractions test » sans fiche/ }).click();
+  await page.getByRole("button", { name: /^Ajouter \(2\)/ }).click();
+  await page.getByRole("button", { name: "Actions : Pompes test" }).click();
+  await page.getByRole("button", { name: "Superset avec le suivant" }).click();
+  const superset = page.locator("[data-block]").filter({ hasText: "Superset" }).last();
+  await expect(superset).toContainText("Pompes test");
+  await expect(superset).toContainText("Tractions test");
+  await expect(superset.getByRole("button", { name: /^Séries : 3/ })).toBeVisible();
+});
+
+test.fixme("station Sled push depuis Plus de blocs", async ({ page }, testInfo) => {
+  // page branchée à la Tâche 10
+  await openRunningSession(page, testInfo.project.name === "telephone");
+  await page.getByRole("button", { name: "Plus de blocs" }).click();
+  await page.getByRole("button", { name: /^Sled push/ }).click();
+  const station = page.locator("[data-block]").last();
+  await expect(station).toContainText("Sled push");
+  await expect(station).toContainText("Station Hyrox");
+  await expect(station).toContainText("50 m");
+  await expect(station.getByRole("button", { name: /^Poids : officiel/ })).toBeVisible();
+});
+
+test.fixme("autre sport : Padel", async ({ page }, testInfo) => {
+  // page branchée à la Tâche 10
+  await openRunningSession(page, testInfo.project.name === "telephone");
+  await page.getByRole("button", { name: "Plus de blocs" }).click();
+  await page.getByPlaceholder("Un autre sport, ex. Padel").fill("Padel");
+  await page.getByRole("button", { name: "Ajouter", exact: true }).click();
+  const padel = page.locator("[data-block]").last();
+  await expect(padel).toContainText("Padel");
+  await expect(padel).toContainText("Autre sport");
+});

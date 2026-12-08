@@ -3,9 +3,11 @@
 import {
   AlignLeft,
   ChevronDown,
+  CornerDownRight,
   Ellipsis,
   GripVertical,
   Link2,
+  Plus,
   Repeat,
   RotateCw,
   Timer,
@@ -54,8 +56,13 @@ export type RowContext = {
   level: number;
   readOnly: boolean;
   onEdit: (id: string, field: FieldKey) => void;
-  // Menu « ⋯ » d'un bloc (Tâche 8) ; absent, le bouton est là mais ne fait rien.
+  // Menu « ⋯ » d'un bloc.
   onMenu?: (id: string) => void;
+  // Nom d'un exercice touché : le sélecteur de la Bibliothèque (sinon la fiche « Exercice »).
+  onRename?: (id: string) => void;
+  // Le groupe où vont les ajouts (« Les ajouts vont ici »), et le bouton qui y entre ou en sort.
+  into?: string | null;
+  onInto?: (id: string) => void;
 };
 
 const ROUND_FORMATS = new Set<Group["format"]>(["superset", "circuit", "emom", "amrap", "fortime"]);
@@ -349,7 +356,9 @@ function ExerciseRow({ exercise, ctx }: { exercise: Exercise; ctx: RowContext })
           <NameButton
             name={exercise.name}
             readOnly={ctx.readOnly}
-            onEdit={() => ctx.onEdit(exercise.id, "name")}
+            onEdit={() =>
+              ctx.onRename ? ctx.onRename(exercise.id) : ctx.onEdit(exercise.id, "name")
+            }
           />
         </div>
         <Columns block={exercise} columns={columns} ctx={ctx} estimate={null} />
@@ -511,10 +520,17 @@ function GroupRow({ group, ctx }: { group: Group; ctx: RowContext }) {
     inRounds: ROUND_FORMATS.has(group.format),
     level: ctx.level + 1,
   };
+  const into = ctx.into === group.id;
+  const addLabel =
+    group.format === "repeat"
+      ? "Ajouter dans la répétition"
+      : group.format === "superset"
+        ? "Ajouter un exercice"
+        : "Ajouter dans ce bloc";
   return (
     <div
       data-block={group.id}
-      className={`relative flex min-w-0 flex-col gap-2 overflow-hidden rounded-[14px] pt-2.5 pr-1.5 pb-2 pl-5 ${groupSurface(ctx.level)}`}
+      className={`relative flex min-w-0 flex-col gap-2 overflow-hidden rounded-[14px] pt-2.5 pr-1.5 pb-2 pl-5 ${groupSurface(ctx.level)} ${into ? "shadow-[inset_0_0_0_1.5px_var(--violet-ring)]" : ""}`}
     >
       <span aria-hidden className={`absolute inset-y-0 left-0 w-1 ${bar}`} />
       <div className="flex min-w-0 items-center gap-1.5">
@@ -522,6 +538,21 @@ function GroupRow({ group, ctx }: { group: Group; ctx: RowContext }) {
         <RowActions id={group.id} name={name} ctx={ctx} />
       </div>
       <BlockList items={group.items} ctx={inner} />
+      {!ctx.readOnly && ctx.onInto ? (
+        <button
+          type="button"
+          aria-pressed={into}
+          onClick={() => ctx.onInto?.(group.id)}
+          className={`-ml-1 inline-flex h-11 items-center gap-[5px] self-start rounded-[8px] px-2 text-[12.5px] font-semibold transition-[background-color,color,scale] duration-150 active:scale-[0.97] @lg:h-[30px] ${into ? "bg-violet-soft text-violet-text" : "text-muted hover:bg-violet-soft hover:text-violet-text"}`}
+        >
+          {into ? (
+            <CornerDownRight aria-hidden size={14} strokeWidth={2.2} />
+          ) : (
+            <Plus aria-hidden size={14} strokeWidth={2.2} />
+          )}
+          {into ? "Les ajouts vont ici" : addLabel}
+        </button>
+      ) : null}
     </div>
   );
 }

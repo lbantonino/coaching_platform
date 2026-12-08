@@ -77,12 +77,8 @@ import { programHref, sessionHref } from "./links";
 import { SaveState, useSafeLeave } from "./safe-leave";
 import { RunningList, type AthleteAims } from "./running-parts";
 import { HyroxList, SimulationSheet, type HyroxAthlete } from "./hyrox-parts";
-import {
-  ExercisePickerSheet,
-  StrengthList,
-  type LibraryChoice,
-  type StrengthAthlete,
-} from "./strength-parts";
+import { ExercisePickerSheet } from "../_blocs/exercise-picker";
+import { StrengthList, type LibraryChoice, type StrengthAthlete } from "./strength-parts";
 
 // Éditeur d'une séance du programme (04 à 06, tronc commun SESSION_EDITOR_SHELL, D-157). La séance
 // vit dans le brouillon du programme : chaque modification l'enregistre (même fournisseur d'état que
