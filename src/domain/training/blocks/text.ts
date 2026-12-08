@@ -74,7 +74,9 @@ export function targetText(target: Target): string {
     case "vma":
       return `${range(target.from, target.to)} % VMA`;
     case "ftp":
-      return `${range(target.from, target.to)} % FTP`;
+      return target.watts
+        ? `${range(target.from, target.to)} % FTP · ${range(target.watts.from, target.watts.to)} W`
+        : `${range(target.from, target.to)} % FTP`;
     case "watts":
       return `${range(target.from, target.to)} W`;
     case "rpe":

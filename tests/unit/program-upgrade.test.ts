@@ -6,6 +6,7 @@ import {
   pickCurrentProgram,
   programListStatus,
 } from "@/domain/training/program-status";
+import { buildPublication } from "@/domain/training/program-publication";
 import { adaptSession, draftFromPublication, resizePlan } from "@/domain/training/program-upgrade";
 
 import { draft, runningSession, v2 } from "./fixtures/program-v2";
@@ -85,6 +86,34 @@ describe("draftFromPublication (programme publié avant l'éditeur)", () => {
       time: "07:00",
     });
     expect(result?.weeks[1]?.sessions[0]?.withCoach?.date).toBe("2026-11-03");
+  });
+  it("draftFromPublication garde une séance v3", () => {
+    const publication = buildPublication(
+      draft({
+        phases: [],
+        weeks: [{ index: 1, light: false, scheduling: "ordered", sessions: [runningSession()] }],
+      }),
+      {
+        hrMax: 192,
+        maxByExercise: new Map(),
+        hyroxDivision: null,
+        sex: null,
+      },
+    );
+    const [published] = publication.sessions;
+    expect(published!.content.schemaVersion).toBe(3);
+    const result = draftFromPublication({
+      ...source,
+      program: { ...source.program, weeksCount: 1 },
+      snapshot: publication.snapshot,
+      sessions: [{ key: "w1", weekIndex: 1, slotIndex: 1, json: published!.content }],
+    });
+    expect(result).not.toBeNull();
+    const session = result!.weeks[0]!.sessions[0]!;
+    // Le contenu en blocs, déjà figé (Z2 · 129–142 bpm), revient tel quel dans le brouillon.
+    expect(session.content).toEqual(published!.content.content);
+    expect(session).not.toHaveProperty("schemaVersion");
+    expect(session.key).toBe("w1");
   });
   it("renvoie null plutôt que de perdre une séance illisible", () => {
     expect(

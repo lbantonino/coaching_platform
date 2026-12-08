@@ -1,7 +1,13 @@
-import { eachBlock } from "./blocks/schema";
-import { isBlocksContent, v2Content } from "./blocks/session";
-import { hrZoneRange, kgFromPercent, type OneRepMax } from "./aims";
-import { officialLoadKg, type AthleteSex } from "./hyrox-official";
+import { freezeBlocks } from "./blocks/freeze";
+import { blocksOfSession } from "./blocks/from-v2";
+import {
+  BLOCK_LIMITS,
+  blocksContentSchema,
+  eachBlock,
+  type SessionContentV3,
+} from "./blocks/schema";
+import type { OneRepMax } from "./aims";
+import type { AthleteSex } from "./hyrox-official";
 import { BLANK_EXERCISE_NAME, BLANK_SESSION_TITLE } from "./plan-edit";
 import { planSessions, weekName, type HyroxDivision, type ProgramDraft } from "./program-plan";
 import {
@@ -11,17 +17,7 @@ import {
   sessionDay,
   weekMonday,
 } from "./scheduling";
-import type {
-  AnySessionContent,
-  HyroxContent,
-  PublishedSession,
-  RunningContent,
-  SessionContent,
-  SessionDraft,
-  StrengthContent,
-  StrengthExercise,
-  Weekday,
-} from "./session-v2";
+import type { PublishedSessionV3, SessionDraft, Weekday } from "./session-v2";
 
 // Publier un brouillon (08) : règles PURES, testées par Vitest. La fonction SQL publish_program
 // enregistre ce que construit buildPublication, dans une seule transaction.
@@ -29,6 +25,8 @@ import type {
 // Ce qu'on sait du sportif pour calculer les valeurs (D-153).
 export type AimContext = {
   hrMax: number | null;
+  // VMA en km/h : figer une cible en % de VMA en allure. Facultative comme la FTP.
+  vmaKmh?: number | null;
   // FTP vélo en watts (dernier repère « FTP ») : figer une cible vélo en % FTP. Facultatif : les
   // contextes sans vélo (tests, anciens appels) n'ont pas à la fournir.
   ftpWatts?: number | null;
@@ -39,91 +37,8 @@ export type AimContext = {
 };
 
 // ---------------------------------------------------------------------------
-// Figer les valeurs calculées. Allure et FC : la valeur du brouillon (ce que le coach a vu) ; si elle
-// manque, on la calcule. % du max : les kg manquants sont calculés depuis le max. Charges officielles :
-// TOUJOURS recalculées depuis la division (c'est le sens de « officielles »).
+// Figer les valeurs calculées : voir blocks/freeze.ts (FC, % du max, charges officielles, FTP, VMA).
 // ---------------------------------------------------------------------------
-function freezeRunning(content: RunningContent, ctx: AimContext): RunningContent {
-  return {
-    ...content,
-    items: content.items.map((item) => {
-      const fix = (step: Extract<RunningContent["items"][number], { kind: "step" }>) => {
-        if (step.target?.kind !== "hr" || step.target.bpmFrom !== undefined || ctx.hrMax === null)
-          return step;
-        const range = hrZoneRange(ctx.hrMax, step.target.zone);
-        return range ? { ...step, target: { ...step.target, ...range } } : step;
-      };
-      if (item.kind === "step") return fix(item);
-      if (item.kind === "repeat") return { ...item, steps: item.steps.map(fix) };
-      return item;
-    }),
-  };
-}
-
-function freezeExercise(exercise: StrengthExercise, ctx: AimContext): StrengthExercise {
-  if (exercise.loadMode !== "pct") return exercise;
-  const max = exercise.exerciseId ? ctx.maxByExercise.get(exercise.exerciseId) : undefined;
-  if (!max) return exercise;
-  return {
-    ...exercise,
-    sets: exercise.sets.map((set) =>
-      // Toujours depuis le max du jour de la publication (BR-14) : des kg gardés dans le brouillon
-      // dateraient d'un ancien max.
-      set.pct !== undefined ? { ...set, kg: kgFromPercent(max.kg, set.pct) } : set,
-    ),
-  };
-}
-
-function freezeStrength(content: StrengthContent, ctx: AimContext): StrengthContent {
-  return {
-    ...content,
-    items: content.items.map((item) => {
-      if (item.kind === "exercise") return freezeExercise(item, ctx);
-      if (item.kind === "superset" || item.kind === "emom") {
-        return {
-          ...item,
-          exercises: item.exercises.map((exercise) => freezeExercise(exercise, ctx)),
-        };
-      }
-      return item;
-    }),
-  };
-}
-
-function freezeHyrox(content: HyroxContent, ctx: AimContext): HyroxContent {
-  return {
-    ...content,
-    items: content.items.map((item) => {
-      if (item.kind !== "block") return item;
-      return {
-        ...item,
-        lines: item.lines.map((line) => {
-          if (
-            line.kind !== "station" ||
-            line.loadSource !== "official" ||
-            ctx.hyroxDivision === null
-          )
-            return line;
-          const kg = officialLoadKg(line.station, ctx.hyroxDivision, ctx.sex);
-          return kg === null ? line : { ...line, loadKg: kg };
-        }),
-      };
-    }),
-  };
-}
-
-export function freezeContent(content: SessionContent, ctx: AimContext): SessionContent {
-  switch (content.discipline) {
-    case "running":
-      return freezeRunning(content, ctx);
-    case "strength":
-      return freezeStrength(content, ctx);
-    case "hyrox":
-      return freezeHyrox(content, ctx);
-    case "hybrid":
-      return content;
-  }
-}
 
 // ---------------------------------------------------------------------------
 // Construire la version publiée : la photo du programme et une ligne par séance, numérotée dans
@@ -135,7 +50,7 @@ export type PublicationSession = {
   slotIndex: number;
   plannedDate?: string;
   plannedTime?: string;
-  content: PublishedSession;
+  content: PublishedSessionV3;
 };
 
 export type Publication = {
@@ -147,18 +62,15 @@ export type Publication = {
   sessions: PublicationSession[];
 };
 
-function publishedSession(session: SessionDraft, ctx: AimContext): PublishedSession {
-  const content = v2Content(session.content);
-  // Tranche 2 : la publication en blocs arrive à la tâche 6 ; d'ici là, validateForPublish refuse.
-  if (!content) throw new Error("Séance en blocs : publication pas encore prise en charge.");
+// Toute publication est au format en blocs (v3) : une séance v2 du brouillon y passe sans perte,
+// l'objectif et le conseil devenant les blocs texte « Objectif » et « Conseil ».
+function publishedSession(session: SessionDraft, ctx: AimContext): PublishedSessionV3 {
   return {
-    schemaVersion: 2,
+    schemaVersion: 3,
     title: session.title,
     sessionType: session.sessionType,
     durationMinutes: session.durationMinutes,
-    ...(session.objective ? { objective: session.objective } : {}),
-    ...(session.coachTip ? { coachTip: session.coachTip } : {}),
-    content: freezeContent(content, ctx),
+    content: freezeBlocks(blocksOfSession(session), ctx),
     ...(session.fixedDay ? { fixedDay: session.fixedDay } : {}),
     ...(session.fixedTime ? { fixedTime: session.fixedTime } : {}),
     ...(session.moment ? { moment: session.moment } : {}),
@@ -193,7 +105,7 @@ export function buildPublication(draft: ProgramDraft, ctx: AimContext): Publicat
     startDate: draft.startDate,
     weeksCount: draft.weeks.length,
     snapshot: {
-      schemaVersion: 2,
+      schemaVersion: 3,
       title: draft.title,
       discipline: draft.discipline,
       startDate: draft.startDate,
@@ -231,7 +143,8 @@ export type PublishIssue = {
     | "coach_session_missing"
     | "coach_date_mismatch"
     | "incomplete_session"
-    | "blocks_not_publishable";
+    | "empty_session"
+    | "invalid_session";
   message: string;
   weekIndex?: number;
   sessionKey?: string;
@@ -252,7 +165,8 @@ const ISSUE_GROUPS: Record<PublishIssue["code"], (count: number) => string> = {
   coach_session_missing: (n) => `${n} rendez-vous du coach n'existent plus.`,
   coach_date_mismatch: (n) => `${n} rendez-vous du coach hors de leur semaine.`,
   incomplete_session: (n) => `${n} séances à compléter.`,
-  blocks_not_publishable: (n) => `${n} séances en blocs ne se publient pas encore.`,
+  empty_session: (n) => `${n} séances vides.`,
+  invalid_session: (n) => `${n} séances trop longues pour être publiées.`,
 };
 
 export function groupPublishIssues(issues: PublishIssue[]): PublishIssue[] {
@@ -284,26 +198,32 @@ const addDays = (isoDate: string, days: number) => {
   return date.toISOString().slice(0, 10);
 };
 
-function strengthExercises(content: StrengthContent): StrengthExercise[] {
-  return content.items.flatMap((item) =>
-    item.kind === "exercise"
-      ? [item]
-      : item.kind === "superset" || item.kind === "emom"
-        ? item.exercises
-        : [],
-  );
-}
-
-// Un exercice « Exercice à choisir » jamais relié à la Bibliothèque, dans une séance en blocs.
-function hasBlankExercise(content: AnySessionContent): boolean {
-  if (!isBlocksContent(content)) return false;
-  let blank = false;
+// Ce qu'une séance en blocs demande au sportif pour être figée : un exercice « Exercice à choisir »,
+// un % sans max, une charge officielle, une zone de FC sans plage en bpm.
+function blocksNeeds(content: SessionContentV3, ctx: AimContext) {
+  const needs = { blankExercise: false, pctWithoutMax: false, official: false, hrZone: false };
   eachBlock(content.items, (block) => {
-    if (block.t === "exercise" && block.name === BLANK_EXERCISE_NAME && !block.exerciseId) {
-      blank = true;
+    if (block.t === "exercise") {
+      if (block.name === BLANK_EXERCISE_NAME && !block.exerciseId) needs.blankExercise = true;
+      if (
+        block.loadMode === "pct" &&
+        (!block.exerciseId || !ctx.maxByExercise.has(block.exerciseId))
+      ) {
+        needs.pctWithoutMax = true;
+      }
+    }
+    if (block.t === "step") {
+      if (block.load?.type === "official" && block.station) needs.official = true;
+      if (
+        block.target?.type === "hr" &&
+        block.target.zone !== undefined &&
+        block.target.bpmFrom === undefined
+      ) {
+        needs.hrZone = true;
+      }
     }
   });
-  return blank;
+  return needs;
 }
 
 export function validateForPublish(draft: ProgramDraft, ctx: PublishContext): PublishIssue[] {
@@ -381,78 +301,65 @@ export function validateForPublish(draft: ProgramDraft, ctx: PublishContext): Pu
         });
       }
     }
+    // Toute séance se publie en blocs : les vérifications portent sur sa forme en blocs.
+    const content = blocksOfSession(session);
+    const needs = blocksNeeds(content, ctx);
     // Revue MVP du 13/11 (C24) : une séance ajoutée puis jamais remplie part telle quelle chez le
     // sportif (« Nouvelle séance », « Exercice à choisir »).
-    const v2 = v2Content(session.content);
-    const blankExercise = v2
-      ? v2.discipline === "strength" &&
-        strengthExercises(v2).some(
-          (exercise) => exercise.name === BLANK_EXERCISE_NAME && !exercise.exerciseId,
-        )
-      : hasBlankExercise(session.content);
-    if (session.title === BLANK_SESSION_TITLE || blankExercise) {
+    if (session.title === BLANK_SESSION_TITLE || needs.blankExercise) {
       issues.push({
         level: "warning",
         code: "incomplete_session",
         ...where,
-        message: `${label} : séance à compléter${blankExercise ? " (exercice à choisir)" : ""}.`,
+        message: `${label} : séance à compléter${needs.blankExercise ? " (exercice à choisir)" : ""}.`,
       });
     }
-    if (!v2) {
+    if (content.items.length === 0) {
       issues.push({
         level: "blocking",
-        code: "blocks_not_publishable",
+        code: "empty_session",
         ...where,
-        message: `${label} : séance au nouveau format en blocs, publication bientôt disponible.`,
+        message: `La séance « ${session.title} » (semaine ${week.index}) est vide.`,
       });
       continue;
     }
-    const content = v2;
-    if (content.discipline === "strength") {
-      const missing = strengthExercises(content).some(
-        (exercise) =>
-          exercise.loadMode === "pct" &&
-          (!exercise.exerciseId || !ctx.maxByExercise.has(exercise.exerciseId)),
-      );
-      if (missing) {
-        issues.push({
-          level: "warning",
-          code: "pct_without_max",
-          ...where,
-          message: `${label} : un % sans max connu (les kg ne sont pas calculés).`,
-        });
-      }
+    // Une ancienne séance (v2) peut dépasser les plafonds des blocs : publiée telle quelle, elle
+    // disparaîtrait de la fiche du sportif et du PDF (lecture validée). On la bloque plutôt.
+    if (!blocksContentSchema.safeParse(content).success) {
+      issues.push({
+        level: "blocking",
+        code: "invalid_session",
+        ...where,
+        message: `${label} : séance trop longue pour être publiée (au plus ${BLOCK_LIMITS.top} blocs, ${BLOCK_LIMITS.total} en tout) : raccourcis-la.`,
+      });
+      continue;
     }
-    if (content.discipline === "hyrox") {
-      const official = content.items.some(
-        (item) =>
-          item.kind === "block" &&
-          item.lines.some((line) => line.kind === "station" && line.loadSource === "official"),
-      );
-      const known =
-        ctx.hyroxDivision !== null &&
-        (ctx.hyroxDivision !== "relay" || ctx.sex === "female" || ctx.sex === "male");
-      if (official && !known) {
-        issues.push({
-          level: "warning",
-          code: "official_without_division",
-          ...where,
-          message: `${label} : charges officielles sans division Hyrox connue.`,
-        });
-      }
+    if (needs.pctWithoutMax) {
+      issues.push({
+        level: "warning",
+        code: "pct_without_max",
+        ...where,
+        message: `${label} : un % sans max connu (les kg ne sont pas calculés).`,
+      });
     }
-    if (content.discipline === "running" && ctx.hrMax === null) {
-      const steps = content.items.flatMap((item) =>
-        item.kind === "step" ? [item] : item.kind === "repeat" ? item.steps : [],
-      );
-      if (steps.some((step) => step.target?.kind === "hr" && step.target.bpmFrom === undefined)) {
-        issues.push({
-          level: "warning",
-          code: "hr_without_max",
-          ...where,
-          message: `${label} : zone de FC sans plage en bpm (FC max inconnue).`,
-        });
-      }
+    const division = content.hyroxDivision ?? ctx.hyroxDivision;
+    const known =
+      division !== null && (division !== "relay" || ctx.sex === "female" || ctx.sex === "male");
+    if (needs.official && !known) {
+      issues.push({
+        level: "warning",
+        code: "official_without_division",
+        ...where,
+        message: `${label} : charges officielles sans division Hyrox connue.`,
+      });
+    }
+    if (needs.hrZone && ctx.hrMax === null) {
+      issues.push({
+        level: "warning",
+        code: "hr_without_max",
+        ...where,
+        message: `${label} : zone de FC sans plage en bpm (FC max inconnue).`,
+      });
     }
   }
   return issues;

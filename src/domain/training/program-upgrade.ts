@@ -14,6 +14,7 @@ import { detachCoach, plannedDate, weekdayOf, weekMonday } from "./scheduling";
 import {
   MAX_SESSIONS_PER_WEEK,
   publishedSessionSchema,
+  publishedSessionV3Schema,
   type AnySessionContent,
   type SessionDraft,
 } from "./session-v2";
@@ -140,10 +141,18 @@ export function draftFromPublication(source: PublicationSource): ProgramDraft | 
     const week = weeks[row.weekIndex - 1];
     if (!week) return null;
     let session: SessionDraft | null = null;
-    const v2 = publishedSessionSchema.safeParse(row.json);
-    if (v2.success) {
-      // La version figée devient une séance du brouillon : même contenu, sans le numéro de schéma.
-      session = { ...v2.data, schemaVersion: undefined, key: row.key } as SessionDraft;
+    const stored = (row.json as { schemaVersion?: unknown } | null)?.schemaVersion;
+    const published =
+      stored === 3
+        ? publishedSessionV3Schema.safeParse(row.json)
+        : publishedSessionSchema.safeParse(row.json);
+    if (published.success) {
+      // La version figée devient une séance du brouillon : même contenu (en blocs pour une v3, valeurs
+      // du sportif comprises). Le numéro de schéma, inconnu du brouillon, est retiré par
+      // programDraftSchema plus bas.
+      session = { ...published.data, key: row.key } as SessionDraft;
+    } else if (stored !== undefined) {
+      return null;
     } else {
       const v1 = parseProgramSession(row.json);
       if (!v1) return null;

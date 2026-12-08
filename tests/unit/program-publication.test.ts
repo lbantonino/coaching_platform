@@ -6,7 +6,11 @@ import {
   validateForPublish,
   type PublishContext,
 } from "@/domain/training/program-publication";
-import { publishedSessionSchema } from "@/domain/training/session-v2";
+import { findBlock } from "@/domain/training/blocks/edit";
+import { blocksOfSession } from "@/domain/training/blocks/from-v2";
+import { BLANK_EXERCISE_NAME } from "@/domain/training/plan-edit";
+import type { SessionDraft } from "@/domain/training/session-v2";
+import { publishedSessionV3Schema } from "@/domain/training/session-v2";
 
 import { draft, hyroxSession, runningSession, strengthSession } from "./fixtures/program-v2";
 
@@ -23,6 +27,43 @@ const context = (overrides: Partial<PublishContext> = {}): PublishContext => ({
   coachSessionIds: new Set([COACH]),
   ...overrides,
 });
+
+const lea = () => context({ ftpWatts: 250, vmaKmh: 16 });
+const sansSportif = () =>
+  context({ hrMax: null, maxByExercise: new Map(), hyroxDivision: null, sex: null });
+
+const oneWeek = (sessions: SessionDraft[]) =>
+  draft({ phases: [], weeks: [{ index: 1, light: false, scheduling: "ordered", sessions }] });
+
+// Séance en blocs : vélo à 80–86 % FTP.
+const cycling: SessionDraft = {
+  key: "s-bike",
+  title: "Vélo tempo",
+  sessionType: "Tempo",
+  durationMinutes: 60,
+  athleteCanMove: false,
+  content: {
+    format: "blocks",
+    sport: "cycling",
+    items: [
+      {
+        id: "bk1",
+        t: "step",
+        role: "work",
+        measure: { type: "time", seconds: 1200 },
+        target: { type: "ftp", from: 80, to: 86 },
+      },
+    ],
+  },
+};
+const vide: SessionDraft = {
+  key: "s-vide",
+  title: "Séance 1",
+  sessionType: "Séance",
+  durationMinutes: 30,
+  athleteCanMove: false,
+  content: { format: "blocks", sport: "running", items: [] },
+};
 
 describe("buildPublication (la version figée)", () => {
   it("numérote les séances dans l'ordre des jours et les date en jours fixes", () => {
@@ -86,27 +127,22 @@ describe("buildPublication (la version figée)", () => {
     );
     const [strength, hyrox, running] = publication.sessions.map((s) => s.content);
     for (const content of [strength, hyrox, running])
-      expect(publishedSessionSchema.safeParse(content).success).toBe(true);
+      expect(publishedSessionV3Schema.safeParse(content).success).toBe(true);
 
-    const squat =
-      strength?.content.discipline === "strength" ? strength.content.items[0] : undefined;
-    expect(squat?.kind === "exercise" ? squat.sets.map((set) => set.kg) : []).toEqual([20, 56, 56]);
-    const sled =
-      hyrox?.content.discipline === "hyrox" && hyrox.content.items[0]?.kind === "block"
-        ? hyrox.content.items[0].lines[1]
-        : undefined;
-    expect(sled?.kind === "station" ? sled.loadKg : null).toBe(102);
-    const cooldown =
-      running?.content.discipline === "running" ? running.content.items[2] : undefined;
-    expect(cooldown?.kind === "step" ? cooldown.target : null).toEqual({
-      kind: "hr",
+    const squat = findBlock(strength!.content.items, "x1");
+    expect(squat?.t === "exercise" ? squat.sets.map((set) => set.kg) : []).toEqual([20, 56, 56]);
+    const sled = findBlock(hyrox!.content.items, "l2");
+    expect(sled?.t === "step" ? sled.load : null).toEqual({ type: "official", kg: 102 });
+    const cooldown = findBlock(running!.content.items, "c1");
+    expect(cooldown?.t === "step" ? cooldown.target : null).toEqual({
+      type: "hr",
       zone: 2,
       bpmFrom: 129,
       bpmTo: 142,
     });
 
     expect(publication.snapshot).toMatchObject({
-      schemaVersion: 2,
+      schemaVersion: 3,
       weeksCount: 3,
       weeks: [
         { index: 1, label: "Base" },
@@ -137,10 +173,9 @@ describe("buildPublication (la version figée)", () => {
       }),
       context(),
     );
-    const published = publication.sessions[0]?.content.content;
-    const first = published?.discipline === "strength" ? published.items[0] : undefined;
+    const first = findBlock(publication.sessions[0]!.content.content.items, "x1");
     // Max 80 kg : 70 % = 56 kg ; l'échauffement en kg garde ses 20 kg.
-    expect(first?.kind === "exercise" ? first.sets.map((set) => set.kg) : []).toEqual([20, 56, 56]);
+    expect(first?.t === "exercise" ? first.sets.map((set) => set.kg) : []).toEqual([20, 56, 56]);
   });
   it("sans max connu, le % reste sans kg ; sans division, pas de charge officielle", () => {
     const publication = buildPublication(
@@ -158,14 +193,28 @@ describe("buildPublication (la version figée)", () => {
       context({ maxByExercise: new Map(), hyroxDivision: null }),
     );
     const [strength, hyrox] = publication.sessions.map((s) => s.content);
-    const squat =
-      strength?.content.discipline === "strength" ? strength.content.items[0] : undefined;
-    expect(squat?.kind === "exercise" ? squat.sets[1]?.kg : 0).toBeUndefined();
-    const sled =
-      hyrox?.content.discipline === "hyrox" && hyrox.content.items[0]?.kind === "block"
-        ? hyrox.content.items[0].lines[1]
-        : undefined;
-    expect(sled?.kind === "station" ? sled.loadKg : 0).toBeUndefined();
+    const squat = findBlock(strength!.content.items, "x1");
+    expect(squat?.t === "exercise" ? squat.sets[1]?.kg : 0).toBeUndefined();
+    const sled = findBlock(hyrox!.content.items, "l2");
+    expect(sled?.t === "step" ? sled.load : null).toEqual({ type: "official" });
+  });
+  it("un brouillon mêlé se publie en v3", () => {
+    const publication = buildPublication(oneWeek([runningSession(), cycling]), lea());
+    expect(publication.sessions.map((s) => s.content.schemaVersion)).toEqual([3, 3]);
+    for (const session of publication.sessions)
+      expect(publishedSessionV3Schema.safeParse(session.content).success).toBe(true);
+    expect(publication.snapshot.schemaVersion).toBe(3);
+    const bike = findBlock(publication.sessions[1]!.content.content.items, "bk1");
+    expect(bike?.t === "step" ? bike.target : null).toMatchObject({
+      watts: { from: 200, to: 215 },
+    });
+  });
+  it("rien ne se perd à la publication d'une v2 : objectif et conseil deviennent des blocs", () => {
+    const running = runningSession();
+    const [published] = buildPublication(oneWeek([running]), sansSportif()).sessions;
+    expect(published!.content.content).toEqual(blocksOfSession(running));
+    expect(published!.content).not.toHaveProperty("objective");
+    expect(published!.content).not.toHaveProperty("coachTip");
   });
 });
 
@@ -250,5 +299,61 @@ describe("validateForPublish (fenêtre 08)", () => {
       context({ otherPublished: [{ title: "Bloc 1", startDate: "2026-10-19", weeksCount: 4 }] }),
     );
     expect(issues.some((issue) => issue.code === "overlap")).toBe(false);
+  });
+  it("séance vide refusée", () => {
+    const issues = validateForPublish(oneWeek([vide]), context());
+    expect(issues).toContainEqual(
+      expect.objectContaining({
+        level: "blocking",
+        code: "empty_session",
+        message: "La séance « Séance 1 » (semaine 1) est vide.",
+      }),
+    );
+  });
+  it("« Exercice à choisir » toujours signalé en v3", () => {
+    const blank = {
+      ...vide,
+      title: "Jambes",
+      content: {
+        format: "blocks" as const,
+        sport: "strength" as const,
+        items: [
+          {
+            id: "bx1",
+            t: "exercise" as const,
+            name: BLANK_EXERCISE_NAME,
+            loadMode: "kg" as const,
+            sets: [{ type: "normal" as const, repsMin: 10 }],
+          },
+        ],
+      },
+    };
+    const issues = validateForPublish(oneWeek([blank]), context());
+    expect(issues).toContainEqual(
+      expect.objectContaining({
+        code: "incomplete_session",
+        message: "Semaine 1 · Jambes : séance à compléter (exercice à choisir).",
+      }),
+    );
+    expect(issues.some((issue) => issue.level === "blocking")).toBe(false);
+  });
+  it("une séance en blocs se publie : plus de blocage « nouveau format »", () => {
+    const issues = validateForPublish(oneWeek([cycling]), lea());
+    expect(issues.filter((issue) => issue.level === "blocking")).toEqual([]);
+  });
+  it("une séance trop longue pour le format en blocs est bloquée plutôt que perdue", () => {
+    const steps = Array.from({ length: 41 }, (_, i) => ({
+      id: `t${i}`,
+      kind: "text" as const,
+      title: `Bloc ${i + 1}`,
+      lines: ["Course facile"],
+    }));
+    const long = runningSession({
+      content: { discipline: "running", items: steps.slice(0, 40) },
+    });
+    const issues = validateForPublish(oneWeek([long]), context());
+    expect(issues).toContainEqual(
+      expect.objectContaining({ level: "blocking", code: "invalid_session" }),
+    );
   });
 });

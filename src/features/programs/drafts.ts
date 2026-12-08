@@ -116,6 +116,7 @@ export async function loadAthleteContext(
 export function aimContext(athlete: AthleteContext, draft: ProgramDraft): AimContext {
   return {
     hrMax: athlete.hrMax,
+    vmaKmh: athlete.vmaKmh,
     ftpWatts: athlete.ftpWatts,
     maxByExercise: athlete.maxByExercise,
     hyroxDivision: draft.goal?.hyroxDivision ?? athlete.defaultHyroxDivision,

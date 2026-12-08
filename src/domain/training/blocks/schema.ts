@@ -122,6 +122,13 @@ export const targetSchema = z.discriminatedUnion("type", [
       type: z.literal("ftp"),
       from: z.number().min(30).max(200),
       to: z.number().min(30).max(200),
+      // Watts calculés depuis la FTP du sportif (figés à la publication).
+      watts: z
+        .object({
+          from: z.number().int().min(1).max(2000),
+          to: z.number().int().min(1).max(2000),
+        })
+        .optional(),
     })
     .refine((t) => t.from <= t.to, ordered),
   z

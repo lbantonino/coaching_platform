@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 
 import { parseProgramSession, upgradeV1Session } from "@/domain/training/program-session";
-import { buildPublication } from "@/domain/training/program-publication";
 import {
   formatClock,
   formatMeters,
@@ -11,10 +10,52 @@ import {
   sessionSteps,
 } from "@/domain/training/session-view";
 
-import { draft, hyroxSession, runningSession, strengthSession, v2 } from "./fixtures/program-v2";
+import { hyroxSession, runningSession, strengthSession, v2 } from "./fixtures/program-v2";
 import { hyrox, running, strength } from "./pdf-fixtures";
 
 const EXERCISE = "8a5f1c3e-3a4b-5c6d-8e9f-0a1b2c3d4e5f";
+
+// Séances publiées en v2 (avant la tranche 2, qui publie en blocs) : les valeurs du sportif y sont
+// figées comme le faisait l'ancienne publication (Women Open : sled push 102 kg ; FC max 192 : Z2
+// = 129-142 bpm). Elles restent en base et doivent rester lisibles.
+function frozenV2Hyrox() {
+  const session = hyroxSession();
+  if (session.content.discipline !== "hyrox") throw new Error("fixture");
+  return {
+    ...session,
+    schemaVersion: 2 as const,
+    content: {
+      ...session.content,
+      items: session.content.items.map((item) =>
+        item.kind === "block"
+          ? {
+              ...item,
+              lines: item.lines.map((line) =>
+                line.kind === "station" ? { ...line, loadKg: 102 } : line,
+              ),
+            }
+          : item,
+      ),
+    },
+  };
+}
+
+function frozenV2Running() {
+  const session = runningSession();
+  if (session.content.discipline !== "running") throw new Error("fixture");
+  return {
+    ...session,
+    schemaVersion: 2 as const,
+    content: {
+      ...session.content,
+      items: session.content.items.map((item) =>
+        item.kind === "step" && item.target?.kind === "hr"
+          ? { ...item, target: { ...item.target, bpmFrom: 129, bpmTo: 142 } }
+          : item,
+      ),
+    },
+  };
+}
 
 describe("formats d'affichage", () => {
   it("écrit les durées, temps cibles et distances comme les écrans", () => {
@@ -61,16 +102,8 @@ describe("sessionSteps (une info par ligne, format de la v1)", () => {
     });
   });
   it("Hyrox : bloc en tours, station avec sa charge une fois figée", () => {
-    const publication = buildPublication(
-      draft({
-        weeks: [{ index: 1, light: false, scheduling: "ordered", sessions: [hyroxSession()] }],
-        phases: [],
-      }),
-      { hrMax: null, maxByExercise: new Map(), hyroxDivision: "women_open", sex: "female" },
-    );
-    const content = publication.sessions[0]?.content;
-    expect(content).toBeDefined();
-    const steps = content ? sessionSteps(content) : [];
+    // Une ANCIENNE publication v2 (avant la tranche 2) : la charge officielle y était figée en kg.
+    const steps = sessionSteps(frozenV2Hyrox());
     expect(steps[0]).toMatchObject({
       title: "Circuit",
       badge: "5 tours",
@@ -85,16 +118,8 @@ describe("sessionSteps (une info par ligne, format de la v1)", () => {
 
 describe("parseProgramSession (v1 et v2)", () => {
   it("lit une séance v2 publiée dans la forme des écrans", () => {
-    const publication = buildPublication(
-      draft({
-        weeks: [{ index: 1, light: false, scheduling: "ordered", sessions: [runningSession()] }],
-        phases: [],
-      }),
-      { hrMax: 192, maxByExercise: new Map(), hyroxDivision: null, sex: null },
-    );
-    const display = parseProgramSession(
-      JSON.parse(JSON.stringify(publication.sessions[0]?.content)),
-    );
+    // Une ANCIENNE publication v2 (avant la tranche 2), telle qu'enregistrée en base.
+    const display = parseProgramSession(JSON.parse(JSON.stringify(frozenV2Running())));
     expect(display).toMatchObject({
       title: "Endurance rapide",
       discipline: "running",
