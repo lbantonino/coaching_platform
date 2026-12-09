@@ -7,6 +7,7 @@ import type { SessionContentV3 } from "@/domain/training/blocks/schema";
 import {
   isBlocksContent,
   sessionDiscipline,
+  sessionFromTemplate,
   templateBlocks,
   toBlocksSession,
 } from "@/domain/training/blocks/session";
@@ -232,5 +233,28 @@ describe("templateBlocks : un modèle de séance copié dans une séance (tranch
     const body = { ...(runningSession() as SessionDraft), content: padel };
     const copy = templateBlocks(body, { sport: "running" });
     expect(copy.items[0]).toMatchObject({ t: "step", sport: "other", name: "Padel" });
+  });
+});
+
+// Relecture finale de la tranche 7 : appliquer un modèle v2 avec objectif à une séance vide posait
+// l'objectif à la fois en bloc texte et dans l'enveloppe ; le PDF l'imprimait deux fois.
+describe("sessionFromTemplate : une séance vide prend un modèle", () => {
+  it("l'objectif et le conseil d'un modèle v2 n'apparaissent qu'une fois", () => {
+    const template = {
+      id: "7c1d2e3f-4a5b-4c6d-8e7f-9a0b1c2d3e4f",
+      version: 2,
+      body: runningSession({ coachTip: "Respire par le nez" }) as SessionDraft,
+    };
+    const empty = {
+      ...toBlocksSession(runningSession() as SessionDraft),
+      content: { format: "blocks", sport: "running", items: [] },
+    } as SessionDraft;
+    const applied = sessionFromTemplate(empty, template, "Endurance rapide");
+    const printed = JSON.stringify(blocksOfSession(applied));
+    const count = (needle: string) => printed.split(needle).length - 1;
+    expect(count("Tenir l'allure 10 km")).toBe(1);
+    expect(count("Respire par le nez")).toBe(1);
+    expect(applied.sourceTemplate).toEqual({ id: template.id, version: 2 });
+    expect(applied.title).toBe("Endurance rapide");
   });
 });

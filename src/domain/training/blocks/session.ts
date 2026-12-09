@@ -64,6 +64,24 @@ export function templateBlocks(
   return { ...content, items: pin(items) };
 }
 
+// Une séance VIDE qui prend un modèle de séance : son titre (déjà coupé à la longueur permise), son
+// type, ses blocs et son origine. L'objectif et le conseil d'un modèle v2 sont déjà des blocs texte
+// (templateBlocks) : jamais aussi dans l'enveloppe, que l'éditeur ne montre pas et que le PDF
+// imprimerait une seconde fois (relecture finale de la tranche 7).
+export function sessionFromTemplate<S extends SessionBody>(
+  session: S,
+  template: { id: string; version: number; body: SessionBody },
+  title: string,
+): S {
+  return {
+    ...session,
+    title,
+    sessionType: template.body.sessionType,
+    content: templateBlocks(template.body),
+    sourceTemplate: { id: template.id, version: template.version },
+  };
+}
+
 // --- En-tête de la séance (tranche 2) -----------------------------------------
 const SPORT_NAME_MAX = 40;
 const plain = (text: string) =>

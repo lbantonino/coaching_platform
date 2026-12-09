@@ -54,24 +54,33 @@ describe("modifier_seance et ajouter_seance en blocs", () => {
     expect(result.lines.join("\n")).toContain("Back squat → Presse à cuisses");
   });
 
-  it("une séance v2 réécrite à l'identique en blocs ne montre aucune fausse différence", () => {
-    const plan = withWeek1([runningSession({ key: "w1-run", durationManual: true })]);
-    const read = weekDetail(plan, [1])[0]!.seances[0]!;
-    const result = applyProgramEdits(plan, [
-      {
-        op: "modifier_seance",
-        cle: "w1-run",
-        seance: {
-          title: read.title,
-          sessionType: read.sessionType,
-          durationMinutes: read.durationMinutes,
-          content: read.content,
+  // Relecture finale : sans durée corrigée à la main. La durée enregistrée d'une séance v2 n'est pas
+  // l'estimation en blocs : une réécriture identique ne doit pas la recalculer.
+  it.each([
+    ["Endurance rapide", runningSession({ key: "w1-x" })],
+    ["Full Body A", strengthSession(SQUAT, { key: "w1-x" })],
+  ])(
+    "une séance v2 réécrite à l'identique en blocs ne montre aucune fausse différence (%s)",
+    (title, session) => {
+      const plan = withWeek1([session]);
+      const read = weekDetail(plan, [1])[0]!.seances[0]!;
+      const result = applyProgramEdits(plan, [
+        {
+          op: "modifier_seance",
+          cle: "w1-x",
+          seance: {
+            title: read.title,
+            sessionType: read.sessionType,
+            durationMinutes: read.durationMinutes,
+            content: read.content,
+          },
         },
-      },
-    ]);
-    if (!result.ok) throw new Error(result.error);
-    expect(result.lines).toEqual(["Semaine 1 · Endurance rapide : inchangée"]);
-  });
+      ]);
+      if (!result.ok) throw new Error(result.error);
+      expect(result.lines).toEqual([`Semaine 1 · ${title} : inchangée`]);
+      expect(sessionOf(result.plan, "w1-x").durationMinutes).toBe(session.durationMinutes);
+    },
+  );
 
   it("une carte en attente avec une séance v2 enregistre des blocs", () => {
     const plan = withWeek1([toBlocksSession(runningSession({ key: "w1-run" }))]);
@@ -145,5 +154,70 @@ describe("objectif et conseil sur la carte", () => {
     ]);
     if (!removed.ok) throw new Error(removed.error);
     expect(removed.lines).toContain("Semaine 1 · Endurance rapide : objectif retiré");
+  });
+});
+
+// Relecture finale de la tranche 7 : ce que Claude écrit entre dans l'éditeur en blocs tel que
+// l'éditeur l'attend (un id par bloc ; objectif et conseil en blocs texte, jamais dans l'enveloppe).
+describe("relecture finale : la séance écrite par Claude", () => {
+  const text = (id: string, line: string) => ({ id, t: "text" as const, lines: [line] });
+  const ids = (content: SessionContentV3) => {
+    const out: string[] = [];
+    const walk = (items: SessionContentV3["items"]) =>
+      items.forEach((block) => {
+        out.push(block.id);
+        if (block.t === "group") walk(block.items);
+      });
+    walk(content.items);
+    return out;
+  };
+  const added = (seance: SessionBody) => {
+    const result = applyProgramEdits(withWeek1([]), [{ op: "ajouter_seance", semaine: 1, seance }]);
+    if (!result.ok) throw new Error(result.error);
+    return result.plan.weeks[0]!.sessions[0]!;
+  };
+  const blocks = (items: SessionContentV3["items"]): SessionBody => ({
+    title: "Seuil",
+    sessionType: "Fractionné",
+    durationMinutes: 50,
+    content: { format: "blocks", sport: "running", items },
+  });
+
+  it("deux blocs au même id reçoivent des id uniques ; le premier garde le sien", () => {
+    const session = added(
+      blocks([
+        text("b1", "Premier"),
+        { id: "g1", t: "group", format: "repeat", times: 2, items: [text("b1", "Dans le groupe")] },
+        text("b1", "Dernier"),
+      ]),
+    );
+    const content = session.content as SessionContentV3;
+    const all = ids(content);
+    expect(new Set(all).size).toBe(all.length);
+    expect(content.items[0]!.id).toBe("b1");
+  });
+
+  it("un objectif et un conseil dans l'enveloppe d'une séance en blocs deviennent des blocs texte", () => {
+    const session = added({
+      ...blocks([text("b1", "6 × 1000 m")]),
+      objective: "Tenir l'allure seuil",
+      coachTip: "Bois entre les répétitions",
+    });
+    const content = session.content as SessionContentV3;
+    expect(session).not.toHaveProperty("objective");
+    expect(session).not.toHaveProperty("coachTip");
+    expect(content.items[0]).toMatchObject({ id: "objective", t: "text" });
+    expect(JSON.stringify(content.items[0])).toContain("Tenir l'allure seuil");
+    expect(content.items.at(-1)).toMatchObject({ id: "tip", t: "text" });
+    expect(JSON.stringify(content.items.at(-1))).toContain("Bois entre les répétitions");
+  });
+
+  it("une séance qui a déjà son bloc objectif ignore l'objectif de l'enveloppe", () => {
+    const session = added({
+      ...blocks([text("objective", "Objectif écrit en bloc"), text("b1", "6 × 1000 m")]),
+      objective: "Objectif en double",
+    });
+    expect(JSON.stringify(session)).not.toContain("Objectif en double");
+    expect(ids(session.content as SessionContentV3)).toEqual(["objective", "b1"]);
   });
 });

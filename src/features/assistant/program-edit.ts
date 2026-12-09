@@ -368,6 +368,15 @@ function changeLines(before: SessionDraft, after: SessionDraft): string[] {
     : out;
 }
 
+// Un JSON aux clés triées : le contenu converti par le code et celui relu par Zod se comparent sans
+// dépendre de l'ordre de leurs clés.
+const canonical = (value: unknown): string =>
+  JSON.stringify(value, (_key, inner: unknown) =>
+    inner && typeof inner === "object" && !Array.isArray(inner)
+      ? Object.fromEntries(Object.entries(inner).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)))
+      : inner,
+  );
+
 // La séance écrite par l'assistant, à la place de `previous` ou nouvelle : durée recalculée d'après le
 // contenu (comme l'éditeur), sauf une durée corrigée à la main par le coach.
 function placedBody(body: SessionBody, previous?: SessionDraft): SessionBody {
@@ -437,7 +446,13 @@ export function applyProgramEdits<T extends AnyPlan>(
           delete kept.coachTip;
         }
         const converted = asAssistantSession({ ...kept, ...edit.seance });
-        const next: SessionDraft = { ...converted, ...placedBody(converted, found.session) };
+        // Relecture finale : la durée suit le contenu, comme dans l'éditeur. Contenu inchangé (réécrite
+        // à l'identique, titre seul changé) : pas de nouvelle estimation, la durée envoyée reste.
+        const sameContent =
+          canonical(blocksOfSession(found.session)) === canonical(converted.content);
+        const next: SessionDraft = sameContent
+          ? converted
+          : { ...converted, ...placedBody(converted, found.session) };
         current = replaceSession(current, next);
         for (const change of changeLines(found.session, next)) {
           lines.push(`Semaine ${label} · ${found.session.title} : ${change}`);

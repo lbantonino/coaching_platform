@@ -16,6 +16,7 @@ import { wordKey, type LearnedWord } from "@/domain/training/blocks/parse";
 import type { SessionContentV3 } from "@/domain/training/blocks/schema";
 import {
   isBlocksContent,
+  sessionFromTemplate,
   sportChoice,
   templateBlocks,
   toBlocksSession,
@@ -241,23 +242,14 @@ export function BlocksSessionEditor({
     const choice = meta.templates.find((template) => template.id === id);
     if (!choice) return;
     const before = session;
-    // Ajoutés à une séance remplie, les blocs gardent le sport du modèle.
-    const fromTemplate = templateBlocks(
-      choice.body,
-      session.content.items.length === 0 ? undefined : session.content,
-    );
     if (session.content.items.length === 0) {
-      setSession((current) => ({
-        ...current,
-        title: choice.title.slice(0, SESSION_TITLE_MAX),
-        sessionType: choice.body.sessionType,
-        ...(choice.body.objective ? { objective: choice.body.objective } : {}),
-        ...(choice.body.coachTip ? { coachTip: choice.body.coachTip } : {}),
-        content: fromTemplate,
-        sourceTemplate: { id: choice.id, version: choice.version },
-      }));
+      setSession((current) =>
+        sessionFromTemplate(current, choice, choice.title.slice(0, SESSION_TITLE_MAX)),
+      );
     } else {
+      // Ajoutés à une séance remplie, les blocs gardent le sport du modèle.
       const items = session.content.items;
+      const fromTemplate = templateBlocks(choice.body, session.content);
       const result = insertBlocks(items, null, items.length, fromTemplate.items);
       if (result.error) return toast(result.error);
       if (!result.changed) return;

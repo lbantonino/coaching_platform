@@ -119,4 +119,9 @@ describe("consigne de l'assistant", () => {
     const { systemPrompt } = await import("@/features/assistant/rules");
     expect(systemPrompt("Gianluca", "2026-12-09")).toContain("en blocs (format « blocks »");
   });
+
+  it("chaque bloc a un id unique dans sa séance (relecture finale)", async () => {
+    const { systemPrompt } = await import("@/features/assistant/rules");
+    expect(systemPrompt("Gianluca", "2026-12-09")).toContain("chaque bloc a un id unique");
+  });
 });
