@@ -129,13 +129,18 @@ function copyWeek(week: Week, index: number, taken: Set<string>): Week {
 }
 
 // « Dupliquer la semaine » : la copie arrive juste après, les suivantes reculent d'un cran, les phases
-// suivent (la phase de la semaine copiée s'allonge d'une semaine). 52 semaines : rien n'est ajouté.
+// suivent (la phase de la semaine copiée s'allonge d'une semaine). 52 semaines : rien n'est ajouté
+// (« max »). `locked` (relecture de la tranche 4) : si la semaine d'après est passée, la copie
+// prendrait sa place et ferait reculer des semaines déjà vécues : refusé (« past »).
 export function duplicateWeekAfter<T extends Plan>(
   plan: T,
   index: number,
-): { plan: T; index: number | null } {
+  locked: (index: number) => boolean = () => false,
+): { plan: T; index: number | null; reason?: "max" | "past" } {
   const source = plan.weeks.find((week) => week.index === index);
-  if (!source || plan.weeks.length >= MAX_WEEKS) return { plan, index: null };
+  if (!source) return { plan, index: null };
+  if (plan.weeks.length >= MAX_WEEKS) return { plan, index: null, reason: "max" };
+  if (locked(index + 1)) return { plan, index: null, reason: "past" };
   const copy = copyWeek(source, index + 1, sessionKeys(plan));
   const weeks = plan.weeks.flatMap((week) =>
     week.index === index
@@ -176,19 +181,27 @@ export function weekTitle(plan: Plan, week: Week): string {
 
 // « Copier dans les semaines suivantes » : une copie dans chaque semaine qui suit. Jours fixes : le
 // même jour, si ce jour et la semaine ont de la place ; dans l'ordre : à la fin. Une semaine sans place
-// est sautée ; `copied` dit combien de copies ont été faites.
+// est sautée ; `copied` dit combien de copies ont été faites. Une semaine passée (`locked`, BR-07)
+// ne reçoit jamais de copie ; `skipped` les compte.
 export function copyToFollowingWeeks<T extends Plan>(
   plan: T,
   weekIndex: number,
   key: string,
-): { plan: T; copied: number } {
+  locked: (index: number) => boolean = () => false,
+): { plan: T; copied: number; skipped: number } {
   const found = findSession(plan, key);
-  if (!found || found.week.index !== weekIndex) return { plan, copied: 0 };
+  if (!found || found.week.index !== weekIndex) return { plan, copied: 0, skipped: 0 };
   const day = found.week.scheduling === "fixed" ? sessionDay(found.session) : null;
   const taken = sessionKeys(plan);
   let copied = 0;
+  let skipped = 0;
   const weeks = plan.weeks.map((week) => {
-    if (week.index <= weekIndex || week.sessions.length >= MAX_SESSIONS_PER_WEEK) return week;
+    if (week.index <= weekIndex) return week;
+    if (locked(week.index)) {
+      skipped += 1;
+      return week;
+    }
+    if (week.sessions.length >= MAX_SESSIONS_PER_WEEK) return week;
     const base = detachCoach(found.session, week.scheduling);
     if (week.scheduling === "fixed" && day) {
       if (!dayHasRoom(week, day)) return week;
@@ -211,7 +224,7 @@ export function copyToFollowingWeeks<T extends Plan>(
     copied += 1;
     return { ...week, sessions: [...week.sessions, copy] };
   });
-  return copied ? { plan: { ...plan, weeks }, copied } : { plan, copied: 0 };
+  return copied ? { plan: { ...plan, weeks }, copied, skipped } : { plan, copied: 0, skipped };
 }
 
 // Une semaine pleine (14 séances, D-164) n'en reçoit plus : le brouillon serait refusé.
@@ -291,20 +304,35 @@ export function addSessionOnDay<T extends Plan>(
   };
 }
 
-// « Annuler » après la croix : la séance revient à sa place, avec son contenu. Déjà là (Annuler deux
-// fois) ou semaine pleine : rien ne change.
+// « Annuler » après la croix : la séance revient à sa place, avec son contenu (« restored »). Déjà là
+// (Annuler deux fois) : rien ne change (« present »). La place a été prise entre-temps (relecture de
+// la tranche 4) : semaine pleine (14) → rien ne revient (« full ») ; jour plein (4, jours fixes) → la
+// séance revient sans jour (« dayless »). Le brouillon reste toujours valide.
+export type RestoreOutcome = "restored" | "present" | "full" | "dayless";
+
 export function restoreSession<T extends Plan>(
   plan: T,
   weekIndex: number,
   session: SessionDraft,
   position: number,
-): T {
-  if (findSession(plan, session.key) || weekIsFull(plan, weekIndex)) return plan;
-  return updateWeek(plan, weekIndex, (week) => {
-    const sessions = [...week.sessions];
-    sessions.splice(Math.min(Math.max(position, 0), sessions.length), 0, session);
-    return { ...week, sessions };
-  });
+): { plan: T; outcome: RestoreOutcome } {
+  if (findSession(plan, session.key)) return { plan, outcome: "present" };
+  if (weekIsFull(plan, weekIndex)) return { plan, outcome: "full" };
+  const week = plan.weeks.find((item) => item.index === weekIndex);
+  if (!week) return { plan, outcome: "full" };
+  const day = week.scheduling === "fixed" ? sessionDay(session) : null;
+  const dayless = day !== null && !dayHasRoom(week, day);
+  const back: SessionDraft = dayless
+    ? { ...session, fixedDay: undefined, fixedTime: undefined, moment: undefined }
+    : session;
+  return {
+    plan: updateWeek(plan, weekIndex, (current) => {
+      const sessions = [...current.sessions];
+      sessions.splice(Math.min(Math.max(position, 0), sessions.length), 0, back);
+      return { ...current, sessions };
+    }),
+    outcome: dayless ? "dayless" : "restored",
+  };
 }
 
 export function moveSession<T extends Plan>(

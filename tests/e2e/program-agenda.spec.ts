@@ -256,13 +256,23 @@ test("les menus : faire évoluer, copier, changer de place, dupliquer, renommer,
   await newProgram(page, testInfo.project.name);
   if (phone) await chooseView(page, "De gauche à droite");
 
-  // Faire évoluer à partir de la semaine 1 : l'aperçu, puis Appliquer.
+  // Faire évoluer à partir de la semaine 1 : l'aperçu, puis Appliquer. Relecture de la tranche 4 :
+  // « Annuler » rend les séances d'avant (la musculation de la semaine 2 monte, puis revient) ; on
+  // réapplique ensuite.
+  const renfo = tile(weekRegion(page, 2), "Renfo jambes et chevilles");
+  const before = await renfo.textContent();
   await weekMenu(page, 1, "Faire évoluer à partir d'ici");
   const evolve = page.getByRole("dialog", { name: "Faire évoluer à partir de la semaine 1" });
   await expect(evolve).toContainText("S1 6 × · S2 7 ×");
   await evolve.getByRole("button", { name: "Appliquer" }).click();
   await expect(page.getByText("Semaines 2 à 8 mises à jour.")).toBeVisible();
   await expect(tile(weekRegion(page, 2), "Fractionné court")).toContainText(/×\s?7/);
+  await expect(renfo).not.toHaveText(before ?? "");
+  await page.getByRole("button", { name: "Annuler", exact: true }).click();
+  await expect(renfo).toHaveText(before ?? "");
+  await weekMenu(page, 1, "Faire évoluer à partir d'ici");
+  await evolve.getByRole("button", { name: "Appliquer" }).click();
+  await expect(renfo).not.toHaveText(before ?? "");
 
   // Copier dans les semaines suivantes.
   await tileMenu(page, weekRegion(page, 1), "Endurance", /^Copier dans les semaines suivantes/);
@@ -305,8 +315,61 @@ test("les menus : faire évoluer, copier, changer de place, dupliquer, renommer,
       .last()
       .click();
     await expect(weekCount(page)).toHaveCount(left - 1);
+    // Le message d'avant (et son « Annuler ») est remplacé : relecture de la tranche 4.
+    if (left === 9) await expect(page.getByText("Semaine supprimée.").first()).toBeVisible();
   }
   await weekMenu(page, 1, "Supprimer la semaine");
   await expect(page.getByText("Il faut garder au moins une semaine.")).toBeVisible();
   await expect(weekCount(page)).toHaveCount(1);
+});
+
+// Relecture de la tranche 4 : la vue Liste (téléphone par défaut, « Semaines à gauche » sur
+// ordinateur) a le même « ⋯ » que la case ; au doigt, « ⋯ » et « × » ont chacun 44 px.
+test("la liste a le menu de la séance ; au doigt, « ⋯ » et « × » font 44 px", async ({
+  page,
+}, testInfo) => {
+  const phone = testInfo.project.name === "telephone";
+  await newProgram(page, testInfo.project.name);
+  if (!phone) await chooseView(page, "Semaines à gauche");
+  await tileMenu(page, weekRegion(page, 1), "Endurance", /^Copier dans les semaines suivantes/);
+  await expect(page.getByText("Séance copiée sur les 7 semaines suivantes.")).toBeVisible();
+
+  if (!phone) return;
+  await chooseView(page, "De gauche à droite");
+  const week = weekRegion(page, 1);
+  const menu = week.getByRole("button", { name: "Actions de la séance « Endurance »" });
+  const remove = week.getByRole("button", { name: "Supprimer la séance « Endurance »" });
+  // Le point touché à 8 px au-dessus du dessin de « ⋯ », et à 8 px à gauche de celui de « × ».
+  const hit = async (target: Locator, dx: number, dy: number) => {
+    const box = await target.boundingBox();
+    if (!box) throw new Error("bouton invisible");
+    const x = dx < 0 ? box.x + dx : box.x + box.width / 2;
+    const y = dy < 0 ? box.y + dy : box.y + box.height / 2;
+    return page.evaluate(
+      ([px, py]) =>
+        document.elementFromPoint(px!, py!)?.closest("button")?.getAttribute("aria-label"),
+      [x, y],
+    );
+  };
+  expect(await hit(menu, 0, -8)).toBe("Actions de la séance « Endurance »");
+  expect(await hit(remove, -8, 0)).toBe("Supprimer la séance « Endurance »");
+});
+
+// Relecture de la tranche 4 : une séance « sans jour » dans une semaine en jours fixes reste visible.
+test("jours fixes : une séance sans jour reste dans la semaine", async ({ page }, testInfo) => {
+  const phone = testInfo.project.name === "telephone";
+  await newProgram(page, testInfo.project.name);
+  await page
+    .getByRole("button", { name: "Plus d'actions sur la semaine 1" })
+    .filter({ visible: true })
+    .click();
+  await menuEntry(page, "Passer en jours fixes").click();
+  await page.getByRole("button", { name: "Fixer les jours" }).click();
+  if (phone) await chooseView(page, "De gauche à droite");
+  await tileMenu(page, weekRegion(page, 1), "Endurance", /^Changer de jour/);
+  const picker = page.getByRole("dialog", { name: "Jour de la séance" });
+  await picker.getByRole("button", { name: /^Sans jour/ }).click();
+  await picker.getByRole("button", { name: "Valider" }).click();
+  await expect(weekRegion(page, 1).getByText("Sans jour", { exact: true })).toBeVisible();
+  await expect(tile(weekRegion(page, 1), "Endurance")).toBeVisible();
 });

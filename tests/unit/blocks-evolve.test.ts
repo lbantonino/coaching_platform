@@ -169,3 +169,58 @@ describe("appliquer à partir d'une semaine", () => {
     expect((group.items[0] as { times: number }).times).toBe(50);
   });
 });
+
+// Relecture finale de la tranche 4 : deux séances de même titre (« Dupliquer la séance »,
+// « Copier dans les semaines suivantes »), les semaines passées et la durée affichée.
+describe("appliquer : relecture de la tranche 4", () => {
+  const twins = () =>
+    plan([
+      week(1, [
+        session("a1", "Fractionné", content("running", [intervals(6)])),
+        session("c1", "Fractionné", content("running", [intervals(10)])),
+      ]),
+      week(2, [
+        session("a2", "Fractionné", content("running", [intervals(6)])),
+        session("c2", "Fractionné", content("running", [intervals(10)])),
+      ]),
+    ]);
+  const times = (next: ProgramDraft, key: string) =>
+    (
+      (
+        next.weeks.flatMap((w) => w.sessions).find((s) => s.key === key)!
+          .content as SessionContentV3
+      ).items[0] as { times: number }
+    ).times;
+
+  it("deux séances de même titre : chacune suit sa propre jumelle (par rang)", () => {
+    const { plan: next, changed } = applyEvolution(twins(), 1, { a1: 1, c1: 1 }, true);
+    expect(times(next, "a2")).toBe(7);
+    expect(times(next, "c2")).toBe(11);
+    expect(changed).toBe(2);
+  });
+  it("une semaine passée n'est jamais réécrite", () => {
+    const {
+      plan: next,
+      changed,
+      skipped,
+    } = applyEvolution(twins(), 1, { a1: 1, c1: 1 }, true, (index) => index === 2);
+    expect(times(next, "a2")).toBe(6);
+    expect(changed).toBe(0);
+    expect(skipped).toBe(1);
+  });
+  it("la durée de la séance suit la nouvelle valeur", () => {
+    const start = plan([
+      week(1, [session("l1", "Sortie longue", content("running", [long(60)]))]),
+      week(2, [session("l2", "Sortie longue", content("running", [long(60)]))]),
+    ]);
+    const { plan: next } = applyEvolution(start, 1, { l1: 10 }, true);
+    const evolved = next.weeks[1]!.sessions[0]!;
+    expect(evolved.durationMinutes).toBe(70);
+  });
+  it("rend les séances d'avant, pour « Annuler »", () => {
+    const before = twins();
+    const { previous } = applyEvolution(before, 1, { a1: 1, c1: 0 }, true);
+    expect(previous.map((s) => s.key)).toEqual(["a2"]);
+    expect(previous[0]).toBe(before.weeks[1]!.sessions[0]);
+  });
+});

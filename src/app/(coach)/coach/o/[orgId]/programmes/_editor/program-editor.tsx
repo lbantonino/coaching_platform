@@ -51,6 +51,7 @@ import {
   removeWeek,
   renameWeek,
   restoreSession,
+  type RestoreOutcome,
   setWeekLight,
   weekIsFull,
 } from "@/domain/training/plan-edit";
@@ -387,7 +388,20 @@ export function ProgramEditor({ meta }: { meta: EditorMeta }) {
     toast("Séance supprimée.", {
       action: {
         label: "Annuler",
-        onClick: () => update((current) => restoreSession(current, index, removed, position)),
+        onClick: () => {
+          // La place a pu être prise entre-temps (relecture de la tranche 4) : on le dit.
+          const done = { outcome: "restored" as RestoreOutcome };
+          update((current) => {
+            const result = restoreSession(current, index, removed, position);
+            done.outcome = result.outcome;
+            return result.plan;
+          });
+          if (done.outcome === "full") {
+            toast("La semaine est pleine : la séance n'a pas pu revenir.");
+          } else if (done.outcome === "dayless") {
+            toast("Ce jour est plein : la séance revient sans jour.");
+          }
+        },
       },
     });
   };
@@ -737,13 +751,19 @@ export function ProgramEditor({ meta }: { meta: EditorMeta }) {
 
   // Le « ⋯ » d'une semaine (maquette weekMenuSheet), et ses gestes.
   const duplicateWeek = (index: number) => {
-    const made = { index: null as number | null };
+    const made = { index: null as number | null, reason: null as "max" | "past" | null };
     update((current) => {
-      const result = duplicateWeekAfter(current, index);
+      const result = duplicateWeekAfter(current, index, locked);
       made.index = result.index;
+      made.reason = result.reason ?? null;
       return result.plan;
     });
     const at = made.index;
+    if (made.reason === "past") {
+      return toast(
+        `La semaine ${index + 1} est déjà passée : la copie la remplacerait. Duplique une semaine à venir.`,
+      );
+    }
     if (at === null) return toast(`${MAX_WEEKS} semaines au plus.`);
     toast(`Semaine dupliquée : c'est la semaine ${at}.`, {
       action: { label: "Annuler", onClick: () => update((current) => removeWeek(current, at)) },
@@ -789,9 +809,10 @@ export function ProgramEditor({ meta }: { meta: EditorMeta }) {
   };
   const copyFollowing = () => {
     if (!week || !session) return;
-    const done = { copied: 0, added: new Set<string>() };
+    const done = { copied: 0, skipped: 0, added: new Set<string>() };
     update((current) => {
-      const result = copyToFollowingWeeks(current, week.index, session.key);
+      const result = copyToFollowingWeeks(current, week.index, session.key, locked);
+      done.skipped = result.skipped;
       const before = new Set(current.weeks.flatMap((item) => item.sessions.map((s) => s.key)));
       done.copied = result.copied;
       done.added = new Set(
@@ -803,7 +824,7 @@ export function ProgramEditor({ meta }: { meta: EditorMeta }) {
     });
     const added = done.added;
     toast(
-      copiedMessage(done.copied, week, session.key),
+      `${copiedMessage(done.copied, week, session.key)}${done.skipped > 0 ? " Les semaines passées n'ont pas changé." : ""}`,
       done.copied > 0
         ? {
             action: {
@@ -945,18 +966,40 @@ export function ProgramEditor({ meta }: { meta: EditorMeta }) {
         weekIndex={week?.index ?? 1}
         onApply={(increments, lightOn) => {
           if (!week) return;
-          const done = { changed: 0 };
+          const done = { changed: 0, skipped: 0, previous: [] as SessionDraft[] };
           update((current) => {
-            const result = applyEvolution(current, week.index, increments, lightOn);
+            const result = applyEvolution(current, week.index, increments, lightOn, locked);
             done.changed = result.changed;
+            done.skipped = result.skipped;
+            done.previous = result.previous;
             return result.plan;
           });
           setSheet(null);
-          toast(
-            done.changed > 0
-              ? `Semaines ${week.index + 1} à ${plan.weeks.length} mises à jour.`
-              : "Rien n'a changé : les semaines suivantes n'ont pas ces séances.",
-          );
+          const past = done.skipped > 0 ? " Les semaines passées n'ont pas changé." : "";
+          if (done.changed === 0) {
+            toast(
+              done.skipped > 0
+                ? "Rien n'a changé : les semaines suivantes sont passées."
+                : "Rien n'a changé : les semaines suivantes n'ont pas ces séances.",
+            );
+            return;
+          }
+          // « Annuler » (relecture de la tranche 4) : chaque séance touchée reprend sa version
+          // d'avant, si elle est encore là.
+          const previous = new Map(done.previous.map((item) => [item.key, item]));
+          toast(`Semaines ${week.index + 1} à ${plan.weeks.length} mises à jour.${past}`, {
+            action: {
+              label: "Annuler",
+              onClick: () =>
+                update((current) => ({
+                  ...current,
+                  weeks: current.weeks.map((item) => ({
+                    ...item,
+                    sessions: item.sessions.map((s) => previous.get(s.key) ?? s),
+                  })),
+                })),
+            },
+          });
         }}
       />
       <TextSheet
@@ -1035,6 +1078,9 @@ export function ProgramEditor({ meta }: { meta: EditorMeta }) {
           if (week) {
             update((current) => removeWeek(current, week.index));
             setWeekIndex(Math.max(1, week.index - 1));
+            // Remplace le message d'avant et son « Annuler », qui viserait une semaine décalée
+            // (relecture de la tranche 4).
+            toast("Semaine supprimée.");
           }
           setSheet(null);
         }}

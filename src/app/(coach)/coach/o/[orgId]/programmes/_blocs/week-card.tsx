@@ -1,6 +1,6 @@
 "use client";
 
-import { ChevronDown, ChevronRight, Plus } from "lucide-react";
+import { ChevronDown, ChevronRight, Ellipsis, Plus } from "lucide-react";
 import type { ReactNode } from "react";
 
 import { asBlocksContent } from "@/domain/training/blocks/from-v2";
@@ -52,6 +52,7 @@ export type WeekCardProps = {
 };
 
 const plural = (count: number, word: string) => `${count} ${word}${count > 1 ? "s" : ""}`;
+const dayHead = "pl-0.5 text-[11.5px] font-semibold tracking-[0.02em] text-faint uppercase";
 const dashed =
   "flex items-center justify-center gap-1.5 rounded-[12px] border-[1.5px] border-dashed border-line-2 text-[12.5px] font-semibold text-faint transition-[scale,color,background-color] duration-150 hover:border-violet hover:bg-violet-soft hover:text-violet-text active:scale-[0.98]";
 
@@ -122,7 +123,8 @@ export function WeekHead({
 }
 
 // Une ligne de séance (vue liste) : le jour (« LUN 1 ») ou le numéro (« N° 2 »), la barre de la
-// discipline, le titre, puis « Matin · ≈ 50 min · 10,6 km ».
+// discipline, le titre, puis « Matin · ≈ 50 min · 10,6 km ». Relecture de la tranche 4 : la ligne a
+// le même « ⋯ » que la case (44 px de large, toute la hauteur), à la place du chevron.
 export function SessionRow({
   session,
   week,
@@ -130,6 +132,7 @@ export function SessionRow({
   days,
   current,
   onOpen,
+  onMenu,
 }: {
   session: SessionDraft;
   week: Week;
@@ -137,6 +140,7 @@ export function SessionRow({
   days: AgendaDay[];
   current: boolean;
   onOpen: () => void;
+  onMenu?: () => void;
 }) {
   const content = asBlocksContent(session.content);
   const day = week.scheduling === "fixed" ? sessionDay(session) : null;
@@ -147,30 +151,50 @@ export function SessionRow({
     .filter(Boolean)
     .join(" · ");
   return (
-    <button
-      type="button"
-      onClick={onOpen}
-      aria-current={current ? "true" : undefined}
+    <div
       data-session-key={session.key}
-      className={`relative flex min-h-14 w-full min-w-0 items-center gap-3 overflow-hidden rounded-[13px] py-2 pr-2.5 pl-3.5 text-left transition-[scale,background-color] duration-150 active:scale-[0.99] ${
+      className={`relative flex min-h-14 w-full min-w-0 items-stretch overflow-hidden rounded-[13px] transition-[background-color] duration-150 ${
         current ? "bg-surface inset-ring-2 inset-ring-violet-ring" : "bg-surface-2 hover:bg-surface"
       }`}
     >
       <span aria-hidden className={`absolute inset-y-0 left-0 w-1 ${barOf(content.sport)}`} />
-      <span className="flex w-9 shrink-0 flex-col items-center leading-none">
-        <span className="text-[10.5px] font-semibold tracking-[0.04em] text-faint uppercase">
-          {dayInfo ? dayInfo.short : "N°"}
+      <button
+        type="button"
+        onClick={onOpen}
+        aria-current={current ? "true" : undefined}
+        className={`flex min-w-0 flex-1 items-center gap-3 rounded-[13px] py-2 pl-3.5 text-left transition-[scale] duration-150 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-violet active:scale-[0.99] ${
+          onMenu ? "pr-1" : "pr-2.5"
+        }`}
+      >
+        <span className="flex w-9 shrink-0 flex-col items-center leading-none">
+          <span className="text-[10.5px] font-semibold tracking-[0.04em] text-faint uppercase">
+            {dayInfo ? dayInfo.short : "N°"}
+          </span>
+          <b className="mt-0.5 text-[15px] font-semibold text-text tabular-nums">
+            {dayInfo ? (dayInfo.date ?? "") : position}
+          </b>
         </span>
-        <b className="mt-0.5 text-[15px] font-semibold text-text tabular-nums">
-          {dayInfo ? (dayInfo.date ?? "") : position}
-        </b>
-      </span>
-      <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-        <span className="truncate text-[14px] leading-[1.25] font-semibold text-text">{name}</span>
-        <span className="truncate text-[12.5px] leading-[1.3] text-muted">{sub}</span>
-      </span>
-      <ChevronRight aria-hidden size={16} strokeWidth={2} className="shrink-0 text-faint" />
-    </button>
+        <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+          <span className="truncate text-[14px] leading-[1.25] font-semibold text-text">
+            {name}
+          </span>
+          <span className="truncate text-[12.5px] leading-[1.3] text-muted">{sub}</span>
+        </span>
+        {onMenu ? null : (
+          <ChevronRight aria-hidden size={16} strokeWidth={2} className="shrink-0 text-faint" />
+        )}
+      </button>
+      {onMenu ? (
+        <button
+          type="button"
+          onClick={onMenu}
+          aria-label={`Actions de la séance « ${name} »`}
+          className="grid w-11 shrink-0 place-items-center rounded-[13px] text-muted transition-[color,scale] duration-150 hover:text-text focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-violet active:scale-[0.94]"
+        >
+          <Ellipsis aria-hidden size={16} strokeWidth={2} />
+        </button>
+      ) : null}
+    </div>
   );
 }
 
@@ -217,6 +241,7 @@ export function WeekCard(props: WeekCardProps) {
             days={days}
             current={session.key === selected}
             onOpen={() => onOpen(session.key)}
+            onMenu={props.onSessionMenu ? () => props.onSessionMenu?.(session.key) : undefined}
           />
         ))}
         {readOnly || !onAdd ? null : (
@@ -233,42 +258,66 @@ export function WeekCard(props: WeekCardProps) {
       </div>
     );
   } else if (open && fixed) {
-    body = (
-      <div className={phone ? rowClass : "grid grid-cols-7 gap-2"}>
-        {days.map((item) => {
-          const list = sessions.filter((session) => sessionDay(session) === item.day);
-          return (
-            <div key={item.day} className="flex min-w-0 flex-col gap-1.5">
-              <div className="flex items-baseline gap-[5px] pl-0.5 text-[11.5px] font-semibold tracking-[0.02em] text-faint uppercase">
-                {item.short}
-                {item.date ? (
-                  <b className="text-[13px] font-semibold text-text-2">{item.date}</b>
-                ) : null}
-              </div>
-              {list.map((session) => tile(session, sessions.indexOf(session) + 1))}
-              {readOnly || !onAdd ? null : list.length === 0 ? (
-                <button
-                  type="button"
-                  onClick={() => onAdd(item.day)}
-                  aria-label={`Ajouter une séance le ${item.long}`}
-                  className={`${dashed} min-h-24 lg:min-h-[96px]`}
-                >
-                  <Plus aria-hidden size={16} strokeWidth={2} />
-                </button>
-              ) : list.length < MAX_SESSIONS_PER_DAY ? (
-                <button
-                  type="button"
-                  onClick={() => onAdd(item.day)}
-                  aria-label={`Ajouter une autre séance le ${item.long}`}
-                  className={`${dashed} tap-44 h-8 rounded-[10px] text-[12px]`}
-                >
-                  <Plus aria-hidden size={14} strokeWidth={2} />
-                  Séance
-                </button>
-              ) : null}
+    // Relecture de la tranche 4 : une séance sans jour (« Changer de jour » → « Sans jour ») reste
+    // visible, dans un groupe « Sans jour » après les jours (une colonne de plus au téléphone).
+    const dayless = sessions.filter((session) => sessionDay(session) === null);
+    const daylessHead = <div className={dayHead}>Sans jour</div>;
+    const daylessTiles = dayless.map((session) => tile(session, sessions.indexOf(session) + 1));
+    const columns = days.map((item) => {
+      const list = sessions.filter((session) => sessionDay(session) === item.day);
+      return (
+        <div key={item.day} className="flex min-w-0 flex-col gap-1.5">
+          <div className={`flex items-baseline gap-[5px] ${dayHead}`}>
+            {item.short}
+            {item.date ? (
+              <b className="text-[13px] font-semibold text-text-2">{item.date}</b>
+            ) : null}
+          </div>
+          {list.map((session) => tile(session, sessions.indexOf(session) + 1))}
+          {readOnly || !onAdd ? null : list.length === 0 ? (
+            <button
+              type="button"
+              onClick={() => onAdd(item.day)}
+              aria-label={`Ajouter une séance le ${item.long}`}
+              className={`${dashed} min-h-24 lg:min-h-[96px]`}
+            >
+              <Plus aria-hidden size={16} strokeWidth={2} />
+            </button>
+          ) : list.length < MAX_SESSIONS_PER_DAY ? (
+            <button
+              type="button"
+              onClick={() => onAdd(item.day)}
+              aria-label={`Ajouter une autre séance le ${item.long}`}
+              className={`${dashed} tap-44 h-8 rounded-[10px] text-[12px]`}
+            >
+              <Plus aria-hidden size={14} strokeWidth={2} />
+              Séance
+            </button>
+          ) : null}
+        </div>
+      );
+    });
+    body = phone ? (
+      <div className={rowClass}>
+        {columns}
+        {dayless.length > 0 ? (
+          <div className="flex min-w-0 flex-col gap-1.5">
+            {daylessHead}
+            {daylessTiles}
+          </div>
+        ) : null}
+      </div>
+    ) : (
+      <div className="flex flex-col gap-3">
+        <div className="grid grid-cols-7 gap-2">{columns}</div>
+        {dayless.length > 0 ? (
+          <div className="flex flex-col gap-1.5">
+            {daylessHead}
+            <div className="grid grid-cols-[repeat(auto-fill,minmax(180px,1fr))] items-start gap-2">
+              {daylessTiles}
             </div>
-          );
-        })}
+          </div>
+        ) : null}
       </div>
     );
   } else if (open) {

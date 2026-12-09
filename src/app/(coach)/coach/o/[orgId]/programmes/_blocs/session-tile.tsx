@@ -14,7 +14,8 @@ import type { SessionDraft } from "@/domain/training/session-v2";
 // sa petite barre de couleur, un groupe dans son cadre gris « Répéter ×6 » au badge de la discipline.
 // Toute la case ouvre la séance ; « ⋯ » ouvre son menu sans l'ouvrir ; « × » la supprime (Annuler).
 // Sur ordinateur, « ⋯ » et « × » se posent sur le coin et n'apparaissent qu'au survol ou au clavier ;
-// au doigt, ils restent visibles, avec une cible de 44 px.
+// au doigt, ils restent visibles, « ⋯ » sous « × », chacun avec une cible de 44 × 44 px qui ne
+// chevauche pas l'autre (relecture de la tranche 4).
 
 const toneBar: Record<TileTone, string> = {
   run: "bg-run-fill",
@@ -94,7 +95,7 @@ function Rows({ rows, badge }: { rows: TileRow[]; badge: string }) {
 }
 
 const cornerClass =
-  "tap-44 absolute z-10 grid size-[26px] place-items-center rounded-[8px] bg-surface text-muted inset-ring inset-ring-line-2 transition-[opacity,color,scale] duration-150 active:scale-[0.94] focus-visible:opacity-100 lg:size-[22px] lg:shadow-lift [@media(hover:hover)_and_(pointer:fine)]:opacity-0 [@media(hover:hover)_and_(pointer:fine)]:group-hover/tile:opacity-100";
+  "max-lg:after:absolute max-lg:after:top-1/2 max-lg:after:left-1/2 max-lg:after:size-11 max-lg:after:-translate-x-1/2 max-lg:after:-translate-y-1/2 max-lg:after:content-[''] absolute z-10 grid size-[26px] place-items-center rounded-[8px] bg-surface text-muted inset-ring inset-ring-line-2 transition-[opacity,color,scale] duration-150 active:scale-[0.94] focus-visible:opacity-100 lg:size-[22px] lg:shadow-lift [@media(hover:hover)_and_(pointer:fine)]:opacity-0 [@media(hover:hover)_and_(pointer:fine)]:group-hover/tile:opacity-100";
 
 export function SessionTile({
   session,
@@ -143,7 +144,7 @@ export function SessionTile({
         {stats.clock || stats.km ? (
           <span
             id={`${id}-s`}
-            className="flex flex-wrap gap-x-2.5 gap-y-0.5 pr-14 text-[11px] leading-[1.3] font-medium text-muted tabular-nums lg:pr-0"
+            className="flex flex-wrap gap-x-2.5 gap-y-0.5 pr-[22px] text-[11px] leading-[1.3] font-medium text-muted tabular-nums lg:pr-0"
           >
             {stats.clock ? (
               <span className="inline-flex items-center gap-1 whitespace-nowrap">
@@ -164,14 +165,16 @@ export function SessionTile({
         <span
           id={`${id}-k`}
           className={`mt-[3px] text-[10px] leading-[1.3] font-semibold tracking-[0.07em] uppercase ${
-            stats.clock || stats.km ? "" : "pr-14 lg:pr-0"
+            onMenu ? "max-lg:pr-6" : stats.clock || stats.km ? "" : "pr-[22px] lg:pr-0"
           } ${empty ? "text-faint" : tone.text}`}
         >
           {label}
         </span>
         <span
           id={`${id}-t`}
-          className="line-clamp-3 text-[14px] leading-[1.25] font-semibold break-words text-text"
+          className={`line-clamp-3 text-[14px] leading-[1.25] font-semibold break-words text-text ${
+            onMenu ? "max-lg:pr-6" : ""
+          }`}
         >
           {name}
         </span>
@@ -180,7 +183,12 @@ export function SessionTile({
             Touche pour écrire
           </span>
         ) : (
-          <span id={`${id}-r`} className="mt-[7px] flex min-w-0 flex-col gap-[9px]">
+          <span
+            id={`${id}-r`}
+            className={`mt-[7px] flex min-w-0 flex-col gap-[9px] ${
+              onMenu && !(stats.clock || stats.km) ? "max-lg:pr-6" : ""
+            }`}
+          >
             <Rows rows={rows} badge={tone.badge} />
             {more > 0 ? (
               <span className="pl-2.5 text-[11.5px] leading-[1.3] font-medium text-muted">
@@ -203,7 +211,7 @@ export function SessionTile({
           type="button"
           onClick={onMenu}
           aria-label={`Actions de la séance « ${name} »`}
-          className={`${cornerClass} top-1.5 right-[38px] hover:text-text lg:-top-[7px] lg:right-[19px]`}
+          className={`${cornerClass} top-[50px] right-1.5 hover:text-text lg:-top-[7px] lg:right-[19px]`}
         >
           <Ellipsis aria-hidden size={14} strokeWidth={2} />
         </button>

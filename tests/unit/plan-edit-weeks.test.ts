@@ -187,7 +187,54 @@ describe("Supprimer une séance, puis « Annuler »", () => {
     if (!week || !session) throw new Error("fixture");
     const removed = removeSession(start, 1, session.key);
     const back = restoreSession(removed, 1, session, 0);
-    expect(back.weeks[0]?.sessions).toEqual(week.sessions);
-    expect(restoreSession(back, 1, session, 0)).toBe(back);
+    expect(back.outcome).toBe("restored");
+    expect(back.plan.weeks[0]?.sessions).toEqual(week.sessions);
+    expect(restoreSession(back.plan, 1, session, 0).plan).toBe(back.plan);
+  });
+});
+
+// Relecture finale de la tranche 4 : les semaines passées ne reçoivent rien d'un geste groupé, et
+// « Annuler » ne casse jamais le brouillon.
+describe("gestes groupés et semaines passées", () => {
+  it("Copier dans les semaines suivantes saute une semaine passée", () => {
+    const start = draft();
+    const key = start.weeks[0]!.sessions[0]!.key;
+    const { plan, copied, skipped } = copyToFollowingWeeks(start, 1, key, (index) => index === 2);
+    expect(skipped).toBe(1);
+    expect(plan.weeks[1]!.sessions).toEqual(start.weeks[1]!.sessions);
+    expect(copied).toBe(start.weeks.length - 2);
+  });
+  it("Dupliquer la semaine est refusé si la semaine d'après est passée", () => {
+    const start = draft();
+    const result = duplicateWeekAfter(start, 1, (index) => index <= 2);
+    expect(result.index).toBeNull();
+    expect(result.reason).toBe("past");
+    expect(result.plan).toBe(start);
+  });
+});
+
+describe("« Annuler » quand la place a été prise", () => {
+  it("jour plein : la séance revient sans jour, et le brouillon reste valide", () => {
+    const four = ["f1", "f2", "f3", "f4"].map(friday);
+    const start = draft({ phases: [], weeks: [fixedWeek(1, four)] });
+    const removed = removeSession(start, 1, "f1");
+    const refilled = addSessionOnDay(removed, 1, emptySession("running"), "fri").plan;
+    const back = restoreSession(refilled, 1, four[0]!, 0);
+    expect(back.outcome).toBe("dayless");
+    const restored = back.plan.weeks[0]!.sessions.find((s) => s.key === "f1")!;
+    expect(restored.fixedDay).toBeUndefined();
+    expect(programDraftSchema.safeParse(back.plan).success).toBe(true);
+  });
+  it("semaine pleine : rien ne revient, et on le sait", () => {
+    const fourteen = Array.from({ length: 14 }, (_, i) => runningSession({ key: `k${i}` }));
+    const start = draft({
+      phases: [],
+      weeks: [{ index: 1, light: false, scheduling: "ordered", sessions: fourteen }],
+    });
+    const removed = removeSession(start, 1, "k0");
+    const refilled = addSessionOnDay(removed, 1, emptySession("running"), null).plan;
+    const back = restoreSession(refilled, 1, fourteen[0]!, 0);
+    expect(back.outcome).toBe("full");
+    expect(back.plan).toBe(refilled);
   });
 });

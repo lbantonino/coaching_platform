@@ -1,5 +1,6 @@
 import type { ProgramPlan, Week } from "../program-plan";
 import { orderedSessions } from "../scheduling";
+import { withEstimatedDuration } from "../session-duration";
 import type { SessionDraft } from "../session-v2";
 import type { Block, GroupFormat, SessionContentV3 } from "./schema";
 import { toBlocksSession } from "./session";
@@ -192,24 +193,39 @@ export function evolveRows(
 
 // Appliquer (maquette evolveApply) : `increments` donne, par clé de séance de la semaine de départ, le
 // pas choisi. `changed` : le nombre de séances modifiées dans les semaines suivantes.
+// Une séance suit sa « jumelle » : la n-ième séance de même titre de chaque semaine suivante, dans
+// l'ordre de la semaine (relecture de la tranche 4 : « Dupliquer la séance » donne des titres en
+// double). `locked` : une semaine passée n'est jamais réécrite (BR-07) ; `skipped` les compte.
+// `previous` : les séances d'avant, pour « Annuler ». La durée suit la nouvelle valeur (sauf si le
+// coach l'a corrigée).
 export function applyEvolution<T extends Plan>(
   plan: T,
   weekIndex: number,
   increments: Record<string, number>,
   lightOn: boolean,
-): { plan: T; changed: number } {
+  locked: (index: number) => boolean = () => false,
+): { plan: T; changed: number; skipped: number; previous: SessionDraft[] } {
   const from = plan.weeks.findIndex((week) => week.index === weekIndex);
-  if (from < 0) return { plan, changed: 0 };
+  const start = plan.weeks[from];
+  if (from < 0 || !start) return { plan, changed: 0, skipped: 0, previous: [] };
   const lights = plan.weeks.map((week) => week.light);
-  let changed = 0;
+  const rank = (sessions: SessionDraft[], session: SessionDraft) =>
+    sessions.filter((other) => other.title === session.title).indexOf(session);
+  const startOrder = orderedSessions(start);
+  const previous: SessionDraft[] = [];
+  const skippedWeeks = new Set<number>();
   let weeks: Week[] = plan.weeks;
   for (const row of evolveRows(plan, weekIndex)) {
     const increment = increments[row.session.key] ?? EVOLVE_STEPS[row.key.kind][1]!.value;
     if (increment === 0) continue;
     const values = evolveValues(row.key.value, row.key.kind, increment, lights, from, lightOn);
+    const nth = rank(startOrder, row.session);
     weeks = weeks.map((week, i) => {
       if (i <= from) return week;
-      const at = week.sessions.findIndex((session) => session.title === row.session.title);
+      const twin = orderedSessions(week).filter((session) => session.title === row.session.title)[
+        nth
+      ];
+      const at = twin ? week.sessions.indexOf(twin) : -1;
       const target = week.sessions[at];
       const value = values[i];
       if (!target || value === null || value === undefined) return week;
@@ -218,14 +234,21 @@ export function applyEvolution<T extends Plan>(
       if (!key || key.kind !== row.key.kind) return week;
       const next = fitted(key.kind, value);
       if (next === key.value) return week;
-      changed += 1;
+      if (locked(week.index)) {
+        skippedWeeks.add(week.index);
+        return week;
+      }
+      previous.push(target);
       const sessions = [...week.sessions];
-      sessions[at] = {
+      sessions[at] = withEstimatedDuration({
         ...toBlocksSession(target),
         content: { ...content, items: setValue(content.items, key, next) },
-      };
+      });
       return { ...week, sessions };
     });
   }
-  return changed ? { plan: { ...plan, weeks }, changed } : { plan, changed: 0 };
+  const skipped = skippedWeeks.size;
+  return previous.length
+    ? { plan: { ...plan, weeks }, changed: previous.length, skipped, previous }
+    : { plan, changed: 0, skipped, previous: [] };
 }
