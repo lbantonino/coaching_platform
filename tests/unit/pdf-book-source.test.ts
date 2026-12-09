@@ -1,9 +1,19 @@
 import { describe, expect, it } from "vitest";
 
+import type { SessionContentV3, Step } from "@/domain/training/blocks/schema";
+import {
+  bookInputFromPublication,
+  emptyAimContext,
+  previewDraft,
+} from "@/domain/training/pdf/book-input";
 import { EMPTY_FICHES } from "@/domain/training/pdf/fiche-settings";
+import { planFromDraft, type ProgramDraft } from "@/domain/training/program-plan";
+import { buildPublication } from "@/domain/training/program-publication";
+import type { SessionDraft } from "@/domain/training/session-v2";
 import { bookInputFromPublished } from "@/features/programs/pdf/book-input";
 import type { AthleteProgram } from "@/features/programs/queries";
 
+import { draft as baseDraft, runningSession } from "./fixtures/program-v2";
 import { easyRun } from "./pdf-book-fixtures";
 
 // Le livre d'une version PUBLIÉE (tranche 6) : les séances figées, le jour et l'heure tels que
@@ -115,5 +125,157 @@ describe("livre d'une version publiée", () => {
     });
     expect(input.fiches).toEqual(EMPTY_FICHES);
     expect(input.reperes).toBeNull();
+  });
+});
+
+// L'aperçu (tranche 6, tâche 6) : un brouillon ou un modèle passe par la MÊME construction que la
+// publication (buildPublication), calculée en mémoire, puis par la même conversion vers le livre.
+const COACH_SESSION = "33333333-3333-4333-8333-333333333333";
+const vmaStep: Step = {
+  id: "v1",
+  t: "step",
+  role: "work",
+  measure: { type: "time", seconds: 600 },
+  target: { type: "vma", from: 90, to: 90 },
+};
+const vmaContent: SessionContentV3 = { format: "blocks", sport: "running", items: [vmaStep] };
+
+function previewProgram(): ProgramDraft {
+  return baseDraft({
+    weeks: [
+      {
+        index: 1,
+        name: "Choc",
+        light: false,
+        scheduling: "fixed",
+        sessions: [
+          runningSession({ key: "w1-run", fixedDay: "tue", fixedTime: "07:30", moment: "morning" }),
+          // Une séance déjà passée à l'éditeur en blocs (contenu v3).
+          {
+            ...runningSession({ key: "w1-vma", title: "VMA courte", fixedDay: "thu" }),
+            content: vmaContent,
+          } satisfies SessionDraft,
+        ],
+      },
+      {
+        index: 2,
+        light: true,
+        scheduling: "ordered",
+        sessions: [
+          runningSession({
+            key: "w2-coach",
+            withCoach: { coachSessionId: COACH_SESSION, date: "2026-11-05", time: "18:00" },
+          }),
+          runningSession({ key: "w2-run" }),
+        ],
+      },
+      { index: 3, light: false, scheduling: "ordered", sessions: [] },
+    ],
+  });
+}
+
+// Le premier pas de course (les blocs texte « Objectif » et « Conseil » l'entourent).
+const firstTarget = (content: SessionContentV3) =>
+  content.items.find((item): item is Step => item.t === "step")?.target;
+
+describe("livre d'un aperçu (brouillon, modèle)", () => {
+  it("convertit une publication : jours, dates, moments, heure et séance avec le coach datée", () => {
+    const program = previewProgram();
+    const publication = buildPublication(program, emptyAimContext(program));
+    const input = bookInputFromPublication(
+      {
+        athleteName: "Inès Martin",
+        version: null,
+        startDate: program.startDate,
+        hyroxDivision: null,
+      },
+      publication,
+      null,
+      EMPTY_FICHES,
+    );
+    expect(input).toMatchObject({
+      title: "Prépa HYROX Gand",
+      athleteName: "Inès Martin",
+      version: null,
+      startDate: "2026-10-26",
+      sessionsPerWeek: 3,
+      reperes: null,
+    });
+    expect(input.weeks.map((week) => [week.index, week.name, week.light, week.fixed])).toEqual([
+      [1, "Choc", false, true],
+      [2, "Base", true, false],
+      [3, "Spécifique", false, false],
+    ]);
+    const [run, vma] = input.weeks[0]!.sessions;
+    expect(run).toMatchObject({
+      key: "w1-run",
+      day: "tue",
+      moment: "morning",
+      time: "07:30",
+      date: null,
+    });
+    expect(vma).toMatchObject({ key: "w1-vma", title: "VMA courte", day: "thu", time: null });
+    const [coach, free] = input.weeks[1]!.sessions;
+    expect(coach).toMatchObject({ key: "w2-coach", day: "thu", time: "18:00", date: "2026-11-05" });
+    expect(free).toMatchObject({ key: "w2-run", day: null, moment: null, time: null, date: null });
+    expect(input.weeks[2]!.sessions).toEqual([]);
+  });
+
+  it("un brouillon sans sportif garde la règle « 90 % VMA » écrite", () => {
+    const program = previewProgram();
+    const input = bookInputFromPublication(
+      { athleteName: null, version: null, startDate: program.startDate, hyroxDivision: null },
+      buildPublication(program, emptyAimContext(program)),
+      null,
+      EMPTY_FICHES,
+    );
+    expect(firstTarget(input.weeks[0]!.sessions[1]!.content)).toEqual({
+      type: "vma",
+      from: 90,
+      to: 90,
+    });
+  });
+
+  it("avec un sportif, la cible en % de VMA est figée en allure", () => {
+    const program = previewProgram();
+    const context = { ...emptyAimContext(program), vmaKmh: 16 };
+    const input = bookInputFromPublication(
+      {
+        athleteName: "Inès Martin",
+        version: null,
+        startDate: program.startDate,
+        hyroxDivision: null,
+      },
+      buildPublication(program, context),
+      null,
+      EMPTY_FICHES,
+    );
+    expect(firstTarget(input.weeks[0]!.sessions[1]!.content)).toMatchObject({
+      type: "pace",
+      vmaPercent: { from: 90, to: 90 },
+    });
+  });
+
+  it("le contexte vide : aucun repère, la catégorie Hyrox de l'objectif", () => {
+    const context = emptyAimContext(previewProgram());
+    expect(context).toMatchObject({ hrMax: null, vmaKmh: null, ftpWatts: null, sex: null });
+    expect(context.maxByExercise.size).toBe(0);
+    expect(context.hyroxDivision).toBe("women_open");
+  });
+
+  it("un modèle : ni sportif ni dates, les jours fixes restent", () => {
+    const plan = planFromDraft(previewProgram());
+    const program = previewDraft(plan);
+    const input = bookInputFromPublication(
+      { athleteName: null, version: null, startDate: null, hyroxDivision: null },
+      buildPublication(program, emptyAimContext(program)),
+      null,
+      plan.fiches ?? EMPTY_FICHES,
+    );
+    expect(input.startDate).toBeNull();
+    expect(input.weeks[0]!.sessions.map((session) => session.day)).toEqual(["tue", "thu"]);
+    expect(
+      input.weeks.flatMap((week) => week.sessions).every((session) => session.date === null),
+    ).toBe(true);
   });
 });
