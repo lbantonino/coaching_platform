@@ -2048,7 +2048,7 @@ export type Database = {
       programs: {
         Row: {
           active_publication_id: string | null;
-          athlete_id: string;
+          athlete_id: string | null;
           created_at: string;
           created_by: string | null;
           discipline: string | null;
@@ -2066,7 +2066,7 @@ export type Database = {
         ComputedFields: never;
         Insert: {
           active_publication_id?: string | null;
-          athlete_id: string;
+          athlete_id?: string | null;
           created_at?: string;
           created_by?: string | null;
           discipline?: string | null;
@@ -2083,7 +2083,7 @@ export type Database = {
         };
         Update: {
           active_publication_id?: string | null;
-          athlete_id?: string;
+          athlete_id?: string | null;
           created_at?: string;
           created_by?: string | null;
           discipline?: string | null;
@@ -2438,6 +2438,10 @@ export type Database = {
           p_weeks_count: number;
         };
         Returns: number;
+      };
+      set_program_athlete: {
+        Args: { p_athlete_id: string; p_program_id: string };
+        Returns: undefined;
       };
       unarchive_program: { Args: { p_program_id: string }; Returns: string };
       withdraw_health_consent: { Args: { p_athlete_id: string }; Returns: undefined };
