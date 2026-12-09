@@ -68,6 +68,31 @@ async function openSession(page: Page, template: string, session: string, hrMax?
 
 const blocks = (page: Page) => page.locator("[data-block]");
 
+// La bibliothèque (tranche 3) : à droite sur ordinateur ; sur téléphone, la feuille « Ajouter à la
+// séance » (ouverte au besoin). Un élément se nomme « Récup, 2 min » : son nom, puis son détail.
+const isPhone = (page: Page) => (page.viewportSize()?.width ?? 1280) < 1024;
+async function library(page: Page) {
+  if (!isPhone(page)) return page.getByRole("complementary", { name: "Bibliothèque" });
+  const sheet = page.getByRole("dialog", { name: /^Ajouter (à la séance|dans)/ });
+  if (!(await sheet.isVisible())) {
+    await page.getByRole("button", { name: "Ajouter depuis la bibliothèque" }).click();
+  }
+  return sheet;
+}
+const escapeRe = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+async function addFromLibrary(page: Page, name: string) {
+  const panel = await library(page);
+  await panel
+    .getByRole("button", { name: new RegExp(`^${escapeRe(name)}(,|$)`) })
+    .first()
+    .click();
+}
+async function createExercise(page: Page, name: string) {
+  const panel = await library(page);
+  await panel.getByRole("searchbox", { name: "Chercher dans la bibliothèque" }).fill(name);
+  await panel.getByRole("button", { name: `Créer l'exercice « ${name} »` }).click();
+}
+
 // Le menu « ⋯ » de la séance, puis une de ses entrées.
 async function sessionMenu(page: Page, entry: string) {
   await page
@@ -139,12 +164,15 @@ test("saisie incomprise : message, la fiche reste ouverte", async ({ page }) => 
 test("répétition puis étape dedans", async ({ page }) => {
   await openSession(page, RUNNING_TEMPLATE, "Endurance");
   const before = await blocks(page).count();
-  await page.getByRole("button", { name: "Répétition", exact: true }).click();
+  await addFromLibrary(page, "Répétition");
   // La répétition (400 m + récup) arrive à la fin : 3 blocs de plus.
   await expect(blocks(page)).toHaveCount(before + 3);
   await page.getByRole("button", { name: "Ajouter dans la répétition" }).last().click();
-  await expect(page.getByRole("button", { name: "Les ajouts vont ici" })).toBeVisible();
-  await page.getByRole("button", { name: "Étape", exact: true }).click();
+  // Téléphone : la bibliothèque s'ouvre aussitôt, « Ajouter dans « Répéter × 4 » ».
+  if (!isPhone(page)) {
+    await expect(page.getByRole("button", { name: "Les ajouts vont ici" })).toBeVisible();
+  }
+  await addFromLibrary(page, "Course à pied");
   const repeat = blocks(page).filter({ hasText: "Répéter" }).last();
   await expect(repeat.locator("[data-block]")).toHaveCount(3);
 });
@@ -170,24 +198,23 @@ test("dupliquer puis supprimer, Annuler", async ({ page }) => {
 
 test("superset avec le suivant", async ({ page }) => {
   await openSession(page, STRENGTH_TEMPLATE, "Force A");
-  await page.getByRole("button", { name: "Exercice", exact: true }).click();
-  await page.getByRole("searchbox").fill("Pompes test");
-  await page.getByRole("button", { name: /Ajouter « Pompes test » sans fiche/ }).click();
-  await page.getByRole("searchbox").fill("Tractions test");
-  await page.getByRole("button", { name: /Ajouter « Tractions test » sans fiche/ }).click();
-  await page.getByRole("button", { name: /^Ajouter \(2\)/ }).click();
-  await page.getByRole("button", { name: "Actions : Pompes test" }).click();
+  // Des noms neufs à chaque passage : « Créer l'exercice » les retient pour l'organisation.
+  const suffix = Array.from({ length: 5 }, () =>
+    String.fromCharCode(97 + Math.floor(Math.random() * 26)),
+  ).join("");
+  await createExercise(page, `Pompes ${suffix}`);
+  await createExercise(page, `Tractions ${suffix}`);
+  await page.getByRole("button", { name: `Actions : Pompes ${suffix}` }).click();
   await page.getByRole("button", { name: "Superset avec le suivant" }).click();
   const superset = blocks(page).filter({ hasText: "Superset" }).last();
-  await expect(superset).toContainText("Pompes test");
-  await expect(superset).toContainText("Tractions test");
+  await expect(superset).toContainText(`Pompes ${suffix}`);
+  await expect(superset).toContainText(`Tractions ${suffix}`);
   await expect(superset.getByRole("button", { name: /^Séries : 3/ })).toBeVisible();
 });
 
-test("station Sled push depuis Plus de blocs", async ({ page }) => {
+test("station Sled push depuis la bibliothèque", async ({ page }) => {
   await openSession(page, RUNNING_TEMPLATE, "Endurance");
-  await page.getByRole("button", { name: "Plus de blocs" }).click();
-  await page.getByRole("button", { name: /^Sled push/ }).click();
+  await addFromLibrary(page, "Sled push");
   const station = blocks(page).last();
   await expect(station).toContainText("Sled push");
   await expect(station).toContainText("Station Hyrox");
@@ -195,14 +222,12 @@ test("station Sled push depuis Plus de blocs", async ({ page }) => {
   await expect(station.getByRole("button", { name: /^Poids : officiel/ })).toBeVisible();
 });
 
-test("autre sport : Padel", async ({ page }) => {
+test("autre sport depuis la bibliothèque : Vélo", async ({ page }) => {
   await openSession(page, RUNNING_TEMPLATE, "Endurance");
-  await page.getByRole("button", { name: "Plus de blocs" }).click();
-  await page.getByPlaceholder("Un autre sport, ex. Padel").fill("Padel");
-  await page.getByRole("dialog").getByRole("button", { name: "Ajouter", exact: true }).click();
-  const padel = blocks(page).last();
-  await expect(padel).toContainText("Padel");
-  await expect(padel).toContainText("Autre sport");
+  await addFromLibrary(page, "Vélo");
+  const bike = blocks(page).last();
+  await expect(bike).toContainText("Vélo");
+  await expect(bike).toContainText("Autre sport");
 });
 
 // --- Glisser par la poignée, et le clavier (Tâche 9, ordinateur) ----------------------------------
@@ -210,7 +235,7 @@ test("flèche haut sur la poignée", async ({ page }, testInfo) => {
   test.skip(testInfo.project.name === "telephone", "Clavier : ordinateur seulement.");
   await openSession(page, RUNNING_TEMPLATE, "Endurance");
   // Une étape de plus à la fin : la seconde poignée remonte en tête.
-  await page.getByRole("button", { name: "Étape", exact: true }).click();
+  await addFromLibrary(page, "Course à pied");
   const second = await page.locator("[data-grip]").nth(1).getAttribute("data-grip");
   await page.locator(`[data-grip="${second}"]`).focus();
   await page.keyboard.press("ArrowUp");
@@ -222,8 +247,8 @@ test("flèche haut sur la poignée", async ({ page }, testInfo) => {
 test("glisser une étape dans la répétition", async ({ page }, testInfo) => {
   test.skip(testInfo.project.name === "telephone", "Glisser à la souris : ordinateur seulement.");
   await openSession(page, RUNNING_TEMPLATE, "Endurance");
-  await page.getByRole("button", { name: "Répétition", exact: true }).click();
-  await page.getByRole("button", { name: "Étape", exact: true }).click();
+  await addFromLibrary(page, "Répétition");
+  await addFromLibrary(page, "Course à pied");
   const repId = await blocks(page).filter({ hasText: "Répéter" }).last().getAttribute("data-block");
   const stepId = await page.locator("[data-grip]").last().getAttribute("data-grip");
   const grip = (await page.locator(`[data-grip="${stepId}"]`).boundingBox())!;
@@ -394,7 +419,7 @@ test("lâcher un bloc sur lui-même ne le déplace pas", async ({ page }, testIn
   test.skip(testInfo.project.name === "telephone", "Glisser à la souris : ordinateur seulement.");
   await openSession(page, RUNNING_TEMPLATE, "Endurance");
   // Deux blocs au moins : sinon « à la fin » et « à sa place » se confondent.
-  await page.getByRole("button", { name: "Étape", exact: true }).click();
+  await addFromLibrary(page, "Course à pied");
   const grips = page.locator("[data-grip]");
   const order = await grips.evaluateAll((nodes) => nodes.map((node) => node.dataset.grip));
   const id = order[0]!;
@@ -497,4 +522,88 @@ test("barre : « c'est un sport ou un exercice ? », Coory le retient", async ({
   await writer(page).fill(`${word} 30 min`);
   await expect(page.locator("[data-writer]")).toContainText("Voici ce que j'ai compris");
   await expect(page.locator("[data-writer]")).not.toContainText("c'est un sport ou un exercice ?");
+});
+
+// --- La bibliothèque à côté de la séance (tranche 3) ------------------------------------------------
+test("ordinateur : la bibliothèque est à droite ; « developpe » + ↓ + Entrée ajoute", async ({
+  page,
+}, testInfo) => {
+  test.skip(testInfo.project.name === "telephone", "Colonne à droite : ordinateur seulement.");
+  await openSession(page, STRENGTH_TEMPLATE, "Force A");
+  const panel = page.getByRole("complementary", { name: "Bibliothèque" });
+  await expect(panel).toContainText(
+    "Touche pour ajouter à la fin, ou glisse à l'endroit voulu dans la séance.",
+  );
+  const main = (await page.locator("[data-writer]").boundingBox())!;
+  const side = (await panel.boundingBox())!;
+  expect(side.x).toBeGreaterThan(main.x + main.width);
+  const before = await blocks(page).count();
+  const search = panel.getByRole("searchbox", { name: "Chercher dans la bibliothèque" });
+  await search.fill("developpe");
+  await search.press("ArrowDown");
+  const first = panel.locator("[data-lib-item]").first();
+  await expect(first).toBeFocused();
+  const name = (await first.locator("span").first().textContent()) ?? "";
+  await page.keyboard.press("Enter");
+  await expect(blocks(page)).toHaveCount(before + 1);
+  await expect(blocks(page).last()).toContainText(name);
+  // Le focus reste sur l'élément, la recherche aussi ; Échap revient à la recherche.
+  await expect(first).toBeFocused();
+  await expect(search).toHaveValue("developpe");
+  await page.keyboard.press("Escape");
+  await expect(search).toBeFocused();
+});
+
+test("« Créer l'exercice » ajoute l'exercice et Coory le retient", async ({ page }) => {
+  await openSession(page, STRENGTH_TEMPLATE, "Force A");
+  const word = `Mouvement ${Array.from({ length: 5 }, () => String.fromCharCode(97 + Math.floor(Math.random() * 26))).join("")}`;
+  await createExercise(page, word);
+  await expect(blocks(page).last()).toContainText(word);
+  await expect(page.getByText(`${word} ajouté.`)).toBeVisible();
+  // Retenu : après rechargement, il est dans la section « Exercices » sans recherche.
+  await page.reload();
+  const panel = await library(page);
+  await expect(
+    panel.getByRole("region", { name: "Exercices" }).getByRole("button", { name: word }),
+  ).toBeVisible();
+});
+
+test("téléphone : « Ajouter depuis la bibliothèque » ouvre la feuille", async ({
+  page,
+}, testInfo) => {
+  test.skip(testInfo.project.name !== "telephone", "Feuille : téléphone seulement.");
+  await openSession(page, RUNNING_TEMPLATE, "Endurance");
+  await expect(page.getByRole("complementary", { name: "Bibliothèque" })).toBeHidden();
+  await page.getByRole("button", { name: "Ajouter depuis la bibliothèque" }).click();
+  const sheet = page.getByRole("dialog", { name: "Ajouter à la séance" });
+  await expect(
+    sheet.getByRole("searchbox", { name: "Chercher dans la bibliothèque" }),
+  ).toBeVisible();
+  const before = await blocks(page).count();
+  await sheet.getByRole("button", { name: /^Récup(,|$)/ }).click();
+  await expect(sheet).toBeHidden();
+  await expect(blocks(page)).toHaveCount(before + 1);
+});
+
+test("ordinateur : glisser « Récup » entre deux blocs", async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name === "telephone", "Glisser à la souris : ordinateur seulement.");
+  await openSession(page, RUNNING_TEMPLATE, "Endurance");
+  await addFromLibrary(page, "Retour au calme");
+  const order = await page
+    .locator("[data-grip]")
+    .evaluateAll((nodes) => nodes.map((node) => node.dataset.grip));
+  expect(order).toHaveLength(2);
+  const second = page.locator(`[data-block="${order[1]}"]`);
+  const box = (await second.boundingBox())!;
+  const panel = page.getByRole("complementary", { name: "Bibliothèque" });
+  await panel
+    .getByRole("button", { name: /^Récup(,|$)/ })
+    .dragTo(second, { targetPosition: { x: box.width / 2, y: 4 } });
+  const after = await page
+    .locator("[data-grip]")
+    .evaluateAll((nodes) => nodes.map((node) => node.dataset.grip));
+  expect(after).toHaveLength(3);
+  expect(after[0]).toBe(order[0]);
+  expect(after[2]).toBe(order[1]);
+  await expect(page.locator(`[data-block="${after[1]}"]`)).toContainText("Récup");
 });

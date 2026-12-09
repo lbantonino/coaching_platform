@@ -298,19 +298,6 @@ export function BlocksSessionEditor({ meta }: { meta: BlocksSessionMeta }) {
     />
   );
 
-  const editor = (
-    <BlocksEditor
-      content={content}
-      onChange={(next) => setSession((current) => ({ ...current, content: next }))}
-      athlete={meta.athlete}
-      aims={plan.aimDefaults}
-      readOnly={readOnly}
-      library={meta.library}
-      sessionTitle={session.title}
-      learned={learned}
-      onLearn={learn}
-    />
-  );
   // Une seule tête pour les deux écrans : sur téléphone, « Terminer » et le menu (avec « Renommer »)
   // à côté du nom, et l'état de l'enregistrement dessous ; sur ordinateur, le menu seul (« Terminer »
   // est dans l'en-tête de la page).
@@ -346,6 +333,21 @@ export function BlocksSessionEditor({ meta }: { meta: BlocksSessionMeta }) {
     />
   );
 
+  const editor = (
+    <BlocksEditor
+      content={content}
+      onChange={(next) => setSession((current) => ({ ...current, content: next }))}
+      athlete={meta.athlete}
+      aims={plan.aimDefaults}
+      readOnly={readOnly}
+      library={meta.library}
+      sessionTitle={session.title}
+      learned={learned}
+      onLearn={learn}
+      head={head}
+    />
+  );
+
   return (
     <>
       {/* Téléphone : « ← Semaine 2 » dans la barre du haut (maquette 4b). */}
@@ -356,12 +358,9 @@ export function BlocksSessionEditor({ meta }: { meta: BlocksSessionMeta }) {
         </button>
       </MobileBarTitle>
 
-      {/* Téléphone : la séance à même la page. Ordinateur : une carte, le contenu à 920 px au plus. */}
+      {/* Téléphone : la séance à même la page. Ordinateur : une carte, la bibliothèque à droite. */}
       <section className="min-w-0 lg:rounded-[20px] lg:bg-surface lg:px-6 lg:py-5">
-        <div className="flex w-full max-w-[920px] min-w-0 flex-col gap-3.5">
-          {head}
-          {editor}
-        </div>
+        {editor}
       </section>
 
       <FieldSheet

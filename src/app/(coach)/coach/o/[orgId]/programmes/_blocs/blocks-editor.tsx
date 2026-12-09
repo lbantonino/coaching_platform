@@ -1,8 +1,10 @@
 "use client";
 
-import { Dumbbell, Layers, Link2, Plus, Repeat, type LucideIcon } from "lucide-react";
-import { useCallback, useMemo, useRef, useState } from "react";
+import { Library } from "lucide-react";
+import { useCallback, useMemo, useRef, useState, type ReactNode } from "react";
 
+import { dlgPrimaryButtonClass } from "@/components/ui/dialog-styles";
+import { DialogFooter, Sheet } from "@/components/ui/overlay";
 import { useToast } from "@/components/ui/toast";
 import {
   duplicateBlock,
@@ -23,14 +25,7 @@ import {
   type EditResult,
   type Owner,
 } from "@/domain/training/blocks/edit";
-import {
-  NEEDS_EXERCISES,
-  makeInsert,
-  sportStep,
-  stationStep,
-  type InsertKind,
-  type PickedExercise,
-} from "@/domain/training/blocks/factory";
+import { makeInsert, type InsertKind, type PickedExercise } from "@/domain/training/blocks/factory";
 import {
   applyField,
   fieldSpec,
@@ -39,24 +34,27 @@ import {
   type FieldSpec,
 } from "@/domain/training/blocks/fields";
 import type { AthleteValues } from "@/domain/training/blocks/hints";
+import { libraryAction, type LibraryContext } from "@/domain/training/blocks/library";
 import type { LearnedWord } from "@/domain/training/blocks/parse";
-import type { Block, SessionContentV3, Sport } from "@/domain/training/blocks/schema";
+import type { Block, SessionContentV3 } from "@/domain/training/blocks/schema";
 import type { AimDefaults } from "@/domain/training/program-plan";
-import type { HyroxStation } from "@/domain/training/session-ids";
 import type { LibraryChoice } from "@/features/programs/library-choices";
 
 import { BlockMenu, blockMenuEntries, blockTitle, type BlockAction } from "./block-menu";
 import { BlockList, type RowContext } from "./block-rows";
 import { ExercisePickerSheet } from "./exercise-picker";
 import { FieldSheet } from "./field-sheet";
-import { InsertSheet } from "./insert-sheet";
-import { useBlockDrag } from "./use-block-drag";
+import { LibraryPanel } from "./library-panel";
+import { useBlockDrag, type DropTarget } from "./use-block-drag";
+import { useLibraryDrop } from "./use-library-drop";
 import { WriterBar, type WriterMode } from "./writer-bar";
 
-// L'éditeur d'une séance en blocs (tranche 2) : la liste des blocs, la rangée d'outils dessous, les
-// fiches (une valeur, « Plus de blocs », le choix des exercices) et le menu « ⋯ » d'un bloc. Il ne
-// garde que l'état de l'édition : le contenu vient de la page, chaque changement repart par
-// `onChange` (la page enregistre). Un bloc se déplace par sa poignée ⋮⋮ (glisser, ou ↑ et ↓).
+// L'éditeur d'une séance en blocs (tranches 2 et 3) : la liste des blocs, la barre d'écriture
+// dessous, la bibliothèque (colonne à droite sur ordinateur, feuille « Ajouter à la séance » sur
+// téléphone), les fiches (une valeur, une note, le choix des exercices) et le menu « ⋯ » d'un bloc.
+// Il ne garde que l'état de l'édition : le contenu vient de la page, chaque changement repart par
+// `onChange` (la page enregistre). Un bloc se déplace par sa poignée ⋮⋮ (glisser, ou ↑ et ↓) ; un
+// élément de la bibliothèque se glisse à l'endroit voulu.
 
 const ROUND_FORMATS = new Set(["superset", "circuit", "emom", "amrap", "fortime"]);
 
@@ -68,9 +66,12 @@ export type BlocksEditorProps = {
   readOnly: boolean;
   library: LibraryChoice[];
   sessionTitle: string;
-  // « Coory le retient » : les mots appris de l'organisation, et la réponse à une question.
+  // « Coory le retient » : les mots appris de l'organisation, et la réponse à une question
+  // (`quiet` : sans notification, pour « Créer l'exercice »).
   learned: LearnedWord[];
-  onLearn: (name: string, kind: LearnedWord["kind"]) => void;
+  onLearn: (name: string, kind: LearnedWord["kind"], quiet?: boolean) => void;
+  // La tête de la séance (nom, discipline, totaux), au-dessus des blocs, à gauche de la bibliothèque.
+  head?: ReactNode;
 };
 
 // La fiche ouverte : une valeur d'un bloc, ou la note à ajouter.
@@ -105,14 +106,6 @@ const PICK_RULES: Partial<Record<InsertKind, { title: string; minimum: number; v
   fortime: { title: "Créer un For time", minimum: 1, verb: "Créer le For time" },
 };
 
-const TOOLS: { kind: InsertKind | "more"; label: string; icon: LucideIcon }[] = [
-  { kind: "step", label: "Étape", icon: Plus },
-  { kind: "repeat", label: "Répétition", icon: Repeat },
-  { kind: "exercise", label: "Exercice", icon: Dumbbell },
-  { kind: "superset", label: "Superset", icon: Link2 },
-  { kind: "more", label: "Plus de blocs", icon: Layers },
-];
-
 // Ce que dit la notification après une action du menu (avec « Annuler »).
 const DONE: Partial<Record<BlockAction, string>> = {
   duplicate: "Bloc dupliqué.",
@@ -131,12 +124,17 @@ export function BlocksEditor({
   library,
   learned,
   onLearn,
+  head,
 }: BlocksEditorProps) {
   const toast = useToast();
   const [editing, setEditing] = useState<Editing | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [menu, setMenu] = useState<{ id: string; open: boolean } | null>(null);
-  const [inserting, setInserting] = useState(false);
+  // Téléphone : la feuille « Ajouter à la séance ».
+  const [adding, setAdding] = useState(false);
+  // Où va un ajout : l'endroit où l'on a lâché un élément de la bibliothèque (le temps de choisir
+  // ses exercices ou d'écrire sa note), sinon la fin du groupe choisi, sinon la fin de la séance.
+  const dropAt = useRef<DropTarget | null>(null);
   const [picking, setPicking] = useState<(Picking & { open: boolean }) | null>(null);
   const [intoId, setIntoId] = useState<string | null>(null);
   // La barre d'écriture : son texte, et le texte libre qu'elle réécrit (« Ranger en blocs »).
@@ -179,8 +177,10 @@ export function BlocksEditor({
     setError(null);
     setEditing((previous) => ({ target: next, open: true, seq: (previous?.seq ?? 0) + 1 }));
   };
-  const closeSheet = () =>
+  const closeSheet = () => {
+    dropAt.current = null;
     setEditing((previous) => (previous ? { ...previous, open: false } : null));
+  };
   const chooseMode = (mode: string) => {
     setError(null);
     setEditing((previous) => (previous ? { ...previous, mode } : null));
@@ -201,29 +201,23 @@ export function BlocksEditor({
     if (done) toast(done, { action: { label: "Annuler", onClick: () => onChange(before) } });
     return true;
   };
-  // Ajouter à la fin de la séance, ou du groupe où vont les ajouts.
-  const insert = (blocks: Block[]) => {
-    const owner = into?.id ?? null;
-    const at = into ? into.items.length : items.length;
-    if (run(insertBlocks(items, owner, at, blocks))) setInserting(false);
+  const destination = (): DropTarget =>
+    dropAt.current ??
+    (into ? { owner: into.id, index: into.items.length } : { owner: null, index: items.length });
+  const destinationTitle = (target: DropTarget) => {
+    const owner = target.owner ? findBlock(items, target.owner) : null;
+    return owner ? blockTitle(owner, content.sport) : null;
+  };
+  // Ajouter là où vont les ajouts ; `done` : la notification (avec « Annuler »).
+  const insert = (blocks: Block[], done?: string) => {
+    const target = destination();
+    dropAt.current = null;
+    return run(insertBlocks(items, target.owner, target.index, blocks), done);
   };
   const insertCtx = {
     sport: content.sport,
     ...(content.sportName ? { sportName: content.sportName } : {}),
     aims,
-  };
-  const startInsert = (kind: InsertKind) => {
-    if (kind === "text") {
-      setInserting(false);
-      openSheet("note");
-      return;
-    }
-    if (NEEDS_EXERCISES.has(kind)) {
-      setInserting(false);
-      setPicking({ purpose: "insert", kind, open: true });
-      return;
-    }
-    insert(makeInsert(kind, insertCtx));
   };
 
   const submit = (raw: string) => {
@@ -249,12 +243,23 @@ export function BlocksEditor({
 
   // --- Exercices -----------------------------------------------------------------------------------
   const pickRule = picking?.purpose === "insert" ? PICK_RULES[picking.kind] : undefined;
-  const closePicker = () =>
+  const closePicker = () => {
+    dropAt.current = null;
     setPicking((previous) => (previous ? { ...previous, open: false } : null));
+  };
   const picked = (chosen: PickedExercise[]) => {
     if (!picking) return;
     if (picking.purpose === "insert") {
-      insert(makeInsert(picking.kind, insertCtx, chosen));
+      const blocks = makeInsert(picking.kind, insertCtx, chosen);
+      const group = blocks[0];
+      const target = destination();
+      const inside = destinationTitle(target);
+      const name = group ? blockTitle(group, content.sport) : "";
+      const done = `${name} ajouté${inside ? ` dans « ${inside} »` : ""}.`;
+      // Un superset, un circuit, un EMOM… : les ajouts suivants vont dedans.
+      if (insert(blocks, done) && group?.t === "group" && ROUND_FORMATS.has(group.format)) {
+        setIntoId(group.id);
+      }
     } else if (chosen[0]) {
       const choice = chosen[0];
       write(
@@ -365,13 +370,60 @@ export function BlocksEditor({
         setReplaceId(null);
         setWriting("");
       }
-      setIntoId((current) => (current === id ? null : id));
+      const next = intoId === id ? null : id;
+      setIntoId(next);
+      // Téléphone : « Ajouter dans ce bloc » ouvre aussitôt la bibliothèque.
+      if (next && !window.matchMedia("(min-width: 1024px)").matches) setAdding(true);
     },
     grip: drag.gripProps,
   };
-  const addSport = (sport: Sport, name?: string) => insert([sportStep(sport, name)]);
-  const addStation = (station: HyroxStation) => insert([stationStep(station)]);
   const where = into ? `Dans « ${blockTitle(into, content.sport)} »` : undefined;
+
+  // --- Bibliothèque --------------------------------------------------------------------------------
+  const libraryContext: LibraryContext = useMemo(
+    () => ({
+      sport: content.sport,
+      ...(content.sportName ? { sportName: content.sportName } : {}),
+      aims,
+      learned,
+      exercises: library,
+    }),
+    [content.sport, content.sportName, aims, learned, library],
+  );
+  // Toucher (ou lâcher, avec `at`) un élément : une étape, une station, un exercice s'ajoutent ; un
+  // format ouvre le choix de ses exercices ; le texte libre ouvre sa fiche.
+  const fromLibrary = (key: string, at?: DropTarget) => {
+    const created = key.startsWith("new:") ? key.slice(4).trim() : null;
+    const target = at ?? destination();
+    const owner = target.owner ? findBlock(items, target.owner) : null;
+    const action = libraryAction(created ? `ex:${created}` : key, {
+      ...insertCtx,
+      inGroup: owner?.t === "group" ? owner.format : null,
+      exercises: library,
+    });
+    if (action.kind === "text" || action.kind === "pick") {
+      dropAt.current = at ?? null;
+      setAdding(false);
+      if (action.kind === "text") openSheet("note");
+      else setPicking({ purpose: "insert", kind: action.insert, open: true });
+      return;
+    }
+    const first = action.blocks[0];
+    if (!first) return;
+    if (created) onLearn(created, "exercise", true);
+    const inside = destinationTitle(target);
+    dropAt.current = at ?? null;
+    const done = `${blockTitle(first, content.sport)} ajouté${inside ? ` dans « ${inside} »` : ""}.`;
+    // Téléphone : la feuille se ferme, sauf dans un superset ou un circuit (on en ajoute plusieurs).
+    if (insert(action.blocks, done) && !(owner?.t === "group" && ROUND_FORMATS.has(owner.format))) {
+      setAdding(false);
+    }
+  };
+  const dropZone = useLibraryDrop({
+    root: listRef,
+    items,
+    onDrop: (key, at) => fromLibrary(key, at),
+  });
 
   // --- Barre d'écriture ----------------------------------------------------------------------------
   const replacing = replaceId && findBlock(items, replaceId)?.t === "text" ? replaceId : null;
@@ -405,50 +457,76 @@ export function BlocksEditor({
     if (run(insertBlocks(items, owner, at, blocks), message)) setWriting("");
   };
 
-  return (
-    <div className="@container flex min-w-0 flex-col gap-3">
-      {items.length === 0 ? (
-        <p className="rounded-[14px] border border-dashed border-line-2 px-4 py-4 text-[13.5px] leading-[1.5] text-pretty text-text-2">
-          Séance vide. Ajoute des blocs un par un, ou écris la séance en mots simples.
+  const emptyHint =
+    "Séance vide. Ajoute des blocs un par un depuis la bibliothèque, ou écris la séance en mots simples.";
+  const main = (
+    <div {...(readOnly ? {} : dropZone)} className="flex min-w-0 flex-1 flex-col gap-3.5">
+      {head}
+      <div className="@container flex min-w-0 flex-col gap-3">
+        {items.length === 0 ? (
+          <p className="rounded-[14px] border border-dashed border-line-2 px-4 py-4 text-[13.5px] leading-[1.5] text-pretty text-text-2">
+            {emptyHint}
+          </p>
+        ) : (
+          <div ref={listRef} className="min-w-0">
+            <BlockList items={items} ctx={rowContext} />
+          </div>
+        )}
+        <p aria-live="polite" className="sr-only">
+          {drag.announcement}
         </p>
-      ) : (
-        <div ref={listRef} className="min-w-0">
-          <BlockList items={items} ctx={rowContext} />
-        </div>
-      )}
-      <p aria-live="polite" className="sr-only">
-        {drag.announcement}
-      </p>
 
-      {readOnly ? null : (
-        <WriterBar
-          content={content}
-          text={writing}
-          onText={setWriting}
-          mode={writerMode}
-          onLeave={leaveWriter}
-          learned={learned}
-          library={libraryNames}
-          onLearn={onLearn}
-          onSubmit={written}
-          focusSeq={focusSeq}
-        />
-      )}
+        {readOnly ? null : (
+          <WriterBar
+            content={content}
+            text={writing}
+            onText={setWriting}
+            mode={writerMode}
+            onLeave={leaveWriter}
+            learned={learned}
+            library={libraryNames}
+            onLearn={onLearn}
+            onSubmit={written}
+            focusSeq={focusSeq}
+          />
+        )}
 
+        {readOnly ? null : (
+          <button
+            type="button"
+            onClick={() => setAdding(true)}
+            className="inline-flex h-12 items-center justify-center gap-2 rounded-[13px] bg-chip text-[14px] font-semibold text-text transition-[background-color,scale] duration-150 hover:bg-surface-2 active:scale-[0.98] lg:hidden"
+          >
+            <Library aria-hidden size={17} strokeWidth={2} />
+            Ajouter depuis la bibliothèque
+          </button>
+        )}
+      </div>
+    </div>
+  );
+
+  return (
+    <div className="flex min-w-0 flex-col gap-6 lg:flex-row lg:items-start">
+      {main}
       {readOnly ? null : (
-        <div className="-mx-4 flex gap-1.5 overflow-x-auto px-4 [scrollbar-width:none] @lg:mx-0 @lg:flex-wrap @lg:overflow-visible @lg:px-0 [&::-webkit-scrollbar]:hidden">
-          {TOOLS.map((tool) => (
-            <button
-              key={tool.kind}
-              type="button"
-              onClick={() => (tool.kind === "more" ? setInserting(true) : startInsert(tool.kind))}
-              className="inline-flex h-11 shrink-0 items-center gap-1.5 rounded-[9px] bg-chip px-3 text-[13px] font-semibold whitespace-nowrap text-text transition-[background-color,scale] duration-150 hover:bg-surface-2 active:scale-[0.97] @lg:h-9"
-            >
-              <tool.icon aria-hidden size={15} strokeWidth={2} className="shrink-0" />
-              {tool.label}
-            </button>
-          ))}
-        </div>
+        <aside
+          aria-label="Bibliothèque"
+          className="w-[300px] shrink-0 border-l border-line pl-5 max-lg:hidden lg:sticky lg:top-4 lg:max-h-[calc(100dvh-2rem)] lg:overflow-y-auto lg:overscroll-contain"
+        >
+          <LibraryPanel
+            context={libraryContext}
+            onPick={(key) => fromLibrary(key)}
+            into={
+              into
+                ? { title: blockTitle(into, content.sport), onLeave: () => setIntoId(null) }
+                : null
+            }
+            draggable
+          />
+          <p className="mt-3 px-2.5 text-[12px] leading-[1.45] text-muted">
+            Touche pour ajouter à la fin, ou glisse à l&apos;endroit voulu dans la séance.
+          </p>
+        </aside>
       )}
 
       <FieldSheet
@@ -460,16 +538,31 @@ export function BlocksEditor({
         onSubmit={submit}
         onClose={closeSheet}
       />
-      <InsertSheet
-        open={inserting}
-        onClose={() => setInserting(false)}
-        {...(where ? { where } : {})}
-        athlete={athlete}
-        {...(content.hyroxDivision ? { hyroxDivision: content.hyroxDivision } : {})}
-        onInsert={startInsert}
-        onStation={addStation}
-        onSport={addSport}
-      />
+      <Sheet
+        open={adding}
+        onClose={() => setAdding(false)}
+        title={into ? `Ajouter dans « ${blockTitle(into, content.sport)} »` : "Ajouter à la séance"}
+        tall
+        {...(into
+          ? {
+              footer: (
+                <DialogFooter
+                  primary={
+                    <button
+                      type="button"
+                      onClick={() => setAdding(false)}
+                      className={dlgPrimaryButtonClass}
+                    >
+                      Terminé
+                    </button>
+                  }
+                />
+              ),
+            }
+          : {})}
+      >
+        <LibraryPanel context={libraryContext} onPick={(key) => fromLibrary(key)} />
+      </Sheet>
       <ExercisePickerSheet
         open={picking?.open ?? false}
         onClose={closePicker}
