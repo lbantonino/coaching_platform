@@ -410,9 +410,8 @@ test("lot 3b : modifier un programme en une carte (exercice, semaine, titre)", a
   const card = box.getByRole("region", { name: "Modifier le programme" });
   await expect(card).toContainText("Bloc force · test assistant", STEPS);
   await expect(card).toContainText(full);
-  await expect(card).toContainText(
-    "Semaine 1 · Force A : Soulevé de terre barre → Presse à cuisses",
-  );
+  // La ligne d'un exercice suit les cartes et le PDF : « SDT » pour soulevé de terre (tranche 7).
+  await expect(card).toContainText("Semaine 1 · Force A : SDT barre → Presse à cuisses");
   await expect(card).toContainText("Semaine 4 retirée (2 séances, définitif)");
   await expect(card).toContainText(
     "Titre : « Bloc force · test assistant » → « Bloc force · version 2 »",

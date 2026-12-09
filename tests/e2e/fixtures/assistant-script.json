@@ -214,11 +214,12 @@
               "sessionType": "Endurance",
               "durationMinutes": 40,
               "content": {
-                "discipline": "running",
+                "format": "blocks",
+                "sport": "running",
                 "items": [
                   {
                     "id": "t1",
-                    "kind": "text",
+                    "t": "text",
                     "title": "Footing de reprise",
                     "lines": ["40 min en aisance respiratoire"]
                   }
@@ -231,11 +232,12 @@
               "sessionType": "Endurance",
               "durationMinutes": 60,
               "content": {
-                "discipline": "running",
+                "format": "blocks",
+                "sport": "running",
                 "items": [
                   {
                     "id": "t1",
-                    "kind": "text",
+                    "t": "text",
                     "title": "Sortie longue douce",
                     "lines": ["60 min très facile"]
                   }
@@ -552,11 +554,21 @@
                 "sessionType": "Force",
                 "durationMinutes": 60,
                 "content": {
+                  "format": "blocks",
+                  "sport": "strength",
                   "items": [
                     {
+                      "id": "warmup",
+                      "t": "text",
+                      "title": "Échauffement",
+                      "lines": ["Mobilité, puis montée en charge sur le premier exercice"]
+                    },
+                    {
                       "id": "x1",
-                      "kind": "exercise",
+                      "t": "exercise",
+                      "exerciseId": "e9844c81-7922-5862-b902-f3daa687154f",
                       "name": "Presse à cuisses",
+                      "loadMode": "pct",
                       "sets": [
                         {
                           "pct": 70,
@@ -583,14 +595,14 @@
                           "repsMin": 5
                         }
                       ],
-                      "restSec": 180,
-                      "loadMode": "pct",
-                      "exerciseId": "e9844c81-7922-5862-b902-f3daa687154f"
+                      "restSec": 180
                     },
                     {
                       "id": "x2",
-                      "kind": "exercise",
+                      "t": "exercise",
+                      "exerciseId": "922f5540-60d1-5443-bc49-55c3f5964cf3",
                       "name": "Développé couché barre",
+                      "loadMode": "pct",
                       "sets": [
                         {
                           "pct": 65,
@@ -617,13 +629,9 @@
                           "repsMin": 6
                         }
                       ],
-                      "restSec": 150,
-                      "loadMode": "pct",
-                      "exerciseId": "922f5540-60d1-5443-bc49-55c3f5964cf3"
+                      "restSec": 150
                     }
-                  ],
-                  "warmup": "Mobilité, puis montée en charge sur le premier exercice",
-                  "discipline": "strength"
+                  ]
                 }
               }
             },
@@ -684,11 +692,21 @@
                 "sessionType": "Force",
                 "durationMinutes": 60,
                 "content": {
+                  "format": "blocks",
+                  "sport": "strength",
                   "items": [
                     {
+                      "id": "warmup",
+                      "t": "text",
+                      "title": "Échauffement",
+                      "lines": ["Mobilité, puis montée en charge sur le premier exercice"]
+                    },
+                    {
                       "id": "x1",
-                      "kind": "exercise",
+                      "t": "exercise",
+                      "exerciseId": "e9844c81-7922-5862-b902-f3daa687154f",
                       "name": "Presse à cuisses",
+                      "loadMode": "pct",
                       "sets": [
                         {
                           "pct": 70,
@@ -715,14 +733,14 @@
                           "repsMin": 5
                         }
                       ],
-                      "restSec": 180,
-                      "loadMode": "pct",
-                      "exerciseId": "e9844c81-7922-5862-b902-f3daa687154f"
+                      "restSec": 180
                     },
                     {
                       "id": "x2",
-                      "kind": "exercise",
+                      "t": "exercise",
+                      "exerciseId": "922f5540-60d1-5443-bc49-55c3f5964cf3",
                       "name": "Développé couché barre",
+                      "loadMode": "pct",
                       "sets": [
                         {
                           "pct": 65,
@@ -749,13 +767,9 @@
                           "repsMin": 6
                         }
                       ],
-                      "restSec": 150,
-                      "loadMode": "pct",
-                      "exerciseId": "922f5540-60d1-5443-bc49-55c3f5964cf3"
+                      "restSec": 150
                     }
-                  ],
-                  "warmup": "Mobilité, puis montée en charge sur le premier exercice",
-                  "discipline": "strength"
+                  ]
                 }
               }
             },
