@@ -629,6 +629,8 @@ describe("voir_modeles_de_seance : Mes modèles de séance et ceux de Coory", ()
       weeksCount: null,
       sessionsPerWeek: null,
       scheduling: null,
+      sport: null,
+      body: null,
       version: 1,
       updatedAt: "",
     };

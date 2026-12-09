@@ -34,6 +34,11 @@ export type TemplateCard = {
   // Organisation de la semaine d'un modèle de programme (celle de sa 1re semaine ; le Départ la
   // reprend) ; null pour un modèle de séance.
   scheduling: "ordered" | "fixed" | null;
+  // Modèle de séance (tranche 5) : son sport (la colonne : l'un des 9 sports, ou « hybrid » pour un
+  // ancien modèle) et son contenu, pour les cartes détaillées de l'onglet « Modèles de séance ». null
+  // pour un modèle de programme.
+  sport: string | null;
+  body: SessionBody | null;
   version: number;
   updatedAt: string;
 };
@@ -124,6 +129,8 @@ export async function listTemplates(
         weeksCount: row.weeks_count,
         sessionsPerWeek: row.sessions_per_week,
         scheduling: plan?.weeks[0]?.scheduling ?? "ordered",
+        sport: null,
+        body: null,
         version: row.version,
         updatedAt: row.updated_at,
       };
@@ -143,6 +150,8 @@ export async function listTemplates(
         weeksCount: null,
         sessionsPerWeek: null,
         scheduling: null,
+        sport: row.discipline,
+        body: body ?? null,
         version: row.version,
         updatedAt: row.updated_at,
       };

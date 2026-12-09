@@ -45,9 +45,10 @@ test("D-177, D-178 : modèles dans l'ordre, « Utiliser » mène au Départ", as
 
   await login(page);
 
-  // L'onglet Modèles : les modèles de programme Coory d'abord, dans l'ordre de la liste validée.
+  // L'onglet « Modèles de programme » (tranche 5) : la section « Modèles Coory », dans l'ordre de la
+  // liste validée.
   await page.goto(`/coach/o/${ORG}/programmes?onglet=modeles`);
-  const titles = page.locator("main article h2");
+  const titles = page.getByRole("region", { name: "Modèles Coory" }).locator("article h3");
   await expect(titles.first()).toHaveText("Réussir son 5 km");
   expect((await titles.allTextContents()).slice(0, 11)).toEqual([
     "Réussir son 5 km",

@@ -89,7 +89,7 @@ export function SessionTemplateView({
             const result = await archiveTemplate(organizationId, "session", templateId);
             if (!result.ok) return toast(result.message);
             toast("Modèle archivé.");
-            router.push(`${base}?onglet=modeles`);
+            router.push(`${base}?onglet=modeles-seance`);
           })
         }
       >

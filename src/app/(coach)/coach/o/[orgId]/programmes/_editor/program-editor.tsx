@@ -229,8 +229,10 @@ export function ProgramEditor({ meta }: { meta: EditorMeta }) {
   const toast = useToast();
   const { leave, dialog: leaveDialog } = useSafeLeave();
   const backHref =
-    meta.returnTo?.href ?? (target.kind === "program" ? meta.base : `${meta.base}?onglet=modeles`);
-  const backLabel = meta.returnTo?.label ?? (target.kind === "program" ? "Programmes" : "Modèles");
+    meta.returnTo?.href ??
+    (target.kind === "program" ? meta.base : `${meta.base}?onglet=modeles-programme`);
+  const backLabel =
+    meta.returnTo?.label ?? (target.kind === "program" ? "Programmes" : "Modèles de programme");
   const draft = isDraft(plan) ? plan : null;
   // La semaine d'accueil : celle en cours d'un programme, sinon la première.
   const startDate = draft?.startDate ?? null;
@@ -1213,7 +1215,9 @@ export function ProgramEditor({ meta }: { meta: EditorMeta }) {
                 : await archiveTemplate(organizationId, "program", target.templateId);
             if (!result.ok) return toast(result.message);
             toast(target.kind === "program" ? "Programme archivé." : "Modèle archivé.");
-            router.push(target.kind === "program" ? meta.base : `${meta.base}?onglet=modeles`);
+            router.push(
+              target.kind === "program" ? meta.base : `${meta.base}?onglet=modeles-programme`,
+            );
           })
         }
       >

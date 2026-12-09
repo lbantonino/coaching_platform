@@ -62,7 +62,8 @@ async function Template({
   const { user, membership } = await requireOrgAccess(orgId);
   const organizationId = membership.organizationId;
   const base = `/coach/o/${organizationId}/programmes`;
-  const back = { href: `${base}?onglet=modeles`, label: "Modèles" };
+  // Tranche 5 : chaque sorte de modèle a son onglet.
+  const back = { href: `${base}?onglet=modeles-programme`, label: "Modèles de programme" };
 
   const program = await getProgramTemplate(organizationId, templateId);
   if (program?.plan) {
@@ -120,7 +121,11 @@ async function Template({
   if (!session?.session) notFound();
   return (
     <>
-      <PageHeader title={session.title} back={back} visibleTitle={false} />
+      <PageHeader
+        title={session.title}
+        back={{ href: `${base}?onglet=modeles-seance`, label: "Modèles de séance" }}
+        visibleTitle={false}
+      />
       <PageBody>
         <SessionTemplateView
           organizationId={organizationId}

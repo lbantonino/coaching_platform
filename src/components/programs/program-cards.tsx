@@ -173,11 +173,12 @@ export function TemplateCard({
           <span className={`${pillBase} bg-bg text-text-2`}>Mes modèles</span>
         )}
       </div>
-      <h2 className="min-w-0 truncate text-[16.5px] leading-[1.25] font-semibold tracking-[-0.01em] text-text">
+      {/* h3 : les cartes sont rangées sous « Mes modèles » et « Modèles Coory » (tranche 5). */}
+      <h3 className="min-w-0 truncate text-[16.5px] leading-[1.25] font-semibold tracking-[-0.01em] text-text">
         <Link href={href} className={stretched}>
           {template.title}
         </Link>
-      </h2>
+      </h3>
       <p className="flex min-w-0 items-center gap-1.5 text-[12.5px] leading-[normal] text-muted">
         {template.discipline ? (
           <>

@@ -11,7 +11,7 @@ import {
   type Discipline,
   type ProgramDiscipline,
 } from "@/domain/training/discipline";
-import { programSport, startWeeks } from "@/domain/training/plan-edit";
+import { emptySession, programSport, startWeeks } from "@/domain/training/plan-edit";
 import { settleDiscipline } from "@/domain/training/program-discipline";
 import type { AimDefaults, ProgramGoal } from "@/domain/training/program-plan";
 import {
@@ -25,7 +25,11 @@ import {
 import { buildPublication } from "@/domain/training/program-publication";
 import { copyStartDate, nextMonday } from "@/domain/training/program-status";
 import { resizePlan, sessionsPerWeekFor } from "@/domain/training/program-upgrade";
-import { MAX_SESSIONS_PER_WEEK, sessionBodySchema } from "@/domain/training/session-v2";
+import {
+  MAX_SESSIONS_PER_WEEK,
+  sessionBodySchema,
+  type SessionBody,
+} from "@/domain/training/session-v2";
 import { setAthletesStatus } from "@/features/athletes/actions";
 import { insertAthlete } from "@/features/athletes/create-athlete";
 import { minimalAthleteValues } from "@/features/athletes/new-athlete";
@@ -808,6 +812,33 @@ export async function saveSessionAsTemplate(
     .select("id")
     .single();
   if (error || !data) return fail("FAILED", "Le modèle n'a pas pu être enregistré. Réessaie.");
+  revalidateProgram(orgId);
+  return { ok: true, templateId: data.id };
+}
+
+// « Nouveau modèle de séance » (tranche 5, onglet « Modèles de séance ») : un modèle vide, en blocs,
+// titré « Nouveau modèle » ; il s'écrit ensuite dans son éditeur.
+export async function createSessionTemplate(
+  organizationId: string,
+): Promise<ActionResult<{ templateId: string }>> {
+  const { user, membership } = await requireOrgAccess(organizationId);
+  const orgId = membership.organizationId;
+  const body: SessionBody = { ...emptySession("running"), title: "Nouveau modèle" };
+  const supabase = await createClient();
+  const { data, error } = await supabase
+    .from("session_templates")
+    .insert({
+      organization_id: orgId,
+      origin: "coach",
+      title: body.title,
+      discipline: sessionDiscipline(body.content),
+      session_type: body.sessionType,
+      content_json: toJson(body),
+      created_by: user.id,
+    })
+    .select("id")
+    .single();
+  if (error || !data) return fail("FAILED", "Le modèle n'a pas pu être créé. Réessaie.");
   revalidateProgram(orgId);
   return { ok: true, templateId: data.id };
 }

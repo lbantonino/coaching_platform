@@ -12,25 +12,28 @@ import type { ProgramListStatus } from "@/domain/training/program-status";
 import { requireOrgAccess } from "@/features/auth/guards";
 import { listPrograms } from "@/features/programs/queries";
 import { listTemplates, type TemplateSource } from "@/features/programs/templates";
+import { asBlocksContent } from "@/domain/training/blocks/from-v2";
+import {
+  SESSION_TEMPLATE_GROUPS,
+  sessionTemplateGroup,
+  sessionTemplateLabel,
+} from "@/domain/training/template-groups";
 
 import { ProgramCard, TemplateCard } from "@/components/programs/program-cards";
-import {
-  ListSearch,
-  PhoneProgramFilters,
-  PhoneSourceChips,
-  PhoneTemplateFilters,
-  QuerySelect,
-} from "./list-filters";
+import { ListSearch, PhoneProgramFilters, QuerySelect } from "./list-filters";
 import { ProgramCardMenu } from "./_editor/program-card-menu";
+import { NewSessionTemplateButton, SessionTemplateCard } from "./_blocs/template-cards";
 
 export const metadata: Metadata = {
   title: "Programmes",
 };
 
-// Page Programmes (maquette « Programmes » 01 de Claude Design, PRG-01 à PRG-06, D-157) : onglets
-// Programmes / Modèles (dans l'adresse, ?onglet=modeles), filtres et recherche dans l'adresse, cartes
-// en 3 colonnes sur ordinateur, 1 sur téléphone ; état vide et « aucun résultat ». Les compteurs des
-// statuts sont les vrais nombres (PRG-F02).
+// Page Programmes (maquette « Programmes » 01 de Claude Design, PRG-01 à PRG-06, D-157 ; trois onglets
+// depuis la tranche 5, maquette v18) : « Mes programmes », « Modèles de programme » et « Modèles de
+// séance » (dans l'adresse, ?onglet=modeles-programme / modeles-seance ; l'ancien ?onglet=modeles
+// ouvre « Modèles de programme »), chacun avec son bouton de création. Filtres et recherche des
+// programmes dans l'adresse, cartes en 3 colonnes sur ordinateur, 1 sur téléphone ; état vide et
+// « aucun résultat ». Les compteurs des statuts sont les vrais nombres (PRG-F02).
 
 const statusSlugs = {
   tous: "all",
@@ -59,8 +62,26 @@ const disciplineSlugs = {
 type DisciplineSlug = keyof typeof disciplineSlugs;
 const sourceSlugs = { tous: "all", coory: "coory", "mes-modeles": "mine" } as const;
 type SourceSlug = keyof typeof sourceSlugs;
-const typeSlugs = { tous: "all", programmes: "program", seances: "session" } as const;
-type TypeSlug = keyof typeof typeSlugs;
+
+// Les trois onglets (maquette v18) : leur adresse, leur nom (sur deux lignes au téléphone) et leur
+// bouton de création.
+const TABS = [
+  { slug: "programmes", label: ["Mes", "programmes"], create: "Créer un programme" },
+  {
+    slug: "modeles-programme",
+    label: ["Modèles de", "programme"],
+    create: "Nouveau modèle de programme",
+  },
+  { slug: "modeles-seance", label: ["Modèles de", "séance"], create: "Nouveau modèle de séance" },
+] as const;
+type TabSlug = (typeof TABS)[number]["slug"];
+// « modeles » : l'ancienne adresse (signets, assistant) = « Modèles de programme ».
+const tabOf = (value: unknown): TabSlug =>
+  value === "modeles" || value === "modeles-programme"
+    ? "modeles-programme"
+    : value === "modeles-seance"
+      ? "modeles-seance"
+      : "programmes";
 
 const pick = <T extends string>(value: unknown, allowed: Record<T, unknown>, fallback: T): T =>
   typeof value === "string" && Object.hasOwn(allowed, value) ? (value as T) : fallback;
@@ -86,24 +107,30 @@ export default function ProgrammesPage({
   );
 }
 
-// Onglets Programmes / Modèles : des liens (l'onglet est dans l'adresse), dessinés en segmenté.
-function Tabs({ base, models, size }: { base: string; models: boolean; size: "header" | "full" }) {
+// Les trois onglets : des liens (l'onglet est dans l'adresse), dessinés en segmenté. Téléphone :
+// chaque onglet sur deux lignes, pour que les trois tiennent sans être coupés.
+function Tabs({ base, tab, size }: { base: string; tab: TabSlug; size: "header" | "full" }) {
   return (
     <nav aria-label="Programmes et modèles" className={segmentTrackClass(size)}>
-      <Link
-        href={base}
-        aria-current={models ? undefined : "page"}
-        className={segmentItemClass(size, !models)}
-      >
-        Programmes
-      </Link>
-      <Link
-        href={`${base}?onglet=modeles`}
-        aria-current={models ? "page" : undefined}
-        className={segmentItemClass(size, models)}
-      >
-        Modèles
-      </Link>
+      {TABS.map((item) => (
+        <Link
+          key={item.slug}
+          href={item.slug === "programmes" ? base : `${base}?onglet=${item.slug}`}
+          aria-current={item.slug === tab ? "page" : undefined}
+          className={`${segmentItemClass(size, item.slug === tab)} ${
+            size === "full" ? "h-12! flex-col px-1 text-[12.5px]! leading-[1.2]!" : ""
+          }`}
+        >
+          {size === "full" ? (
+            <>
+              <span className="block">{item.label[0]}</span>{" "}
+              <span className="block">{item.label[1]}</span>
+            </>
+          ) : (
+            `${item.label[0]} ${item.label[1]}`
+          )}
+        </Link>
+      ))}
     </nav>
   );
 }
@@ -133,7 +160,7 @@ async function Programmes({
   const { membership } = await requireOrgAccess(orgId);
   const organizationId = membership.organizationId;
   const base = `/coach/o/${organizationId}/programmes`;
-  const models = query.onglet === "modeles";
+  const tab = tabOf(query.onglet);
   const search = typeof query.q === "string" ? query.q : "";
   const disciplineSlug = pick<DisciplineSlug | "toutes">(
     query.discipline,
@@ -142,9 +169,11 @@ async function Programmes({
   );
   const discipline = disciplineSlug === "toutes" ? null : disciplineSlugs[disciplineSlug];
 
-  const createLabel = models ? "Nouveau modèle" : "Créer un programme";
-  // Départ (tranche 5) : « Nouveau modèle » passe par le même écran, sans sportif ni date.
-  const createHref = models ? `${base}/nouveau?type=modele` : `${base}/nouveau`;
+  const createLabel = TABS.find((item) => item.slug === tab)?.create ?? "Créer un programme";
+  // Départ (tranche 5) : « Nouveau modèle de programme » passe par le même écran, sans sportif ni
+  // date ; « Nouveau modèle de séance » crée un modèle vide et l'ouvre.
+  const createHref =
+    tab === "modeles-programme" ? `${base}/nouveau?type=modele` : `${base}/nouveau`;
 
   return (
     <>
@@ -152,42 +181,53 @@ async function Programmes({
         title={<span className="lg:sr-only">Programmes</span>}
         titleAside={
           <span className="hidden lg:block">
-            <Tabs base={base} models={models} size="header" />
+            <Tabs base={base} tab={tab} size="header" />
           </span>
         }
         actions={
           // Ordinateur : le bouton de l'en-tête (32 px) ; téléphone : le bouton flottant (D-117).
-          <Link
-            href={createHref}
-            className={buttonClass({
-              className:
-                "max-lg:hidden lg:h-8! lg:gap-1.5! lg:rounded-[9px]! lg:px-3.5! lg:text-[12.5px]!",
-            })}
-          >
-            <Plus aria-hidden size={13} strokeWidth={2.2} />
-            {createLabel}
-          </Link>
+          tab === "modeles-seance" ? (
+            <NewSessionTemplateButton
+              organizationId={organizationId}
+              base={base}
+              variant="header"
+            />
+          ) : (
+            <Link
+              href={createHref}
+              className={buttonClass({
+                className:
+                  "max-lg:hidden lg:h-8! lg:gap-1.5! lg:rounded-[9px]! lg:px-3.5! lg:text-[12.5px]!",
+              })}
+            >
+              <Plus aria-hidden size={13} strokeWidth={2.2} />
+              {createLabel}
+            </Link>
+          )
         }
       />
-      {/* Téléphone : le bouton flottant crée un programme, ou un modèle sur l'onglet Modèles (phase 4 :
-          la maquette PRG-06 n'en avait pas, et « Nouveau modèle » n'existait alors que sur ordinateur). */}
-      <Link href={createHref} aria-label={createLabel} data-phone-fab="" className={phoneFabClass}>
-        <Plus aria-hidden size={24} strokeWidth={2.2} />
-      </Link>
+      {/* Téléphone : le bouton flottant de l'onglet (phase 4 : la maquette PRG-06 n'en avait pas). */}
+      {tab === "modeles-seance" ? (
+        <NewSessionTemplateButton organizationId={organizationId} base={base} variant="fab" />
+      ) : (
+        <Link
+          href={createHref}
+          aria-label={createLabel}
+          data-phone-fab=""
+          className={phoneFabClass}
+        >
+          <Plus aria-hidden size={24} strokeWidth={2.2} />
+        </Link>
+      )}
       <PageBody grow>
         <div className="flex min-h-full flex-1 flex-col gap-3">
           <div className="lg:hidden">
-            <Tabs base={base} models={models} size="full" />
+            <Tabs base={base} tab={tab} size="full" />
           </div>
-          {models ? (
-            <TemplatesTab
-              organizationId={organizationId}
-              base={base}
-              query={query}
-              search={search}
-              discipline={discipline}
-              disciplineSlug={disciplineSlug}
-            />
+          {tab === "modeles-programme" ? (
+            <ProgramTemplatesTab base={base} organizationId={organizationId} />
+          ) : tab === "modeles-seance" ? (
+            <SessionTemplatesTab base={base} organizationId={organizationId} query={query} />
           ) : (
             <ProgramsTab
               organizationId={organizationId}
@@ -346,123 +386,151 @@ async function ProgramsTab({
   );
 }
 
-async function TemplatesTab({
+const leadClass = "max-w-[72ch] text-[13.5px] leading-[1.5] text-muted";
+const groupTitleClass = "text-[12.5px] font-bold text-faint";
+
+// Onglet « Modèles de programme » (maquette v18) : les programmes types, « Mes modèles » puis
+// « Modèles Coory ». « Utiliser ce modèle » ouvre le Départ avec ce modèle choisi.
+async function ProgramTemplatesTab({
+  organizationId,
+  base,
+}: {
+  organizationId: string;
+  base: string;
+}) {
+  const all = await listTemplates(organizationId, { kind: "program" });
+  const sections: { title: string; source: TemplateSource }[] = [
+    { title: "Mes modèles", source: "mine" },
+    { title: "Modèles Coory", source: "coory" },
+  ];
+  return (
+    <div className="flex flex-col gap-5">
+      <p className={leadClass}>
+        Des programmes types, sans sportif ni date. Touche un modèle pour créer un programme à
+        partir de lui : tout reste modifiable.
+      </p>
+      {sections.map(({ title, source }) => {
+        const list = all.filter((template) => template.source === source);
+        if (list.length === 0) return null;
+        const id = `modeles-${source}`;
+        return (
+          <section key={source} aria-labelledby={id} className="flex flex-col gap-2.5">
+            <h2 id={id} className={groupTitleClass}>
+              {title}
+            </h2>
+            <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
+              {list.map((template) => (
+                <TemplateCard
+                  key={template.id}
+                  template={template}
+                  href={`${base}/modeles/${template.id}`}
+                  useHref={`${base}/nouveau?modele=${template.id}`}
+                />
+              ))}
+            </div>
+          </section>
+        );
+      })}
+    </div>
+  );
+}
+
+// Onglet « Modèles de séance » (maquette v18) : les siens et ceux de Coory, filtrés par origine (avec
+// les nombres), groupés par sport, chacun en carte détaillée (toute la séance).
+async function SessionTemplatesTab({
   organizationId,
   base,
   query,
-  search,
-  discipline,
-  disciplineSlug,
 }: {
   organizationId: string;
   base: string;
   query: Record<string, string | string[] | undefined>;
-  search: string;
-  discipline: Discipline | null;
-  disciplineSlug: string;
 }) {
   const sourceSlug = pick<SourceSlug>(query.source, sourceSlugs, "tous");
-  const typeSlug = pick<TypeSlug>(query.type, typeSlugs, "tous");
-  const all = await listTemplates(organizationId);
-  const text = normalize(search.trim());
-  const matching = all.filter(
-    (template) =>
-      (typeSlug === "tous" || template.kind === typeSlugs[typeSlug]) &&
-      (!discipline || template.discipline === discipline) &&
-      (!text || normalize(template.title).includes(text)),
-  );
-  const count = (source: TemplateSource | "all") =>
-    source === "all" ? matching.length : matching.filter((t) => t.source === source).length;
   const source = sourceSlugs[sourceSlug];
-  const shown = matching.filter((template) => source === "all" || template.source === source);
+  const all = await listTemplates(organizationId, { kind: "session" });
+  const count = (value: TemplateSource | "all") =>
+    value === "all" ? all.length : all.filter((t) => t.source === value).length;
+  const shown = all
+    .filter((template) => source === "all" || template.source === source)
+    .map((template) => {
+      const empty = template.body
+        ? asBlocksContent(template.body.content).items.length === 0
+        : true;
+      const sport = template.sport ?? "other";
+      return {
+        card: {
+          id: template.id,
+          title: template.title,
+          source: template.source,
+          label: sessionTemplateLabel(sport, empty),
+          body: template.body,
+        },
+        group: sessionTemplateGroup(sport, empty),
+      };
+    });
   const sourceLabels: Record<SourceSlug, string> = {
     tous: "Tous",
     coory: "Coory",
     "mes-modeles": "Mes modèles",
   };
+  const here = `${base}?onglet=modeles-seance`;
 
   return (
-    <>
-      <div className="hidden items-center gap-3 lg:flex">
-        <nav aria-label="Source" className={`${segmentTrackClass("page")} shrink-0`}>
-          {(Object.keys(sourceSlugs) as SourceSlug[]).map((slug) => (
-            <Link
-              key={slug}
-              href={withParam(base, query, "source", slug === "tous" ? null : slug)}
-              aria-current={slug === sourceSlug ? "page" : undefined}
-              scroll={false}
-              className={segmentItemClass("page", slug === sourceSlug)}
-            >
-              {sourceLabels[slug]}
-              <span className="text-[12px] font-medium text-muted tabular">
-                {count(sourceSlugs[slug])}
-              </span>
-            </Link>
-          ))}
-        </nav>
-        <div className="ml-auto flex min-w-0 items-center gap-2">
-          <QuerySelect
-            name="type"
-            label="Type de modèle"
-            value={typeSlug === "tous" ? "" : typeSlug}
-            options={[
-              { value: "", label: "Programmes et séances" },
-              { value: "programmes", label: "Programmes" },
-              { value: "seances", label: "Séances" },
-            ]}
-            className="w-[216px] min-w-[150px] shrink"
-          />
-          <QuerySelect
-            name="discipline"
-            label="Discipline"
-            value={disciplineSlug === "toutes" ? "" : disciplineSlug}
-            options={disciplineOptions("Toutes les disciplines")}
-            className="w-[196px] min-w-[150px] shrink"
-          />
-          <ListSearch initial={search} placeholder="Rechercher un modèle" />
-        </div>
-      </div>
-      <PhoneSourceChips
-        value={sourceSlug}
-        options={(Object.keys(sourceSlugs) as SourceSlug[]).map((slug) => ({
-          value: slug,
-          label: sourceLabels[slug],
-          count: count(sourceSlugs[slug]),
-        }))}
-      />
-      {/* Téléphone (revue MVP du 13/11, C17) : les mêmes filtres et la recherche que l'ordinateur. */}
-      <div className="flex flex-col gap-3 lg:hidden">
-        <PhoneTemplateFilters
-          type={typeSlug === "tous" ? "" : typeSlug}
-          typeOptions={[
-            { value: "", label: "Programmes et séances" },
-            { value: "programmes", label: "Programmes" },
-            { value: "seances", label: "Séances" },
-          ]}
-          discipline={disciplineSlug === "toutes" ? "" : disciplineSlug}
-          disciplineOptions={disciplineOptions("Toutes les disciplines")}
-        />
-        <ListSearch initial={search} placeholder="Rechercher un modèle" />
-      </div>
-
+    <div className="flex flex-col gap-5">
+      <p className={leadClass}>
+        Tes séances types et celles de Coory, sans sportif ni date. Dans un programme, elles sont
+        dans la bibliothèque de chaque séance, onglet « Modèles ». Touche un modèle Coory pour en
+        faire ta version.
+      </p>
+      <nav
+        aria-label="Origine des modèles"
+        className={`${segmentTrackClass("page")} self-start max-lg:max-w-full max-lg:overflow-x-auto`}
+      >
+        {(Object.keys(sourceSlugs) as SourceSlug[]).map((slug) => (
+          <Link
+            key={slug}
+            href={slug === "tous" ? here : `${here}&source=${slug}`}
+            aria-current={slug === sourceSlug ? "page" : undefined}
+            scroll={false}
+            className={segmentItemClass("page", slug === sourceSlug)}
+          >
+            {sourceLabels[slug]}
+            <span className="text-[12px] font-medium text-muted tabular">
+              {count(sourceSlugs[slug])}
+            </span>
+          </Link>
+        ))}
+      </nav>
       {shown.length === 0 ? (
-        <NoResult href={`${base}?onglet=modeles`} label="Aucun modèle trouvé" />
+        <p className="text-[14px] text-muted">
+          Aucun modèle ici pour l&apos;instant : crée le premier avec « Nouveau modèle de séance ».
+        </p>
       ) : (
-        <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
-          {shown.map((template) => (
-            <TemplateCard
-              key={`${template.kind}-${template.id}`}
-              template={template}
-              href={`${base}/modeles/${template.id}`}
-              // Un modèle de séance n'a pas de « Utiliser » : il s'ajoute à une semaine depuis
-              // l'éditeur d'un programme (revue MVP du 13/11, C9 ; avant, le bouton rouvrait sa page).
-              // « Utiliser ce modèle » (tranche 5) : le Départ, avec ce modèle choisi.
-              useHref={template.kind === "program" ? `${base}/nouveau?modele=${template.id}` : null}
-            />
-          ))}
-        </div>
+        SESSION_TEMPLATE_GROUPS.map(({ key, label }) => {
+          const list = shown.filter((item) => item.group === key);
+          if (list.length === 0) return null;
+          const id = `groupe-${key}`;
+          return (
+            <section key={key} aria-labelledby={id} className="flex flex-col gap-2.5">
+              <h2 id={id} className={groupTitleClass}>
+                {label}
+              </h2>
+              <div className="grid grid-cols-2 items-start gap-2 lg:grid-cols-[repeat(auto-fill,minmax(216px,1fr))] lg:gap-2.5">
+                {list.map(({ card }) => (
+                  <SessionTemplateCard
+                    key={card.id}
+                    organizationId={organizationId}
+                    base={base}
+                    template={card}
+                  />
+                ))}
+              </div>
+            </section>
+          );
+        })
       )}
-    </>
+    </div>
   );
 }
 

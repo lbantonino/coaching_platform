@@ -69,7 +69,7 @@ async function NewProgram({
         title={asTemplate ? "Nouveau modèle de programme" : "Nouveau programme"}
         back={
           asTemplate
-            ? { href: `${base}?onglet=modeles`, label: "Modèles de programme" }
+            ? { href: `${base}?onglet=modeles-programme`, label: "Modèles de programme" }
             : { href: base, label: "Mes programmes" }
         }
         visibleTitle={false}

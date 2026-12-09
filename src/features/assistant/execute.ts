@@ -334,7 +334,10 @@ export async function executeAssistantAction(
       const sorte = action.params.sorte === "seance" ? "session" : "program";
       const archived = await archiveTemplate(orgId, sorte, action.params.templateId);
       if (!archived.ok) return fail(archived.message);
-      return { ok: true, href: `${base}/programmes?onglet=modeles` };
+      return {
+        ok: true,
+        href: `${base}/programmes?onglet=${sorte === "session" ? "modeles-seance" : "modeles-programme"}`,
+      };
     }
     case "creer_modele": {
       // La MÊME création que l'assistant « Créer un modèle » ; sans sportif, la façon de viser par
