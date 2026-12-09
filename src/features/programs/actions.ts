@@ -32,6 +32,7 @@ import type { Json } from "@/lib/supabase/database.types";
 import { loadAthleteContext, loadDraft } from "./drafts";
 import { checkPublication } from "./publish-check";
 import { createProgramInputSchema, templateKindSchema, type CreateProgramInput } from "./schemas";
+import { learnWordSchema } from "./learned-word-schema";
 import { getProgramTemplate, getSessionTemplate } from "./templates";
 
 // Actions des programmes (D-155). Chaque action revérifie l'identité, l'organisation et la propriété
@@ -613,6 +614,33 @@ export async function saveSessionAsTemplate(
   if (error || !data) return fail("FAILED", "Le modèle n'a pas pu être enregistré. Réessaie.");
   revalidateProgram(orgId);
   return { ok: true, templateId: data.id };
+}
+
+// « Coory le retient » (tranche 3) : un mot inconnu de la barre d'écriture (« Padel ») devient un sport
+// ou un exercice pour toute l'organisation ; « Créer l'exercice » et un sport écrit à la main aussi.
+// Une réponse plus récente remplace l'ancienne.
+export async function learnWord(
+  organizationId: string,
+  word: unknown,
+): Promise<ActionResult<{ key: string }>> {
+  const { user, membership } = await requireOrgAccess(organizationId);
+  const orgId = membership.organizationId;
+  const parsed = learnWordSchema.safeParse(word, fr);
+  if (!parsed.success) return invalid(parsed.error);
+  const supabase = await createClient();
+  const { error } = await supabase.from("learned_words").upsert(
+    {
+      organization_id: orgId,
+      key: parsed.data.key,
+      kind: parsed.data.kind,
+      name: parsed.data.name,
+      created_by: user.id,
+      updated_at: new Date().toISOString(),
+    },
+    { onConflict: "organization_id,key" },
+  );
+  if (error) return fail("FAILED", "Coory n'a pas pu retenir ce mot. Réessaie.");
+  return { ok: true, key: parsed.data.key };
 }
 
 // « Dupliquer dans Mes modèles » (un modèle Coory, ou un des siens).
