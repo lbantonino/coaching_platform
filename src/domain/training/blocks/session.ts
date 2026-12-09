@@ -1,6 +1,7 @@
 import type { Discipline } from "../discipline";
 import type { HyroxDivision } from "../session-ids";
 import type { AnySessionContent, SessionBody, SessionContent } from "../session-v2";
+import { reid } from "./edit";
 import { blocksOfSession } from "./from-v2";
 import {
   SPORTS,
@@ -35,6 +36,13 @@ export function toBlocksSession<T extends SessionBody>(session: T): T {
   if (isBlocksContent(session.content)) return session;
   const { objective: _objective, coachTip: _coachTip, ...rest } = session;
   return { ...rest, content: blocksOfSession(session) } as T;
+}
+
+// Un modèle de séance copié dans une séance (bibliothèque, onglet « Modèles ») : ses blocs (un
+// modèle v2 est converti), avec de nouveaux identifiants à chaque copie.
+export function templateBlocks(body: SessionBody): SessionContentV3 {
+  const content = isBlocksContent(body.content) ? body.content : blocksOfSession(body);
+  return { ...content, items: content.items.map(reid) };
 }
 
 // Ancienne forme (v2) seulement : pour les écrans pas encore passés aux blocs (tranche 2).

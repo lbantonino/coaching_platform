@@ -44,7 +44,7 @@ import { BlockMenu, blockMenuEntries, blockTitle, type BlockAction } from "./blo
 import { BlockList, type RowContext } from "./block-rows";
 import { ExercisePickerSheet } from "./exercise-picker";
 import { FieldSheet } from "./field-sheet";
-import { LibraryPanel } from "./library-panel";
+import { LibraryPanel, type TemplatePick } from "./library-panel";
 import { useBlockDrag, type DropTarget } from "./use-block-drag";
 import { useLibraryDrop } from "./use-library-drop";
 import { WriterBar, type WriterMode } from "./writer-bar";
@@ -72,6 +72,9 @@ export type BlocksEditorProps = {
   onLearn: (name: string, kind: LearnedWord["kind"], quiet?: boolean) => void;
   // La tête de la séance (nom, discipline, totaux), au-dessus des blocs, à gauche de la bibliothèque.
   head?: ReactNode;
+  // Bibliothèque, onglet « Modèles » : la page applique le modèle (nom, contenu, modèle d'origine).
+  templates?: TemplatePick[];
+  onTemplate?: (id: string) => void;
 };
 
 // La fiche ouverte : une valeur d'un bloc, ou la note à ajouter.
@@ -125,6 +128,8 @@ export function BlocksEditor({
   learned,
   onLearn,
   head,
+  templates,
+  onTemplate,
 }: BlocksEditorProps) {
   const toast = useToast();
   const [editing, setEditing] = useState<Editing | null>(null);
@@ -457,15 +462,25 @@ export function BlocksEditor({
     if (run(insertBlocks(items, owner, at, blocks), message)) setWriting("");
   };
 
-  const emptyHint =
-    "Séance vide. Ajoute des blocs un par un depuis la bibliothèque, ou écris la séance en mots simples.";
+  // Maquette v18 : les modèles ne sont plus dans la séance vide, mais dans la bibliothèque.
+  const emptyHint = (where: string) =>
+    `Séance vide. Ajoute des blocs un par un depuis la bibliothèque, ou écris la séance en mots simples. Pour partir d'un modèle : ${where}.`;
   const main = (
     <div {...(readOnly ? {} : dropZone)} className="flex min-w-0 flex-1 flex-col gap-3.5">
       {head}
       <div className="@container flex min-w-0 flex-col gap-3">
         {items.length === 0 ? (
           <p className="rounded-[14px] border border-dashed border-line-2 px-4 py-4 text-[13.5px] leading-[1.5] text-pretty text-text-2">
-            {emptyHint}
+            {templates ? (
+              <>
+                <span className="lg:hidden">
+                  {emptyHint("« Ajouter depuis la bibliothèque », onglet « Modèles »")}
+                </span>
+                <span className="max-lg:hidden">{emptyHint("à droite, onglet « Modèles »")}</span>
+              </>
+            ) : (
+              "Séance vide. Ajoute des blocs un par un depuis la bibliothèque, ou écris la séance en mots simples."
+            )}
           </p>
         ) : (
           <div ref={listRef} className="min-w-0">
@@ -522,10 +537,14 @@ export function BlocksEditor({
                 : null
             }
             draggable
+            tip={
+              <p className="px-2.5 text-[12px] leading-[1.45] text-muted">
+                Touche pour ajouter à la fin, ou glisse à l&apos;endroit voulu dans la séance.
+              </p>
+            }
+            {...(templates ? { templates } : {})}
+            {...(onTemplate ? { onTemplate } : {})}
           />
-          <p className="mt-3 px-2.5 text-[12px] leading-[1.45] text-muted">
-            Touche pour ajouter à la fin, ou glisse à l&apos;endroit voulu dans la séance.
-          </p>
         </aside>
       )}
 
@@ -561,7 +580,19 @@ export function BlocksEditor({
             }
           : {})}
       >
-        <LibraryPanel context={libraryContext} onPick={(key) => fromLibrary(key)} />
+        <LibraryPanel
+          context={libraryContext}
+          onPick={(key) => fromLibrary(key)}
+          {...(templates ? { templates } : {})}
+          {...(onTemplate
+            ? {
+                onTemplate: (id: string) => {
+                  setAdding(false);
+                  onTemplate(id);
+                },
+              }
+            : {})}
+        />
       </Sheet>
       <ExercisePickerSheet
         open={picking?.open ?? false}

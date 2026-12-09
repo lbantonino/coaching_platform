@@ -7,6 +7,7 @@ import type { SessionContentV3 } from "@/domain/training/blocks/schema";
 import {
   isBlocksContent,
   sessionDiscipline,
+  templateBlocks,
   toBlocksSession,
 } from "@/domain/training/blocks/session";
 import { withEstimatedDuration } from "@/domain/training/session-duration";
@@ -152,5 +153,40 @@ describe("l'assistant et une séance en blocs (tranche 2)", () => {
     ]);
     if (!result.ok) throw new Error(result.error);
     expect(result.lines.join("\n")).toContain("→ 15 min à 6:15 /km");
+  });
+});
+
+describe("templateBlocks : un modèle de séance copié dans une séance (tranche 3)", () => {
+  const ids = (content: SessionContentV3) => {
+    const out: string[] = [];
+    const walk = (items: SessionContentV3["items"]) =>
+      items.forEach((block) => {
+        out.push(block.id);
+        if (block.t === "group") walk(block.items);
+      });
+    walk(content.items);
+    return out;
+  };
+  const shape = (content: SessionContentV3) =>
+    JSON.parse(JSON.stringify(content, (key, value) => (key === "id" ? undefined : value)));
+
+  it("un modèle v2 devient des blocs, avec de nouveaux identifiants à chaque copie", () => {
+    const body = runningSession() as SessionDraft;
+    const first = templateBlocks(body);
+    const second = templateBlocks(body);
+    expect(first.format).toBe("blocks");
+    expect(shape(first)).toEqual(shape(blocksOfSession(body)));
+    const a = ids(first);
+    const b = ids(second);
+    expect(a.length).toBeGreaterThan(0);
+    expect(new Set(a).size).toBe(a.length);
+    expect(a.some((id) => b.includes(id))).toBe(false);
+  });
+
+  it("un modèle déjà en blocs garde son contenu, avec de nouveaux identifiants", () => {
+    const body = { ...(runningSession() as SessionDraft), content: cycling };
+    const copy = templateBlocks(body);
+    expect(shape(copy)).toEqual(shape(cycling));
+    expect(ids(copy)).not.toContain("v1");
   });
 });

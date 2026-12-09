@@ -104,7 +104,7 @@ function commit(before: Block[], next: Block[], focusId?: string): EditResult {
 }
 
 // Copie profonde avec de nouveaux ids (le bloc et tout ce qu'il contient).
-function reid(block: Block): Block {
+export function reid(block: Block): Block {
   if (block.t === "group") return { ...block, id: newBlockId(), items: block.items.map(reid) };
   return { ...structuredClone(block), id: newBlockId() };
 }

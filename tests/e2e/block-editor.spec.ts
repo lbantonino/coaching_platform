@@ -607,3 +607,61 @@ test("ordinateur : glisser « Récup » entre deux blocs", async ({ page }, test
   expect(after[2]).toBe(order[1]);
   await expect(page.locator(`[data-block="${after[1]}"]`)).toContainText("Récup");
 });
+
+// Tranche 3, tâche 6 : les modèles de séance dans la bibliothèque, onglet « Modèles ».
+async function models(page: Page, source: "Mes modèles" | "Coory") {
+  const panel = await library(page);
+  await panel.getByRole("radio", { name: "Modèles", exact: true }).dispatchEvent("click");
+  await panel.getByRole("radio", { name: source, exact: true }).dispatchEvent("click");
+  return panel;
+}
+
+test("Modèles : un modèle Coory remplit une séance vide, Annuler la rend", async ({ page }) => {
+  await openSession(page, RUNNING_TEMPLATE, "Endurance");
+  await page
+    .getByRole("button", { name: /^Actions : / })
+    .first()
+    .click();
+  await page.getByRole("button", { name: "Supprimer", exact: true }).click();
+  await expect(blocks(page)).toHaveCount(0);
+  await expect(
+    page.getByText(/Séance vide\..*onglet « Modèles »/).filter({ visible: true }),
+  ).toBeVisible();
+
+  const panel = await models(page, "Coory");
+  await expect(panel.getByText("Touche un modèle pour remplir la séance.")).toBeVisible();
+  await panel.getByRole("button", { name: /^Sortie longue,/ }).click();
+  await expect(page.getByRole("heading", { name: "Sortie longue", level: 2 })).toBeVisible();
+  await expect(blocks(page).first()).toBeVisible();
+  await expect(
+    page.getByText("Modèle « Sortie longue » ajouté : tout reste modifiable."),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Annuler", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Endurance", level: 2 })).toBeVisible();
+  await expect(blocks(page)).toHaveCount(0);
+
+  // Encore, puis enregistré : la séance garde le nom et le contenu du modèle.
+  const again = await models(page, "Coory");
+  const saved = draftSaved(page);
+  await again.getByRole("button", { name: /^Sortie longue,/ }).click();
+  await saved;
+  await page.reload();
+  await expect(page.getByRole("heading", { name: "Sortie longue", level: 2 })).toBeVisible();
+  await expect(blocks(page).first()).toBeVisible();
+});
+
+test("Modèles : « Mes modèles » d'abord ; dans une séance remplie, ses blocs vont à la fin", async ({
+  page,
+}) => {
+  await openSession(page, RUNNING_TEMPLATE, "Endurance");
+  const before = await blocks(page).count();
+  const panel = await library(page);
+  await panel.getByRole("radio", { name: "Modèles", exact: true }).dispatchEvent("click");
+  await expect(panel.getByRole("radio", { name: "Mes modèles", exact: true })).toBeChecked();
+  await panel.getByRole("button", { name: /^Mon fractionné du mercredi,/ }).click();
+  await expect(page.getByRole("heading", { name: "Endurance", level: 2 })).toBeVisible();
+  expect(await blocks(page).count()).toBeGreaterThan(before);
+  await expect(
+    page.getByText("Modèle « Mon fractionné du mercredi » ajouté : tout reste modifiable."),
+  ).toBeVisible();
+});

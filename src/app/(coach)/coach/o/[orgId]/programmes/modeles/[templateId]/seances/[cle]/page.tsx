@@ -8,7 +8,7 @@ import { orderedSessions } from "@/domain/training/scheduling";
 import { requireOrgAccess } from "@/features/auth/guards";
 import { listLearnedWords } from "@/features/programs/learned-words";
 import { listLibraryChoices } from "@/features/programs/library-choices";
-import { getProgramTemplate } from "@/features/programs/templates";
+import { getProgramTemplate, listSessionTemplateChoices } from "@/features/programs/templates";
 
 import {
   BlocksSessionEditor,
@@ -57,9 +57,10 @@ async function TemplateSession({
   if (!template?.plan || template.source !== "mine") notFound();
   const found = findSession(template.plan, sessionKey);
   if (!found) notFound();
-  const [library, learned] = await Promise.all([
+  const [library, learned, templates] = await Promise.all([
     listLibraryChoices(user.id, organizationId),
     listLearnedWords(organizationId),
+    listSessionTemplateChoices(organizationId, template.plan.discipline),
   ]);
 
   const position =
@@ -73,6 +74,7 @@ async function TemplateSession({
     athlete: null,
     library,
     learned,
+    templates,
     returnTo: null,
   };
   const back = programHref(meta);

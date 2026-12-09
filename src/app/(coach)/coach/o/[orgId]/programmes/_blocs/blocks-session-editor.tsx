@@ -9,6 +9,7 @@ import { MoreMenu } from "@/components/ui/more-menu";
 import { ConfirmDialog } from "@/components/ui/overlay";
 import { useToast } from "@/components/ui/toast";
 import { SPORT_CHOICES } from "@/domain/training/blocks/factory";
+import { insertBlocks } from "@/domain/training/blocks/edit";
 import { parseDurationInput, type FieldSpec } from "@/domain/training/blocks/fields";
 import type { AthleteValues } from "@/domain/training/blocks/hints";
 import { wordKey, type LearnedWord } from "@/domain/training/blocks/parse";
@@ -16,6 +17,7 @@ import type { SessionContentV3 } from "@/domain/training/blocks/schema";
 import {
   isBlocksContent,
   sportChoice,
+  templateBlocks,
   toBlocksSession,
   withDivision,
   withSport,
@@ -33,6 +35,7 @@ import { HYROX_DIVISIONS, type HyroxDivision } from "@/domain/training/session-i
 import type { SessionDraft } from "@/domain/training/session-v2";
 import { learnWord, saveSessionAsTemplate } from "@/features/programs/actions";
 import type { LibraryChoice } from "@/features/programs/library-choices";
+import type { SessionTemplateChoice } from "@/features/programs/templates";
 
 import { useEditor } from "../_editor/editor-provider";
 import { TextSheet } from "../_editor/editor-sheets";
@@ -60,6 +63,8 @@ export type BlocksSessionMeta = {
   library: LibraryChoice[];
   // « Coory le retient » : les mots appris de l'organisation.
   learned: LearnedWord[];
+  // Les modèles de séance lisibles (Mes modèles, puis ceux de Coory) : bibliothèque, onglet « Modèles ».
+  templates: SessionTemplateChoice[];
   // Venu de la fiche du sportif : « Terminer » et le retour y ramènent.
   returnTo: { href: string; label: string } | null;
   // Venu de l'éditeur du programme, lui-même ouvert depuis la fiche (B15) : son retour vers la fiche.
@@ -199,6 +204,42 @@ export function BlocksSessionEditor({ meta }: { meta: BlocksSessionMeta }) {
     });
   };
   const learnedSports = learned.filter((word) => word.kind === "sport").map((word) => word.name);
+
+  // Bibliothèque, onglet « Modèles » (maquette v18) : une séance vide prend le nom, le type, le
+  // contenu et le modèle d'origine (BR-10) ; une séance remplie reçoit ses blocs à la fin. « Annuler »
+  // rend la séance d'avant.
+  const templatePicks = meta.templates.map(({ id, source, title, detail }) => ({
+    id,
+    source,
+    title,
+    detail,
+  }));
+  const applyTemplate = (id: string) => {
+    const choice = meta.templates.find((template) => template.id === id);
+    if (!choice) return;
+    const before = session;
+    const fromTemplate = templateBlocks(choice.body);
+    if (session.content.items.length === 0) {
+      setSession((current) => ({
+        ...current,
+        title: choice.title.slice(0, SESSION_TITLE_MAX),
+        sessionType: choice.body.sessionType,
+        ...(choice.body.objective ? { objective: choice.body.objective } : {}),
+        ...(choice.body.coachTip ? { coachTip: choice.body.coachTip } : {}),
+        content: fromTemplate,
+        sourceTemplate: { id: choice.id, version: choice.version },
+      }));
+    } else {
+      const items = session.content.items;
+      const result = insertBlocks(items, null, items.length, fromTemplate.items);
+      if (result.error) return toast(result.error);
+      if (!result.changed) return;
+      setContent((current) => ({ ...current, items: result.items }));
+    }
+    toast(`Modèle « ${choice.title} » ajouté : tout reste modifiable.`, {
+      action: { label: "Annuler", onClick: () => setSession(() => before) },
+    });
+  };
 
   // --- Fiches de la tête -----------------------------------------------------------------------
   const openSheet = (field: HeadSheet["field"]) => {
@@ -345,6 +386,8 @@ export function BlocksSessionEditor({ meta }: { meta: BlocksSessionMeta }) {
       learned={learned}
       onLearn={learn}
       head={head}
+      templates={templatePicks}
+      onTemplate={applyTemplate}
     />
   );
 
