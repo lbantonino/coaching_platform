@@ -82,6 +82,8 @@ async function Template({
       athleteHref: null,
       today: todayIsoInBrussels(),
       templateSource: program.source,
+      athleteId: null,
+      athletes: null,
       focus,
       sessionTemplates,
       sessionEditor: { athlete: null, library, learned },

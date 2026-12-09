@@ -116,7 +116,11 @@ test("TC-01, TC-14, TC-04 : de zéro, publication bloquée, modèle, archives", 
   await page.getByRole("menuitem", { name: "Enregistrer comme modèle" }).click();
   await page.getByRole("textbox", { name: "Nom du modèle" }).fill(templateName);
   await page.getByRole("button", { name: "Enregistrer le modèle" }).click();
-  await expect(page.getByText("Modèle enregistré dans Mes modèles.")).toBeVisible();
+  await expect(
+    page.getByText(
+      `Modèle « ${templateName} » enregistré : il est dans Programmes, onglet « Modèles de programme ».`,
+    ),
+  ).toBeVisible();
   await page.goto(
     `/coach/o/${ORG}/programmes?onglet=modeles&source=mes-modeles&q=${encodeURIComponent(templateName)}`,
   );

@@ -150,3 +150,101 @@ test("« Utiliser ce modèle » : le Départ a le modèle choisi", async ({ page
   sql(`update public.programs set title = '${title}' where id = '${id}';`);
   expect(sql(`select source_template_id from public.programs where id = '${id}';`)).toBe(TEN_K);
 });
+
+// « Pour qui ? » (tranche 5, tâche 4) : le sportif se choisit dans l'en-tête, ou au moment de publier.
+const THOMAS = "da000000-0000-4000-8000-000000000002";
+
+test("« Publier » sans sportif : « Publier pour qui ? », un nouveau sportif, version 1", async ({
+  page,
+}, testInfo) => {
+  const stamp = `${testInfo.project.name}-${Date.now()}`;
+  const title = `Publier ${stamp}`;
+  await login(page);
+  // Le modèle « Préparation 10 km » : des séances écrites, sans sportif.
+  const id = await startProgram(page, { template: TEN_K, title });
+  await page
+    .getByRole("button", { name: "Publier", exact: true })
+    .filter({ visible: true })
+    .click();
+  const sheet = page.getByRole("dialog", { name: "Publier pour qui ?" });
+  await expect(sheet).toBeVisible();
+  await expect(sheet.getByRole("button", { name: /^Pas de sportif/ })).toHaveCount(0);
+  await expect(sheet.getByRole("button", { name: "Enregistrer comme modèle" })).toBeVisible();
+  // Nouveau sportif tapé : deux mots = un prénom et un nom (règle du 24/11/2026).
+  await sheet.getByRole("searchbox").fill(`Antonino ${stamp}`);
+  await expect(
+    sheet.getByText(`Prénom : Antonino · Nom : ${stamp}`, { exact: true }),
+  ).toBeVisible();
+  await sheet.getByRole("button", { name: /^Nouveau sportif « Antonino / }).click();
+  const confirm = page.getByRole("dialog", { name: "Publier le programme" });
+  await confirm.getByRole("button", { name: "Publier la version 1" }).click();
+  await expect(page.getByText("Programme publié (version 1).")).toBeVisible();
+
+  const athleteId = sql(`select athlete_id from public.programs where id = '${id}';`);
+  expect(
+    sql(
+      `select first_name || '|' || last_name from public.athlete_profiles where id = '${athleteId}';`,
+    ),
+  ).toBe(`Antonino|${stamp}`);
+  // La fiche du sportif montre le programme.
+  await page.goto(`/coach/o/${ORG}/sportifs/${athleteId}?onglet=programme`);
+  await expect(page.getByText(title).filter({ visible: true }).first()).toBeVisible();
+  // Publié : le sportif est fixé, plus de « Pour qui ? ».
+  await page.goto(`/coach/o/${ORG}/programmes/${id}`);
+  await expect(page.getByRole("region", { name: "Semaine 1", exact: true })).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: /^Pour qui \?/ }).filter({ visible: true }),
+  ).toHaveCount(0);
+});
+
+test("« Pour qui ? » : un sportif, puis « Pas de sportif »", async ({ page }, testInfo) => {
+  const title = `Pour qui ${testInfo.project.name}-${Date.now()}`;
+  await login(page);
+  const id = await startProgram(page, { title });
+  const field = page.getByRole("button", { name: /^Pour qui \?/ }).filter({ visible: true });
+  await expect(field).toContainText("facultatif");
+  await field.click();
+  const sheet = page.getByRole("dialog", { name: "Pour qui ? (facultatif)" });
+  await sheet.getByRole("searchbox").fill("Thomas Pee");
+  // Ses repères sous son nom (VMA).
+  const thomas = sheet.getByRole("button", { name: /^Thomas Peeters/ });
+  await expect(thomas).toContainText("VMA");
+  await thomas.click();
+  await expect(page.getByText("Les repères sont maintenant ceux de Thomas.")).toBeVisible();
+  await expect(field).toContainText("Thomas Peeters");
+  expect(sql(`select athlete_id from public.programs where id = '${id}';`)).toBe(THOMAS);
+
+  await field.click();
+  await sheet.getByRole("button", { name: /^Pas de sportif/ }).click();
+  await expect(page.getByText("Sans sportif : on lit la règle seule.")).toBeVisible();
+  await expect(field).toContainText("facultatif");
+  expect(
+    sql(`select coalesce(athlete_id::text, '') from public.programs where id = '${id}';`),
+  ).toBe("");
+  await page.goto(`/coach/o/${ORG}/programmes`);
+  await expect(page.locator("article").filter({ hasText: title })).toContainText("Sans sportif");
+});
+
+test("« Enregistrer comme modèle » depuis « Publier pour qui ? »", async ({ page }, testInfo) => {
+  const stamp = `${testInfo.project.name}-${Date.now()}`;
+  await login(page);
+  await startProgram(page, { template: TEN_K, title: `Programme ${stamp}` });
+  await page
+    .getByRole("button", { name: "Publier", exact: true })
+    .filter({ visible: true })
+    .click();
+  await page
+    .getByRole("dialog", { name: "Publier pour qui ?" })
+    .getByRole("button", { name: "Enregistrer comme modèle" })
+    .click();
+  const save = page.getByRole("dialog", { name: "Enregistrer comme modèle" });
+  await save.getByLabel("Nom du modèle").fill(`Modèle ${stamp}`);
+  await save.getByRole("button", { name: "Enregistrer le modèle" }).click();
+  await expect(
+    page.getByText(
+      `Modèle « Modèle ${stamp} » enregistré : il est dans Programmes, onglet « Modèles de programme ».`,
+    ),
+  ).toBeVisible();
+  await page.goto(`/coach/o/${ORG}/programmes?onglet=modeles`);
+  await expect(page.locator("main article").filter({ hasText: `Modèle ${stamp}` })).toHaveCount(1);
+});

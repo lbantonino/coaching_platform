@@ -98,8 +98,12 @@ import {
   publishProgram,
   saveProgramAsTemplate,
   saveSessionAsTemplate,
+  setProgramAthlete,
+  setProgramNewAthlete,
   unarchiveProgram,
 } from "@/features/programs/actions";
+import { quickAthleteName } from "@/features/athletes/quick-name";
+import type { AthleteChoice } from "@/features/programs/athlete-choices";
 import type { LibraryChoice } from "@/features/programs/library-choices";
 
 import {
@@ -113,6 +117,7 @@ import { BlocksSessionEditor, type BlocksSessionMeta } from "../_blocs/blocks-se
 import { ProgramAgenda, revealWeek, useDesktop } from "../_blocs/program-agenda";
 import { rememberEditorDepth, useSafeLeave } from "../_session/safe-leave";
 
+import { AthleteField, AthleteSheet, type AthletePick } from "./athlete-sheet";
 import { saveStatusLabel, useEditor } from "./editor-provider";
 import { DayPicker, ProposeDaysDialog, type DayChoice, type DaysContext } from "./fixed-days";
 import {
@@ -137,6 +142,10 @@ export type EditorMeta = {
   base: string;
   mode: "program" | "template";
   athlete: { name: string; firstName: string; photoPath: string | null } | null;
+  athleteId: string | null;
+  // « Pour qui ? » (tranche 5) : les sportifs de l'organisation, tant que le programme n'a jamais été
+  // publié (null ensuite : le sportif est fixé, et dans un modèle).
+  athletes: AthleteChoice[] | null;
   // Programme : la version publiée active, s'il y en a une.
   // sourceRevision : la révision du brouillon qui a donné cette version (« Modifications non publiées »
   // dès que le brouillon enregistré en diffère).
@@ -184,6 +193,9 @@ function coachLabel(session: SessionDraft): string | undefined {
 }
 
 const PUBLISH_EVENT = "coory:publier";
+// L'en-tête (ordinateur) ouvre « Pour qui ? » et « Enregistrer comme modèle » par des événements.
+const ATHLETE_EVENT = "coory:pour-qui";
+const SAVE_TEMPLATE_EVENT = "coory:enregistrer-modele";
 
 const isDraft = (plan: ProgramPlan | ProgramDraft): plan is ProgramDraft => "startDate" in plan;
 
@@ -260,6 +272,8 @@ export function ProgramEditor({ meta }: { meta: EditorMeta }) {
     | "save-template"
     | "archive"
     | "publish"
+    | "athlete"
+    | "publish-athlete"
     | "remove-week"
     | "ordered"
   >(null);
@@ -271,6 +285,7 @@ export function ProgramEditor({ meta }: { meta: EditorMeta }) {
   const [reading, setReading] = useState<{ key: string; week: number } | null>(null);
   const [proposal, setProposal] = useState(false);
   const [publishError, setPublishError] = useState<string | null>(null);
+  const [athleteError, setAthleteError] = useState<string | null>(null);
   const [openedRevision] = useState(editor.revision);
   // Publié et rien n'a changé depuis : « Publier » le dit au lieu d'annoncer une version de plus.
   const unpublished =
@@ -280,16 +295,30 @@ export function ProgramEditor({ meta }: { meta: EditorMeta }) {
   const nothingToPublish = meta.publication !== null && !unpublished;
   const athleteFirstName = meta.athlete?.firstName ?? "Le sportif";
   const publishedNumber = meta.publication?.number ?? 0;
+  // « Publier » sans sportif : « Publier pour qui ? » d'abord (tranche 5).
+  const withoutAthlete = meta.mode === "program" && meta.athlete === null;
   useEffect(() => {
     const open = () => {
       if (nothingToPublish)
         return toast(`Rien à publier : la version ${publishedNumber} est déjà à jour.`);
       setPublishError(null);
-      setSheet("publish");
+      setAthleteError(null);
+      setSheet(withoutAthlete ? "publish-athlete" : "publish");
     };
+    const chooseAthlete = () => {
+      setAthleteError(null);
+      setSheet("athlete");
+    };
+    const saveTemplate = () => setSheet("save-template");
     window.addEventListener(PUBLISH_EVENT, open);
-    return () => window.removeEventListener(PUBLISH_EVENT, open);
-  }, [nothingToPublish, publishedNumber, toast]);
+    window.addEventListener(ATHLETE_EVENT, chooseAthlete);
+    window.addEventListener(SAVE_TEMPLATE_EVENT, saveTemplate);
+    return () => {
+      window.removeEventListener(PUBLISH_EVENT, open);
+      window.removeEventListener(ATHLETE_EVENT, chooseAthlete);
+      window.removeEventListener(SAVE_TEMPLATE_EVENT, saveTemplate);
+    };
+  }, [nothingToPublish, publishedNumber, toast, withoutAthlete]);
 
   const currentWeek = draft
     ? Math.floor((Date.parse(meta.today) - Date.parse(draft.startDate)) / (7 * 86_400_000)) + 1
@@ -429,6 +458,10 @@ export function ProgramEditor({ meta }: { meta: EditorMeta }) {
         target.programId,
         editor.currentRevision(),
       );
+      if (!result.ok && result.code === "NO_ATHLETE") {
+        setAthleteError(null);
+        return setSheet("publish-athlete");
+      }
       if (!result.ok) return setPublishError(result.issues?.[0] ?? result.message);
       setSheet(null);
       toast(`Programme publié (version ${result.number}).`, {
@@ -437,6 +470,40 @@ export function ProgramEditor({ meta }: { meta: EditorMeta }) {
           : undefined,
       });
       router.refresh();
+    });
+  };
+
+  // « Pour qui ? » / « Publier pour qui ? » : le sportif se pose sur le brouillon, la page se relit
+  // (ses repères deviennent ceux du sportif) ; depuis « Publier », la confirmation suit.
+  const pickAthlete = (pick: AthletePick, then: "publish" | null) => {
+    if (target.kind !== "program") return;
+    setAthleteError(null);
+    startTransition(async () => {
+      let firstName: string | null = null;
+      if (pick.kind === "new") {
+        const named = quickAthleteName(pick.name);
+        const result = await setProgramNewAthlete(organizationId, target.programId, pick.name);
+        if (!result.ok) return setAthleteError(result.message);
+        firstName = named.ok ? named.firstName : null;
+      } else {
+        const athleteId = pick.kind === "athlete" ? pick.athlete.id : null;
+        const result = await setProgramAthlete(organizationId, target.programId, athleteId);
+        if (!result.ok) return setAthleteError(result.message);
+        firstName = pick.kind === "athlete" ? pick.athlete.firstName : null;
+      }
+      router.refresh();
+      if (then === "publish") {
+        setPublishError(null);
+        return setSheet("publish");
+      }
+      setSheet(null);
+      toast(
+        pick.kind === "new"
+          ? `${firstName ?? "Le sportif"} est ajouté à tes sportifs : le programme est à lui.`
+          : firstName
+            ? `Les repères sont maintenant ceux de ${firstName}.`
+            : "Sans sportif : on lit la règle seule.",
+      );
     });
   };
 
@@ -1114,7 +1181,7 @@ export function ProgramEditor({ meta }: { meta: EditorMeta }) {
         label="Nom du modèle"
         initial={plan.title}
         confirmLabel="Enregistrer le modèle"
-        hint="Le modèle garde les semaines, les phases et les séances, sans le sportif ni les dates."
+        hint="Il apparaîtra dans Programmes, onglet « Modèles de programme », et au départ de chaque nouveau programme. Aucun sportif n'y est lié."
         pending={pending}
         onConfirm={(title) =>
           target.kind === "program" &&
@@ -1122,7 +1189,11 @@ export function ProgramEditor({ meta }: { meta: EditorMeta }) {
             await editor.flush();
             const result = await saveProgramAsTemplate(organizationId, target.programId, title);
             setSheet(null);
-            toast(result.ok ? "Modèle enregistré dans Mes modèles." : result.message);
+            toast(
+              result.ok
+                ? `Modèle « ${title} » enregistré : il est dans Programmes, onglet « Modèles de programme ».`
+                : result.message,
+            );
           })
         }
       />
@@ -1167,6 +1238,44 @@ export function ProgramEditor({ meta }: { meta: EditorMeta }) {
           }}
         />
       ) : null}
+      {meta.athletes ? (
+        <>
+          <AthleteSheet
+            open={sheet === "athlete"}
+            onClose={() => setSheet(null)}
+            athletes={meta.athletes}
+            current={meta.athleteId}
+            title="Pour qui ? (facultatif)"
+            subtitle="Avec un sportif, les repères deviennent ses allures, ses watts et ses charges."
+            allowNone
+            pending={pending}
+            error={athleteError}
+            onPick={(pick) => pickAthlete(pick, null)}
+          />
+          <AthleteSheet
+            open={sheet === "publish-athlete"}
+            onClose={() => setSheet(null)}
+            athletes={meta.athletes}
+            current={meta.athleteId}
+            title="Publier pour qui ?"
+            subtitle="Choisis le sportif qui recevra ce programme. Pour le garder sans sportif, enregistre-le comme modèle."
+            allowNone={false}
+            pending={pending}
+            error={athleteError}
+            onPick={(pick) => pickAthlete(pick, "publish")}
+            footer={
+              <button
+                type="button"
+                onClick={() => setSheet("save-template")}
+                className="inline-flex h-12 items-center justify-center gap-2 rounded-[13px] px-4 text-[15px] font-semibold text-text inset-ring inset-ring-field-ring transition-[scale,background-color] duration-150 hover:bg-surface-2 active:scale-[0.98]"
+              >
+                <LayoutTemplate aria-hidden size={16} strokeWidth={2} />
+                Enregistrer comme modèle
+              </button>
+            }
+          />
+        </>
+      ) : null}
     </>
   );
 
@@ -1190,6 +1299,16 @@ export function ProgramEditor({ meta }: { meta: EditorMeta }) {
         {phonePills}
         {saveLabel ? <span className="mt-0.5">{saveLabel}</span> : null}
       </div>
+      {meta.athletes && !readOnly ? (
+        <AthleteField
+          phone
+          name={meta.athlete?.name ?? null}
+          onOpen={() => {
+            setAthleteError(null);
+            setSheet("athlete");
+          }}
+        />
+      ) : null}
       <div className="flex gap-2">
         {target.kind === "template" ? (
           // « Utiliser » (C25, D-178 ; tranche 5) : le Départ, avec ce modèle choisi.
@@ -1403,7 +1522,14 @@ export function ProgramEditor({ meta }: { meta: EditorMeta }) {
 
 // En-tête (ordinateur) : « Publier » pour un programme. Le bouton vit dans la carte d'en-tête de
 // PageHeader ; il ouvre la fenêtre de l'éditeur par un événement de la page.
-export function EditorHeaderActions({ base }: { base: string }) {
+export function EditorHeaderActions({
+  base,
+  athlete = null,
+}: {
+  base: string;
+  // Programme jamais publié : le champ « Pour qui ? » (le nom du sportif, null sans sportif).
+  athlete?: { name: string | null } | null;
+}) {
   const editor = useEditor();
   const router = useRouter();
   const toast = useToast();
@@ -1450,14 +1576,31 @@ export function EditorHeaderActions({ base }: { base: string }) {
   if (target.kind === "template") return use;
   if (editor.readOnly) return null;
   return (
-    <button
-      type="button"
-      onClick={() => window.dispatchEvent(new CustomEvent(PUBLISH_EVENT))}
-      className={button}
-    >
-      <Upload aria-hidden size={13} strokeWidth={2.2} />
-      Publier
-    </button>
+    <span className="flex min-w-0 items-center gap-2 max-lg:hidden">
+      {athlete ? (
+        <AthleteField
+          phone={false}
+          name={athlete.name}
+          onOpen={() => window.dispatchEvent(new CustomEvent(ATHLETE_EVENT))}
+        />
+      ) : null}
+      <button
+        type="button"
+        onClick={() => window.dispatchEvent(new CustomEvent(SAVE_TEMPLATE_EVENT))}
+        className={secondary}
+      >
+        <LayoutTemplate aria-hidden size={13} strokeWidth={2} />
+        Enregistrer comme modèle
+      </button>
+      <button
+        type="button"
+        onClick={() => window.dispatchEvent(new CustomEvent(PUBLISH_EVENT))}
+        className={button}
+      >
+        <Upload aria-hidden size={13} strokeWidth={2.2} />
+        Publier
+      </button>
+    </span>
   );
 }
 

@@ -5,6 +5,7 @@ import { Suspense } from "react";
 import { PageBody, PageHeader, PageLoading, pageMainClass } from "@/components/layout/page-header";
 import { chosenDiscipline } from "@/domain/training/discipline";
 import { requireOrgAccess } from "@/features/auth/guards";
+import { listAthleteChoices } from "@/features/programs/athlete-choices";
 import {
   aimContext,
   athleteValues,
@@ -97,7 +98,10 @@ async function Program({
 
   // La séance s'ouvre dans l'agenda (ordinateur) : la bibliothèque et les mots appris sont chargés ici.
   // Sans sportif (tranche 5) : ni repères, ni photo, ni autres programmes ; on lit la règle seule.
-  const [athlete, profile, others, coachSessions, sessionTemplates, library, learned] =
+  // « Pour qui ? » (tranche 5) : tant que le programme n'a jamais été publié, les sportifs de
+  // l'organisation ; ensuite le sportif est fixé.
+  const choosing = !loaded.activePublication && program.status !== "archived";
+  const [athlete, profile, others, coachSessions, sessionTemplates, library, learned, athletes] =
     await Promise.all([
       athleteId ? loadAthleteContext(supabase, organizationId, athleteId) : null,
       athleteId
@@ -121,6 +125,7 @@ async function Program({
       listSessionTemplateChoices(organizationId, chosenDiscipline(draft.discipline)),
       listLibraryChoices(user.id, organizationId),
       listLearnedWords(organizationId),
+      choosing ? listAthleteChoices(supabase, organizationId) : null,
     ]);
   if (athleteId && !athlete) notFound();
   if (fromFiche && athlete) back.label = athlete.displayName;
@@ -147,6 +152,8 @@ async function Program({
       : null,
     today: todayIsoInBrussels(),
     templateSource: null,
+    athleteId,
+    athletes,
     focus,
     sessionTemplates,
     sessionEditor: { athlete: athlete ? athleteValues(athlete, draft) : null, library, learned },
@@ -187,7 +194,12 @@ async function Program({
           back={back}
           visibleTitle={false}
           phoneBack={false}
-          actions={<EditorHeaderActions base={base} />}
+          actions={
+            <EditorHeaderActions
+              base={base}
+              athlete={choosing ? { name: athlete?.displayName ?? null } : null}
+            />
+          }
         />
       </SafeBack>
       <PageBody fill>
