@@ -196,11 +196,15 @@ test("un programme parti d'un modèle garde ses fiches du PDF", async ({ page },
   const program = await startProgram(page, { template });
   await expect
     .poll(() =>
-      sql(`select draft_json->'fiches' from public.program_drafts where program_id = '${program}';`),
+      sql(
+        `select draft_json->'fiches' from public.program_drafts where program_id = '${program}';`,
+      ),
     )
     .toContain(`Avant chaque séance ${stamp}`);
   expect(
-    sql(`select draft_json->'fiches'->'off' from public.program_drafts where program_id = '${program}';`),
+    sql(
+      `select draft_json->'fiches'->'off' from public.program_drafts where program_id = '${program}';`,
+    ),
   ).toContain("reperes");
   sql(`update public.programs set title = 'Fiches ${stamp}' where id = '${program}';`);
 });
