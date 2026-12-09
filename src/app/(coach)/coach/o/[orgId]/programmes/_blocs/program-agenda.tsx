@@ -1,7 +1,7 @@
 "use client";
 
 import { Columns3, List, PanelLeft, Plus } from "lucide-react";
-import { useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import { MAX_WEEKS } from "@/domain/training/plan-edit";
@@ -100,6 +100,32 @@ export function revealWeek(index: number) {
   target?.scrollIntoView({ block: "start" });
 }
 
+// Ordinateur : la séance ouverte sous sa semaine vient à l'écran, sans saut si elle y est déjà (maquette
+// reveal) : son haut en premier, quitte à ne pas montrer son bas.
+function reveal(element: HTMLElement | null, pad = 12) {
+  const scroller = element?.closest<HTMLElement>("[data-agenda-scroll]");
+  if (!element || !scroller) return;
+  const box = element.getBoundingClientRect();
+  const frame = scroller.getBoundingClientRect();
+  if (box.top < frame.top + pad) scroller.scrollTop -= frame.top + pad - box.top;
+  else if (box.bottom > frame.bottom - pad)
+    scroller.scrollTop += Math.min(box.bottom - (frame.bottom - pad), box.top - (frame.top + pad));
+}
+
+// L'écran de l'ordinateur (≥ 1024 px) : la séance s'y ouvre dans l'agenda ; sur téléphone, sa page.
+const desktopQuery = "(min-width: 1024px)";
+const subscribeDesktop = (listener: () => void) => {
+  const query = window.matchMedia(desktopQuery);
+  query.addEventListener("change", listener);
+  return () => query.removeEventListener("change", listener);
+};
+export const useDesktop = () =>
+  useSyncExternalStore(
+    subscribeDesktop,
+    () => window.matchMedia(desktopQuery).matches,
+    () => false,
+  );
+
 export type ProgramAgendaProps = {
   plan: Plan;
   readOnly: boolean;
@@ -115,8 +141,10 @@ export type ProgramAgendaProps = {
   onSessionMenu?: (key: string, weekIndex: number) => void;
   onAdd?: (weekIndex: number, day: Weekday | null) => void;
   onAddWeek?: () => void;
-  // La séance ouverte sur ordinateur : sous sa semaine, ou au milieu (semaines à gauche).
-  editor?: { weekIndex: number; node: ReactNode } | null;
+  // La séance ouverte sur ordinateur : sous sa semaine (avec « Fermer la séance »), ou au milieu
+  // (semaines à gauche). Sous sa semaine, la toucher de nouveau la referme (onClose).
+  editor?: { key: string; weekIndex: number; node: (closable: boolean) => ReactNode } | null;
+  onClose?: () => void;
   // Retour d'une séance (?semaine=) : cette semaine est amenée à l'écran.
   focusWeek?: number | null;
 };
@@ -141,7 +169,22 @@ export function ProgramAgenda(props: ProgramAgendaProps) {
     if (focusWeek) revealWeek(focusWeek);
   }, [focusWeek]);
 
-  const card = (week: Week, layout: "grid" | "row" | "list", panel?: ReactNode) => (
+  // Une autre séance ouverte : sous sa semaine, elle vient à l'écran ; au milieu, elle part du haut.
+  const panelRef = useRef<HTMLDivElement>(null);
+  const middleRef = useRef<HTMLElement>(null);
+  const openKey = editor?.key ?? null;
+  useEffect(() => {
+    if (!openKey) return;
+    if (view === "rows") reveal(panelRef.current);
+    else middleRef.current?.scrollTo({ top: 0 });
+  }, [openKey, view]);
+
+  const card = (
+    week: Week,
+    layout: "grid" | "row" | "list",
+    panel?: ReactNode,
+    toggles = false,
+  ) => (
     <WeekCard
       key={week.index}
       week={week}
@@ -158,7 +201,9 @@ export function ProgramAgenda(props: ProgramAgendaProps) {
       note={props.weekNote?.(week)}
       panel={panel}
       coachLabel={props.coachLabel}
-      onOpen={(key) => props.onOpen(key, week.index)}
+      onOpen={(key) =>
+        toggles && openKey === key && props.onClose ? props.onClose() : props.onOpen(key, week.index)
+      }
       onDelete={props.onDelete ? (key) => props.onDelete?.(key, week.index) : undefined}
       onSessionMenu={
         props.onSessionMenu ? (key) => props.onSessionMenu?.(key, week.index) : undefined
@@ -232,10 +277,14 @@ export function ProgramAgenda(props: ProgramAgendaProps) {
                 week,
                 "grid",
                 editor && editor.weekIndex === week.index ? (
-                  <div className="border-t border-line bg-surface px-[18px] pt-4 pb-5">
-                    {editor.node}
+                  <div
+                    ref={panelRef}
+                    className="border-t border-line bg-surface px-[18px] pt-4 pb-5"
+                  >
+                    {editor.node(true)}
                   </div>
                 ) : undefined,
+                true,
               ),
             )}
             {addWeek(false)}
@@ -250,11 +299,12 @@ export function ProgramAgenda(props: ProgramAgendaProps) {
               {addWeek(false)}
             </section>
             <section
+              ref={middleRef}
               aria-label="Séance"
               className="min-h-0 overflow-y-auto overscroll-contain rounded-[20px] bg-surface p-[18px]"
             >
               {editor ? (
-                editor.node
+                editor.node(false)
               ) : (
                 <p className="py-10 text-center text-[14px] text-muted">
                   Choisis une séance à gauche, ou ajoute-en une avec « + Séance ».

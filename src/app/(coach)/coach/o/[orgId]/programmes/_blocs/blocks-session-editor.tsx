@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowLeft, Clock, Copy, LayoutTemplate, PenLine, Trash2 } from "lucide-react";
+import { ArrowLeft, Clock, Copy, LayoutTemplate, PenLine, Trash2, X } from "lucide-react";
 import { useMemo, useState, useTransition } from "react";
 
 import { barBackClass, barBackIcon } from "@/components/layout/back-link";
@@ -50,7 +50,8 @@ import { SessionHead, type SessionField } from "./session-head";
 // l'éditeur en blocs, pour tous les sports. La séance vit dans le brouillon du programme (ou dans le
 // modèle de programme) : chaque modification l'enregistre. Une séance encore en v2 s'affiche en
 // blocs et s'écrit en blocs à sa première modification. Ordinateur : une carte ; téléphone : « ← Semaine
-// 2 » dans la barre du haut, « Terminer » à côté du nom.
+// 2 » dans la barre du haut, « Terminer » à côté du nom. Intégrée à l'agenda (ordinateur, tranche 4) :
+// ni barre du téléphone ni « Terminer » ; « Dupliquer » ouvre la copie dans l'agenda, « Supprimer » ferme.
 
 export type BlocksSessionMeta = {
   base: string;
@@ -69,6 +70,14 @@ export type BlocksSessionMeta = {
   returnTo: { href: string; label: string } | null;
   // Venu de l'éditeur du programme, lui-même ouvert depuis la fiche (B15) : son retour vers la fiche.
   editorReturn?: string | null;
+};
+
+// La séance ouverte dans l'agenda de l'ordinateur, sous sa semaine (avec « Fermer la séance ») ou au
+// milieu (semaines à gauche).
+export type EmbeddedSession = {
+  onClose: () => void;
+  onOpen: (key: string) => void;
+  closable: boolean;
 };
 
 type BlocksSession = SessionDraft & { content: SessionContentV3 };
@@ -145,7 +154,13 @@ function headSpec(
 const isDivision = (value: string): value is HyroxDivision =>
   (HYROX_DIVISIONS as readonly string[]).includes(value);
 
-export function BlocksSessionEditor({ meta }: { meta: BlocksSessionMeta }) {
+export function BlocksSessionEditor({
+  meta,
+  embedded,
+}: {
+  meta: BlocksSessionMeta;
+  embedded?: EmbeddedSession;
+}) {
   const { plan, update, organizationId, readOnly } = useEditor<ProgramDraft>();
   const toast = useToast();
   const [pending, startTransition] = useTransition();
@@ -329,6 +344,7 @@ export function BlocksSessionEditor({ meta }: { meta: BlocksSessionMeta }) {
             // Semaine pleine (14 séances, D-164) : rien n'est copié (revue MVP, C12).
             if (!created) return toast("14 séances au plus par semaine.");
             toast("Séance dupliquée.");
+            if (embedded) return embedded.onOpen(created);
             // La copie s'ouvre avec les mêmes retours (fiche du sportif ou éditeur), B16.
             leave(sessionHref(meta, created, meta.returnTo?.href ?? null));
           },
@@ -343,6 +359,25 @@ export function BlocksSessionEditor({ meta }: { meta: BlocksSessionMeta }) {
     />
   );
 
+  // Dans l'agenda : le menu, puis « Fermer la séance » sous sa semaine (maquette editorIn, closable).
+  const closeButton = embedded?.closable ? (
+    <button
+      type="button"
+      onClick={embedded.onClose}
+      aria-label="Fermer la séance"
+      className="grid size-8 shrink-0 place-items-center rounded-[9px] text-muted transition-[background-color,color,scale] duration-150 hover:bg-surface-2 hover:text-text active:scale-[0.95]"
+    >
+      <X aria-hidden size={16} strokeWidth={2} />
+    </button>
+  ) : null;
+  const embeddedActions =
+    readOnly && !closeButton ? undefined : (
+      <>
+        {readOnly ? null : menu(false)}
+        {closeButton}
+      </>
+    );
+
   // Une seule tête pour les deux écrans : sur téléphone, « Terminer » et le menu (avec « Renommer »)
   // à côté du nom, et l'état de l'enregistrement dessous ; sur ordinateur, le menu seul (« Terminer »
   // est dans l'en-tête de la page).
@@ -354,9 +389,11 @@ export function BlocksSessionEditor({ meta }: { meta: BlocksSessionMeta }) {
       readOnly={readOnly}
       onRename={rename}
       onEdit={openSheet}
-      status={<SaveState quietWhenSaved className="lg:hidden" />}
+      status={embedded ? undefined : <SaveState quietWhenSaved className="lg:hidden" />}
       actions={
-        readOnly ? undefined : (
+        embedded ? (
+          embeddedActions
+        ) : readOnly ? undefined : (
           <>
             <span className="flex items-center gap-1.5 lg:hidden">
               {/* « Terminer » aussi sur téléphone (24/11/2026) : enregistre et revient au programme,
@@ -380,6 +417,8 @@ export function BlocksSessionEditor({ meta }: { meta: BlocksSessionMeta }) {
 
   const editor = (
     <BlocksEditor
+      // Une autre séance ouverte dans l'agenda : l'éditeur repart à neuf (texte en cours, ajout dans…).
+      key={meta.sessionKey}
       content={content}
       onChange={(next) => setSession((current) => ({ ...current, content: next }))}
       athlete={meta.athlete}
@@ -395,21 +434,8 @@ export function BlocksSessionEditor({ meta }: { meta: BlocksSessionMeta }) {
     />
   );
 
-  return (
+  const sheets = (
     <>
-      {/* Téléphone : « ← Semaine 2 » dans la barre du haut (maquette 4b). */}
-      <MobileBarTitle>
-        <button type="button" onClick={() => leave(backHref)} className={barBackClass}>
-          <ArrowLeft aria-hidden {...barBackIcon} className="shrink-0" />
-          <span className="truncate">{meta.returnTo?.label ?? `Semaine ${meta.weekIndex}`}</span>
-        </button>
-      </MobileBarTitle>
-
-      {/* Téléphone : la séance à même la page. Ordinateur : une carte, la bibliothèque à droite. */}
-      <section className="min-w-0 lg:rounded-[20px] lg:bg-surface lg:px-6 lg:py-5">
-        {editor}
-      </section>
-
       <FieldSheet
         open={sheet?.open ?? false}
         spec={sheet ? headSpec(sheet.field, session, learnedSports) : null}
@@ -447,6 +473,7 @@ export function BlocksSessionEditor({ meta }: { meta: BlocksSessionMeta }) {
           update((current) => removeSession(current, meta.weekIndex, meta.sessionKey));
           setDialog(null);
           toast("Séance supprimée du brouillon.");
+          if (embedded) return embedded.onClose();
           // Venu de la fiche, on y revient (B16) ; sinon l'éditeur, sur la semaine.
           leave(
             meta.returnTo?.href ??
@@ -458,6 +485,35 @@ export function BlocksSessionEditor({ meta }: { meta: BlocksSessionMeta }) {
       >
         « {session.title} » sort du brouillon de la semaine {meta.weekIndex}.
       </ConfirmDialog>
+    </>
+  );
+
+  // Dans l'agenda : la séance seule, le cadre est celui de l'agenda.
+  if (embedded) {
+    return (
+      <div className="min-w-0">
+        {editor}
+        {sheets}
+      </div>
+    );
+  }
+
+  return (
+    <>
+      {/* Téléphone : « ← Semaine 2 » dans la barre du haut (maquette 4b). */}
+      <MobileBarTitle>
+        <button type="button" onClick={() => leave(backHref)} className={barBackClass}>
+          <ArrowLeft aria-hidden {...barBackIcon} className="shrink-0" />
+          <span className="truncate">{meta.returnTo?.label ?? `Semaine ${meta.weekIndex}`}</span>
+        </button>
+      </MobileBarTitle>
+
+      {/* Téléphone : la séance à même la page. Ordinateur : une carte, la bibliothèque à droite. */}
+      <section className="min-w-0 lg:rounded-[20px] lg:bg-surface lg:px-6 lg:py-5">
+        {editor}
+      </section>
+
+      {sheets}
       {leaveDialog}
     </>
   );

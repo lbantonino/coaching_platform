@@ -43,7 +43,10 @@ test("« ⋯ » d'un exercice dans l'éditeur en blocs : Dupliquer, puis Supprim
     .locator("[data-session-key]")
     .first()
     .click();
-  await expect(page).toHaveURL(/\/seances\/[^/]+$/);
+  // Téléphone : sa page ; ordinateur : ouverte dans l'agenda, sous sa semaine.
+  await expect(page).toHaveURL(
+    testInfo.project.name === "telephone" ? /\/seances\/[^/]+$/ : /[?&]seance=/,
+  );
   const menus = page.getByRole("button", { name: "Actions : Back squat", exact: true });
   await expect(menus).toHaveCount(1);
   // Les totaux de la tête : « ≈ 49 min · 4 exercices ». Une ancienne séance montre d'abord sa durée

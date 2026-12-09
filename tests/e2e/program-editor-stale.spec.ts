@@ -30,7 +30,10 @@ test("retour de l'éditeur de séance : un ajout fait avant la relecture du brou
   page,
 }, testInfo) => {
   test.setTimeout(90_000);
-  const phone = testInfo.project.name === "telephone";
+  test.skip(
+    testInfo.project.name !== "telephone",
+    "Sur ordinateur, la séance s'ouvre dans l'agenda (tranche 4) : aucun retour de page à relire.",
+  );
   const suffix = `${testInfo.project.name}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
   const athlete = `Relecture ${suffix}`;
 
@@ -66,12 +69,7 @@ test("retour de l'éditeur de séance : un ajout fait avant la relecture du brou
       await route.continue();
     },
   );
-  if (phone) {
-    await page.getByRole("button", { name: "Semaine 1", exact: true }).click();
-  } else {
-    await expect(page.getByText("Enregistré", { exact: true })).toBeVisible();
-    await page.getByRole("button", { name: "Terminer" }).click();
-  }
+  await page.getByRole("button", { name: "Semaine 1", exact: true }).click();
   await expect(page).toHaveURL(new RegExp(`${programPath}(\\?.*)?$`));
 
   // Tout de suite, avant la relecture : une séance s'ajoute (une case vide, tranche 4) et s'ouvre.

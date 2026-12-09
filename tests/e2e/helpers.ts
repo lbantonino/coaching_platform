@@ -274,5 +274,8 @@ export async function openProgramSession(page: Page, title: string) {
     .filter({ has: page.getByText(title, { exact: true }) })
     .first()
     .click();
-  await expect(page).toHaveURL(/\/seances\/[^/?]+/);
+  // Téléphone : la page de la séance. Ordinateur : la séance s'ouvre dans l'agenda (?seance=).
+  if ((page.viewportSize()?.width ?? 1280) < 1024) {
+    await expect(page).toHaveURL(/\/seances\/[^/?]+/);
+  } else await expect(page).toHaveURL(/[?&]seance=/);
 }

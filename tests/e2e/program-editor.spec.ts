@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 
 import {
+  draftSaved,
   fillAthleteName,
   goToCoachSection,
   openProgramSession,
@@ -75,21 +76,23 @@ test("TC-02, TC-10 : brouillon depuis un modèle Coory, séance Running modifié
   await step.getByRole("button", { name: /^Zone/ }).click();
   await target.getByRole("radio", { name: "Bpm" }).dispatchEvent("click");
   await target.getByRole("textbox", { name: "Cible : Bpm" }).fill("150-160");
+  const saved = draftSaved(page);
   await target.getByRole("button", { name: "OK" }).click();
   await expect(
     step.getByRole("button", { name: /^Fréquence cardiaque : 150\u2060?–\u2060?160 bpm/ }),
   ).toBeVisible();
   await expect(step.getByRole("button", { name: "Durée : 12 min", exact: true })).toBeVisible();
 
+  await saved;
   if (phone) {
+    // Téléphone : « ← Semaine 1 » remonte jusqu'à la semaine (geste de retour cohérent, 17/11).
     await page.getByRole("button", { name: "Semaine 1", exact: true }).click();
+    await expect(page).toHaveURL(/\/[0-9a-f-]{36}(\?semaine=1)?$/);
   } else {
-    await expect(page.getByText("Enregistré", { exact: true })).toBeVisible();
-    await page.getByRole("button", { name: "Terminer" }).click();
+    // Ordinateur : la séance est ouverte dans l'agenda (tranche 4) ; « Fermer la séance » la referme.
+    await page.getByRole("button", { name: "Fermer la séance" }).click();
+    await expect(page).not.toHaveURL(/[?&]seance=/);
   }
-  // Téléphone : « ← Semaine 1 » remonte jusqu'à la semaine (geste de retour cohérent, 17/11) ;
-  // ordinateur : « Terminer » rouvre la semaine et la séance.
-  await expect(page).toHaveURL(phone ? /\/[0-9a-f-]{36}(\?semaine=1)?$/ : /\?semaine=1&seance=/);
   // De retour, une nouvelle séance s'ajoute et s'ouvre : l'éditeur repart du brouillon à jour (bug du
   // 10/11 : l'ancien état réaffiché enregistrait en conflit, puis « Page introuvable »). « + Séance »
   // ajoute une case vide (tranche 4 ; le modèle 10 km a 4 séances par semaine, la nouvelle est la 5e).
@@ -97,8 +100,11 @@ test("TC-02, TC-10 : brouillon depuis un modèle Coory, séance Running modifié
     .getByRole("button", { name: "Ajouter une séance à la semaine 1" })
     .filter({ visible: true })
     .click();
-  await openProgramSession(page, "Séance vide");
-  await expect(page.getByRole("heading", { name: "Nouvelle séance", level: 2 })).toBeVisible();
+  // Téléphone : la case vide s'ouvre d'un toucher ; ordinateur : elle s'ouvre toute seule, dessous.
+  if (phone) await openProgramSession(page, "Séance vide");
+  await expect(
+    page.getByRole("heading", { name: "Nouvelle séance", level: 2 }).filter({ visible: true }),
+  ).toBeVisible();
   // La modification est enregistrée dans le brouillon : la séance l'affiche au retour.
   await page.goto(programUrl);
   await expect(

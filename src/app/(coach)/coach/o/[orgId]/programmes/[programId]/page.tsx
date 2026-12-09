@@ -6,10 +6,13 @@ import { PageBody, PageHeader, PageLoading, pageMainClass } from "@/components/l
 import { requireOrgAccess } from "@/features/auth/guards";
 import {
   aimContext,
+  athleteValues,
   listCoachSessionSlots,
   loadAthleteContext,
   loadDraft,
 } from "@/features/programs/drafts";
+import { listLearnedWords } from "@/features/programs/learned-words";
+import { listLibraryChoices } from "@/features/programs/library-choices";
 import { listSessionTemplateChoices } from "@/features/programs/templates";
 import { todayIsoInBrussels } from "@/lib/format";
 import { createClient } from "@/lib/supabase/server";
@@ -61,7 +64,7 @@ async function Program({
   // Ouvert depuis la fiche du sportif (?retour=, revue MVP du 13/11, B15) : le retour y ramène.
   returnTo: string | null;
 }) {
-  const { membership } = await requireOrgAccess(orgId);
+  const { user, membership } = await requireOrgAccess(orgId);
   const organizationId = membership.organizationId;
   const base = `/coach/o/${organizationId}/programmes`;
   const supabase = await createClient();
@@ -88,7 +91,9 @@ async function Program({
     );
   }
 
-  const [athlete, profile, others, coachSessions, sessionTemplates] = await Promise.all([
+  // La séance s'ouvre dans l'agenda (ordinateur) : la bibliothèque et les mots appris sont chargés ici.
+  const [athlete, profile, others, coachSessions, sessionTemplates, library, learned] =
+    await Promise.all([
     loadAthleteContext(supabase, organizationId, program.athleteId),
     supabase
       .from("athlete_profiles")
@@ -105,6 +110,8 @@ async function Program({
       .neq("id", program.id),
     listCoachSessionSlots(supabase, organizationId),
     listSessionTemplateChoices(organizationId, draft.discipline),
+    listLibraryChoices(user.id, organizationId),
+    listLearnedWords(organizationId),
   ]);
   if (!athlete) notFound();
   if (fromFiche) back.label = athlete.displayName;
@@ -129,6 +136,7 @@ async function Program({
     templateSource: null,
     focus,
     sessionTemplates,
+    sessionEditor: { athlete: athleteValues(athlete, draft), library, learned },
     returnTo: fromFiche ? back : null,
     publishContext: {
       hrMax: context.hrMax,

@@ -3,6 +3,7 @@ import "server-only";
 import { z } from "zod";
 
 import { oneRepMax, type OneRepMax } from "@/domain/training/aims";
+import type { AthleteValues } from "@/domain/training/blocks/hints";
 import type { Discipline } from "@/domain/training/discipline";
 import { defaultHyroxDivision, type AthleteSex } from "@/domain/training/hyrox-official";
 import { paceToSpeedKmh } from "@/domain/training/pace";
@@ -110,6 +111,22 @@ export async function loadAthleteContext(
     maxByExercise,
     hyroxCategory,
     defaultHyroxDivision: defaultHyroxDivision(hyroxCategory, sex),
+  };
+}
+
+// Les repères du sportif pour l'éditeur de séance en blocs (allures, bpm, kilos calculés) : la
+// catégorie Hyrox de l'objectif du programme, sinon celle qu'on déduit du sportif.
+export function athleteValues(athlete: AthleteContext, draft: ProgramDraft): AthleteValues {
+  return {
+    firstName: athlete.firstName,
+    vmaKmh: athlete.vmaKmh,
+    hrMax: athlete.hrMax,
+    ftpWatts: athlete.ftpWatts,
+    maxes: Object.fromEntries(
+      [...athlete.maxByExercise].map(([exerciseId, max]) => [exerciseId, max.kg]),
+    ),
+    hyroxDivision: draft.goal?.hyroxDivision ?? athlete.defaultHyroxDivision,
+    sex: athlete.sex,
   };
 }
 

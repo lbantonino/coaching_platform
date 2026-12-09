@@ -32,6 +32,8 @@ import { Avatar } from "@/components/ui/avatar";
 import { MoreMenu, type MoreMenuItem } from "@/components/ui/more-menu";
 import { ActionMenu, ConfirmDialog, DialogBody, Overlay } from "@/components/ui/overlay";
 import { useToast } from "@/components/ui/toast";
+import type { AthleteValues } from "@/domain/training/blocks/hints";
+import type { LearnedWord } from "@/domain/training/blocks/parse";
 import type { Sport } from "@/domain/training/blocks/schema";
 import { disciplineLabels, disciplineStyles, type Discipline } from "@/domain/training/discipline";
 import {
@@ -41,6 +43,7 @@ import {
   duplicateSession,
   duplicateWeekTo,
   emptySession,
+  findSession,
   removeSession,
   removeWeek,
   restoreSession,
@@ -84,8 +87,10 @@ import {
   saveProgramAsTemplate,
   unarchiveProgram,
 } from "@/features/programs/actions";
+import type { LibraryChoice } from "@/features/programs/library-choices";
 
-import { ProgramAgenda, revealWeek, weekRange } from "../_blocs/program-agenda";
+import { BlocksSessionEditor, type BlocksSessionMeta } from "../_blocs/blocks-session-editor";
+import { ProgramAgenda, revealWeek, useDesktop, weekRange } from "../_blocs/program-agenda";
 import { openUseTemplate } from "../modeles/[templateId]/use-template-sheet";
 import { rememberEditorDepth, useSafeLeave } from "../_session/safe-leave";
 
@@ -125,6 +130,9 @@ export type EditorMeta = {
   // Semaine (et séance) à ouvrir : retour de l'éditeur de séance.
   focus: { week: number | null; session: string | null };
   sessionTemplates: (SessionTemplateOption & { body: SessionBody; version: number })[];
+  // La séance ouverte dans l'agenda (ordinateur) : repères du sportif (null dans un modèle),
+  // bibliothèque et mots appris, comme sur la page d'une séance.
+  sessionEditor: { athlete: AthleteValues | null; library: LibraryChoice[]; learned: LearnedWord[] };
   // Venu de la fiche du sportif (?retour=, revue MVP du 13/11, B15) : le retour du téléphone y ramène.
   returnTo: { href: string; label: string } | null;
   publishContext:
@@ -215,6 +223,11 @@ export function ProgramEditor({ meta }: { meta: EditorMeta }) {
   // La séance mise en avant : celle d'où l'on revient, puis celle dont on ouvre le « ⋯ ».
   const [sessionKey, setSessionKey] = useState<string | null>(meta.focus.session);
   const session = ordered.find((item) => item.key === sessionKey) ?? null;
+  // Ordinateur : la séance ouverte dans l'agenda (?seance=, gardée au rechargement). Supprimée, elle se
+  // ferme ; « Annuler » la rouvre. En lecture seule, une séance se lit dans une fenêtre.
+  const desktop = useDesktop() && !readOnly;
+  const [openKey, setOpenKey] = useState<string | null>(meta.focus.session);
+  const opened = desktop && openKey ? findSession(plan, openKey) : null;
 
   const [sheet, setSheet] = useState<
     | null
@@ -292,6 +305,39 @@ export function ProgramEditor({ meta }: { meta: EditorMeta }) {
     router.push(href);
   };
 
+  // L'adresse garde la séance ouverte (et sa semaine) : rechargée, la page la rouvre.
+  const keepInAddress = (key: string | null, index: number | null) => {
+    const url = new URL(window.location.href);
+    if (key) url.searchParams.set("seance", key);
+    else url.searchParams.delete("seance");
+    if (key && index) url.searchParams.set("semaine", String(index));
+    else url.searchParams.delete("semaine");
+    window.history.replaceState(null, "", `${url.pathname}${url.search}`);
+  };
+  // `index` : la semaine d'une séance qui vient d'être créée (pas encore dans `plan`).
+  const openOnDesk = (key: string, index = findSession(plan, key)?.week.index ?? null) => {
+    setOpenKey(key);
+    keepInAddress(key, index);
+  };
+  const closeOnDesk = () => {
+    setOpenKey(null);
+    keepInAddress(null, null);
+  };
+  const sessionMeta: BlocksSessionMeta | null = opened
+    ? {
+        base: target.kind === "program" ? meta.base : `${meta.base}/modeles`,
+        programId: target.kind === "program" ? target.programId : target.templateId,
+        sessionKey: opened.session.key,
+        weekIndex: opened.week.index,
+        athlete: meta.sessionEditor.athlete,
+        library: meta.sessionEditor.library,
+        learned: meta.sessionEditor.learned,
+        templates: meta.sessionTemplates,
+        returnTo: null,
+        editorReturn: meta.returnTo?.href ?? null,
+      }
+    : null;
+
   // Une semaine a 14 séances au plus (D-164), un jour 4 (jours fixes).
   const full = week ? weekIsFull(plan, week.index) : false;
   const tooMany = () => toast(`${MAX_SESSIONS_PER_WEEK} séances au plus par semaine.`);
@@ -314,7 +360,9 @@ export function ProgramEditor({ meta }: { meta: EditorMeta }) {
       created = result.key;
       return result.plan;
     });
-    if (created) setSessionKey(created);
+    // Ordinateur : la séance vide s'ouvre dans l'agenda, prête à écrire (maquette newIn).
+    if (created && desktop) openOnDesk(created, index);
+    else if (created) setSessionKey(created);
   };
   // « × » : la séance sort tout de suite, « Annuler » la remet à sa place.
   const removeWithUndo = (key: string, index: number) => {
@@ -1176,12 +1224,32 @@ export function ProgramEditor({ meta }: { meta: EditorMeta }) {
         readOnly={readOnly}
         startDate={startDate}
         currentWeek={currentWeek}
-        selected={sessionKey}
+        selected={desktop ? openKey : sessionKey}
         coachLabel={coachLabel}
         weekNote={pastWeekNote}
         weekMenu={readOnly ? undefined : weekMenu}
         onOpen={(key, index) =>
-          readOnly ? setReading({ key, week: index }) : void openSession(key)
+          readOnly ? setReading({ key, week: index }) : desktop ? openOnDesk(key) : void openSession(key)
+        }
+        onClose={closeOnDesk}
+        editor={
+          opened && sessionMeta
+            ? {
+                key: opened.session.key,
+                weekIndex: opened.week.index,
+                node: (closable) => (
+                  <BlocksSessionEditor
+                    meta={sessionMeta}
+                    embedded={{
+                      onClose: closeOnDesk,
+                      // « Dupliquer la séance » : la copie est dans la même semaine.
+                      onOpen: (key) => openOnDesk(key, opened.week.index),
+                      closable,
+                    }}
+                  />
+                ),
+              }
+            : null
         }
         onDelete={readOnly ? undefined : removeWithUndo}
         onSessionMenu={

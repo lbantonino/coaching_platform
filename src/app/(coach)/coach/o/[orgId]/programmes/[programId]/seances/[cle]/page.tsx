@@ -3,11 +3,10 @@ import { notFound } from "next/navigation";
 import { Suspense } from "react";
 
 import { PageBody, PageHeader, PageLoading, pageMainClass } from "@/components/layout/page-header";
-import type { AthleteValues } from "@/domain/training/blocks/hints";
 import { findSession } from "@/domain/training/plan-edit";
 import { orderedSessions } from "@/domain/training/scheduling";
 import { requireOrgAccess } from "@/features/auth/guards";
-import { loadAthleteContext, loadDraft } from "@/features/programs/drafts";
+import { athleteValues, loadAthleteContext, loadDraft } from "@/features/programs/drafts";
 import { listLearnedWords } from "@/features/programs/learned-words";
 import { listLibraryChoices } from "@/features/programs/library-choices";
 import { listSessionTemplateChoices } from "@/features/programs/templates";
@@ -80,20 +79,7 @@ async function Session({
     listLearnedWords(organizationId),
     listSessionTemplateChoices(organizationId, loaded.draft.discipline),
   ]);
-  const values: AthleteValues | null = athlete
-    ? {
-        firstName: athlete.firstName,
-        vmaKmh: athlete.vmaKmh,
-        hrMax: athlete.hrMax,
-        ftpWatts: athlete.ftpWatts,
-        maxes: Object.fromEntries(
-          [...athlete.maxByExercise].map(([exerciseId, max]) => [exerciseId, max.kg]),
-        ),
-        // La catégorie de l'objectif du programme, sinon celle qu'on déduit du sportif.
-        hyroxDivision: loaded.draft.goal?.hyroxDivision ?? athlete.defaultHyroxDivision,
-        sex: athlete.sex,
-      }
-    : null;
+  const values = athlete ? athleteValues(athlete, loaded.draft) : null;
 
   const position =
     orderedSessions(found.week).findIndex((session) => session.key === sessionKey) + 1;

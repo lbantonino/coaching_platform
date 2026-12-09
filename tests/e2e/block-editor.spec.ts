@@ -363,7 +363,12 @@ test("séance d'un modèle de programme", async ({ page }) => {
   await expect(page).not.toHaveURL(new RegExp(RUNNING_TEMPLATE));
   const templateUrl = page.url();
   await openFromProgram(page, "Endurance");
-  await expect(page).toHaveURL(/\/modeles\/[0-9a-f-]{36}\/seances\/[^/]+$/);
+  // Téléphone : la page de la séance ; ordinateur : la séance ouverte dans l'agenda du modèle.
+  await expect(page).toHaveURL(
+    isPhone(page)
+      ? /\/modeles\/[0-9a-f-]{36}\/seances\/[^/]+$/
+      : /\/modeles\/[0-9a-f-]{36}\?(.+&)?seance=/,
+  );
   const first = blocks(page).first();
   await first.getByRole("button", { name: /^Zone/ }).click();
   const target = page.getByRole("dialog", { name: "Cible" });

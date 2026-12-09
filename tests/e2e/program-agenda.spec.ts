@@ -41,8 +41,9 @@ async function newProgram(page: Page, project: string): Promise<string> {
 const weekRegion = (page: Page, index: number) =>
   page.getByRole("region", { name: `Semaine ${index}`, exact: true });
 const sessions = (week: Locator) => week.locator("[data-session-key]");
+// La case (pas le nom de la séance ouverte dessous, sur ordinateur).
 const tile = (week: Locator, title: string) =>
-  week.getByRole("button", { name: title, exact: true });
+  week.locator("[data-session-key]").getByRole("button", { name: title, exact: true });
 // Les titres des séances d'une semaine, dans l'ordre (le titre nomme la case, sa ligne en liste).
 const titles = (week: Locator) =>
   sessions(week).evaluateAll((nodes) =>
@@ -116,10 +117,71 @@ test("l'agenda : cases complètes, croix et Annuler, + Séance, + Semaine, semai
   await expect(tile(weekRegion(page, 1), "Fractionné court")).toBeVisible();
   await expect(sessions(weekRegion(page, 9))).toHaveCount(week8.length);
 
-  // Toucher une case ouvre la séance.
+  // Toucher une case ouvre la séance : sa page sur téléphone, sous sa semaine sur ordinateur.
   await tile(weekRegion(page, 1), "Fractionné court").click();
-  await expect(page).toHaveURL(/\/seances\/[^/?]+/);
-  await expect(page.getByRole("heading", { name: "Fractionné court", level: 2 })).toBeVisible();
+  if (phone) await expect(page).toHaveURL(/\/seances\/[^/?]+/);
+  else await expect(page).toHaveURL(/[?&]seance=/);
+  await expect(
+    page.getByRole("heading", { name: "Fractionné court", level: 2 }).filter({ visible: true }),
+  ).toBeVisible();
+});
+
+// La séance ouverte dans l'agenda (ordinateur) : sous sa semaine, ou au milieu.
+const openTitle = (scope: Page | Locator, name: string) =>
+  scope.getByRole("heading", { name, level: 2 }).filter({ visible: true });
+
+test("ordinateur : la séance s'ouvre sous sa semaine, s'enregistre, reste ouverte au rechargement", async ({
+  page,
+}, testInfo) => {
+  test.skip(testInfo.project.name === "telephone", "Sur téléphone, la séance a sa page.");
+  await newProgram(page, testInfo.project.name);
+  const week1 = weekRegion(page, 1);
+
+  // Sous sa semaine (vue de gauche à droite), sans quitter l'agenda.
+  await tile(week1, "Fractionné court").click();
+  await expect(openTitle(week1, "Fractionné court")).toBeVisible();
+  await expect(page).not.toHaveURL(/\/seances\//);
+  await expect(page).toHaveURL(/[?&]seance=/);
+
+  // Une valeur changée s'enregistre, et la case suit.
+  const saved = draftSaved(page);
+  await openTitle(week1, "Fractionné court").getByRole("button").click();
+  const field = page.getByRole("textbox", { name: "Nom de la séance" });
+  await field.fill("Fractionné 400");
+  await field.press("Enter");
+  await expect(openTitle(week1, "Fractionné 400")).toBeVisible();
+  await expect(tile(week1, "Fractionné 400")).toBeVisible();
+  await saved;
+
+  // Rechargée, la page rouvre la même séance.
+  await page.reload();
+  await expect(openTitle(weekRegion(page, 1), "Fractionné 400")).toBeVisible();
+
+  // « × » sur la case de la séance ouverte, puis « Annuler » : elle revient, avec son contenu.
+  await weekRegion(page, 1)
+    .getByRole("button", { name: "Supprimer la séance « Fractionné 400 »" })
+    .click();
+  await expect(openTitle(page, "Fractionné 400")).toHaveCount(0);
+  await page.getByRole("button", { name: "Annuler", exact: true }).click();
+  await expect(tile(weekRegion(page, 1), "Fractionné 400")).toContainText("400 m");
+  await expect(openTitle(weekRegion(page, 1), "Fractionné 400")).toBeVisible();
+
+  // Toucher la case ouverte, ou « Fermer la séance », la referme.
+  await tile(weekRegion(page, 1), "Fractionné 400").click();
+  await expect(openTitle(page, "Fractionné 400")).toHaveCount(0);
+  await expect(page).not.toHaveURL(/[?&]seance=/);
+  await tile(weekRegion(page, 1), "Endurance").click();
+  await expect(openTitle(weekRegion(page, 1), "Endurance")).toBeVisible();
+  await page.getByRole("button", { name: "Fermer la séance" }).click();
+  await expect(openTitle(page, "Endurance")).toHaveCount(0);
+
+  // Semaines à gauche : la séance s'ouvre au milieu.
+  await chooseView(page, "Semaines à gauche");
+  const middle = page.getByRole("region", { name: "Séance", exact: true });
+  await weekRegion(page, 2).locator("[data-session-key]").first().click();
+  await expect(middle.getByRole("heading", { level: 2 })).toBeVisible();
+  await expect(middle.getByRole("complementary", { name: "Bibliothèque" })).toBeVisible();
+  await expect(page).toHaveURL(/[?&]seance=/);
 });
 
 test("l'agenda en jours fixes : « + Séance » un jour choisi, 4 séances au plus par jour", async ({

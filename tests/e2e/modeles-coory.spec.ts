@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 
-import { fillAthleteName, goToCoachSection, openProgramSession } from "./helpers";
+import { draftSaved, fillAthleteName, goToCoachSection, openProgramSession } from "./helpers";
 
 // Modèles Coory (D-177, liste validée par Antonino le 14/11/2026) : les 11 modèles de programme
 // s'affichent dans l'onglet Modèles dans l'ordre de la liste ; un modèle s'ouvre pour voir son
@@ -186,18 +186,17 @@ test("D-179 : renommer une étape de course et un exercice", async ({ page }, te
     await openProgramSession(page, title);
     await expect(page.getByRole("heading", { name: title, level: 2 })).toBeVisible();
   };
-  const finish = async () => {
+  const finish = async (saved: Promise<unknown>) => {
+    await saved;
     if (phone) {
+      // Téléphone : « ← Semaine 1 » remonte jusqu'à la semaine (geste de retour cohérent, 17/11).
       await page.getByRole("button", { name: "Semaine 1", exact: true }).click();
+      await expect(page).toHaveURL(/\/[0-9a-f-]{36}(\?semaine=1)?$/);
     } else {
-      await expect(
-        page.getByText("Enregistré", { exact: true }).filter({ visible: true }),
-      ).toBeVisible();
-      await page.getByRole("button", { name: "Terminer" }).click();
+      // Ordinateur : la séance est ouverte dans l'agenda (tranche 4) ; « Fermer la séance » la referme.
+      await page.getByRole("button", { name: "Fermer la séance" }).click();
+      await expect(page).not.toHaveURL(/[?&]seance=/);
     }
-    // Téléphone : « ← Semaine 1 » remonte jusqu'à la semaine (geste de retour cohérent, 17/11) ;
-    // ordinateur : « Terminer » rouvre la semaine et la séance.
-    await expect(page).toHaveURL(phone ? /\/[0-9a-f-]{36}(\?semaine=1)?$/ : /\?semaine=1&seance=/);
   };
 
   // Running : l'étape « Endurance » devient « Footing facile » (éditeur en blocs, tranche 2 : le nom
@@ -209,9 +208,10 @@ test("D-179 : renommer une étape de course et un exercice", async ({ page }, te
   const stepName = page.getByRole("textbox", { name: "Nom de l'étape" });
   await expect(stepName).toHaveValue("Endurance");
   await stepName.fill("Footing facile");
+  const stepSaved = draftSaved(page);
   await page.getByRole("button", { name: "OK" }).click();
   await expect(blocks.getByRole("button", { name: "Footing facile", exact: true })).toBeVisible();
-  await finish();
+  await finish(stepSaved);
 
   // Musculation : « Back squat » devient « Squat arrière » (le nom ouvre le choix d'un exercice ; un
   // nom sans fiche de la Bibliothèque s'écrit dans la recherche).
@@ -220,9 +220,10 @@ test("D-179 : renommer une étape de course et un exercice", async ({ page }, te
   // Le choix d'un exercice (la bibliothèque de la séance a aussi sa recherche, tranche 3).
   const picker = page.getByRole("dialog", { name: "Changer d'exercice" });
   await picker.getByRole("searchbox").fill("Squat arrière");
+  const exerciseSaved = draftSaved(page);
   await picker.getByRole("button", { name: /Ajouter « Squat arrière » sans fiche/ }).click();
   await expect(blocks.getByRole("button", { name: "Squat arrière", exact: true })).toBeVisible();
-  await finish();
+  await finish(exerciseSaved);
 
   // Enregistré dans le brouillon : rouvertes depuis la page du programme, les séances gardent les noms.
   await page.goto(programUrl);

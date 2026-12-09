@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 
 import {
+  draftSaved,
   fillAthleteName,
   goToCoachSection,
   openProgramSession,
@@ -144,14 +145,16 @@ test("TC-03, TC-18 : un modèle Coory se lit, se duplique, et ses séances se mo
 
   // EDT-F09 (phase 4) : la séance d'un modèle « Mes modèles » s'ouvre dans l'éditeur de séance (sa
   // case dans l'agenda, tranche 4).
+  // Sur ordinateur, elle s'ouvre sous sa semaine, dans l'agenda du modèle.
   await openProgramSession(page, "Endurance");
-  await expect(page).toHaveURL(/\/modeles\/[0-9a-f-]{36}\/seances\/[^/]+$/);
+  await expect(page).toHaveURL(/\/modeles\/[0-9a-f-]{36}\?(.+&)?seance=/);
   await expect(page.getByRole("heading", { name: "Endurance", level: 2 })).toBeVisible();
   await expectNoChart(page);
+  const saved = draftSaved(page);
   await setFirstStepDuration(page, "12 min");
-  await expect(page.getByText("Enregistré", { exact: true })).toBeVisible();
-  await page.getByRole("button", { name: "Terminer" }).click();
-  await expect(page).toHaveURL(/\/modeles\/[0-9a-f-]{36}\?semaine=1&seance=/);
+  await saved;
+  await page.getByRole("button", { name: "Fermer la séance" }).click();
+  await expect(page).not.toHaveURL(/[?&]seance=/);
   await expect(
     page
       .getByText(/12 min/)

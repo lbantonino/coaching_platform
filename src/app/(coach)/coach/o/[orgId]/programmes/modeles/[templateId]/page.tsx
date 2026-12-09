@@ -4,6 +4,8 @@ import { Suspense } from "react";
 
 import { PageBody, PageHeader, PageLoading, pageMainClass } from "@/components/layout/page-header";
 import { requireOrgAccess } from "@/features/auth/guards";
+import { listLearnedWords } from "@/features/programs/learned-words";
+import { listLibraryChoices } from "@/features/programs/library-choices";
 import {
   getProgramTemplate,
   getSessionTemplate,
@@ -62,16 +64,21 @@ async function Template({
   focus: EditorMeta["focus"];
   openUse: boolean;
 }) {
-  const { membership } = await requireOrgAccess(orgId);
+  const { user, membership } = await requireOrgAccess(orgId);
   const organizationId = membership.organizationId;
   const base = `/coach/o/${organizationId}/programmes`;
   const back = { href: `${base}?onglet=modeles`, label: "Modèles" };
 
   const program = await getProgramTemplate(organizationId, templateId);
   if (program?.plan) {
-    const [sessionTemplates, wizard] = await Promise.all([
+    // Un modèle à moi : ses séances s'ouvrent dans l'agenda, avec la bibliothèque (ordinateur). Un
+    // modèle Coory se lit seulement : rien à charger pour écrire.
+    const mine = program.source === "mine";
+    const [sessionTemplates, wizard, library, learned] = await Promise.all([
       listSessionTemplateChoices(organizationId, program.plan.discipline),
       loadWizardData(organizationId),
+      mine ? listLibraryChoices(user.id, organizationId) : [],
+      mine ? listLearnedWords(organizationId) : [],
     ]);
     const useTemplate = wizard.templates.find((template) => template.id === program.id);
     // Chaque arrivée repart d'une fenêtre neuve (Next 16 garde l'état d'une page déjà visitée).
@@ -86,6 +93,7 @@ async function Template({
       templateSource: program.source,
       focus,
       sessionTemplates,
+      sessionEditor: { athlete: null, library, learned },
       returnTo: null,
       publishContext: null,
     };
