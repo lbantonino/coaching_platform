@@ -94,25 +94,25 @@ async function Program({
   // La séance s'ouvre dans l'agenda (ordinateur) : la bibliothèque et les mots appris sont chargés ici.
   const [athlete, profile, others, coachSessions, sessionTemplates, library, learned] =
     await Promise.all([
-    loadAthleteContext(supabase, organizationId, program.athleteId),
-    supabase
-      .from("athlete_profiles")
-      .select("photo_path")
-      .eq("organization_id", organizationId)
-      .eq("id", program.athleteId)
-      .maybeSingle(),
-    supabase
-      .from("programs")
-      .select("title, start_date, weeks_count")
-      .eq("organization_id", organizationId)
-      .eq("athlete_id", program.athleteId)
-      .eq("status", "published")
-      .neq("id", program.id),
-    listCoachSessionSlots(supabase, organizationId),
-    listSessionTemplateChoices(organizationId, draft.discipline),
-    listLibraryChoices(user.id, organizationId),
-    listLearnedWords(organizationId),
-  ]);
+      loadAthleteContext(supabase, organizationId, program.athleteId),
+      supabase
+        .from("athlete_profiles")
+        .select("photo_path")
+        .eq("organization_id", organizationId)
+        .eq("id", program.athleteId)
+        .maybeSingle(),
+      supabase
+        .from("programs")
+        .select("title, start_date, weeks_count")
+        .eq("organization_id", organizationId)
+        .eq("athlete_id", program.athleteId)
+        .eq("status", "published")
+        .neq("id", program.id),
+      listCoachSessionSlots(supabase, organizationId),
+      listSessionTemplateChoices(organizationId, draft.discipline),
+      listLibraryChoices(user.id, organizationId),
+      listLearnedWords(organizationId),
+    ]);
   if (!athlete) notFound();
   if (fromFiche) back.label = athlete.displayName;
 

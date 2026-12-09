@@ -202,7 +202,9 @@ export function ProgramAgenda(props: ProgramAgendaProps) {
       panel={panel}
       coachLabel={props.coachLabel}
       onOpen={(key) =>
-        toggles && openKey === key && props.onClose ? props.onClose() : props.onOpen(key, week.index)
+        toggles && openKey === key && props.onClose
+          ? props.onClose()
+          : props.onOpen(key, week.index)
       }
       onDelete={props.onDelete ? (key) => props.onDelete?.(key, week.index) : undefined}
       onSessionMenu={
