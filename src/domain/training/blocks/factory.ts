@@ -19,6 +19,7 @@ import {
 export type InsertKind =
   | "step"
   | "warmup"
+  | "cooldown"
   | "recovery"
   | "repeat"
   | "exercise"
@@ -136,6 +137,16 @@ const recoveryStep = (seconds: number): Step => ({
   measure: { type: "time", seconds },
 });
 
+// Un exercice de la bibliothèque (tranche 3) : 3 séries de 10 et 90 s de repos ; dans un superset, un
+// circuit ou un EMOM, une seule série et pas de repos (le groupe compte les tours).
+export function exerciseBlock(
+  picked: PickedExercise,
+  ctx: InsertContext,
+  inRounds: boolean,
+): Exercise {
+  return inRounds ? exercise(picked, ctx, 1, false) : exercise(picked, ctx, 3, true);
+}
+
 function exercise(picked: PickedExercise, ctx: InsertContext, sets: number, rest: boolean) {
   const pct = ctx.aims.strength === "pct" && !picked.timed;
   const set: BlockSet = {
@@ -193,6 +204,18 @@ export function makeInsert(
           role: "warmup",
           name: "Échauffement",
           measure: minutes(15),
+          ...(running ? {} : { target: zone(1) }),
+        },
+      ];
+    }
+    case "cooldown": {
+      const base = running ? runStep(ctx, minutes(10), 390, 1) : sportStep(ctx.sport);
+      return [
+        {
+          ...base,
+          role: "cooldown",
+          name: "Retour au calme",
+          measure: minutes(10),
           ...(running ? {} : { target: zone(1) }),
         },
       ];
