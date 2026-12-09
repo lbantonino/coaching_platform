@@ -371,3 +371,27 @@ describe("buildPublication d'une page blanche", () => {
     expect(publication.snapshot.discipline).toBe("hybrid");
   });
 });
+
+describe("buildPublication : fiches et repères du PDF (tranche 6)", () => {
+  const fiches = {
+    off: ["reperes"],
+    mine: [{ id: "a1", title: "Avant chaque séance", text: "- Mobilité", on: true }],
+  };
+
+  it("fige les réglages des fiches du brouillon", () => {
+    const published = buildPublication({ ...draft(), fiches }, lea());
+    expect(published.snapshot.fiches).toEqual(fiches);
+  });
+
+  it("sans réglage : toutes les fiches automatiques allumées, aucune du coach", () => {
+    const published = buildPublication(draft(), lea());
+    expect(published.snapshot.fiches).toEqual({ off: [], mine: [] });
+    expect(published.snapshot.reperes).toBeUndefined();
+  });
+
+  it("fige les repères donnés", () => {
+    const reperes = { vmaKmh: 16, ftpWatts: 250, hrMax: 192, maxes: [] };
+    const published = buildPublication(draft(), lea(), reperes);
+    expect(published.snapshot.reperes).toEqual(reperes);
+  });
+});

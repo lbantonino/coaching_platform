@@ -1,6 +1,13 @@
 import { z } from "zod";
 
 import { PROGRAM_DISCIPLINES, type ProgramDiscipline } from "./discipline";
+import {
+  EMPTY_FICHES,
+  ficheSettingsSchema,
+  publishedReperesSchema,
+  type FicheSettings,
+  type PublishedReperes,
+} from "./pdf/fiche-settings";
 import { HYROX_DIVISIONS, type HyroxDivision } from "./program-plan";
 
 // La photo d'une version publiée (program_publications.snapshot_json) : ce que le sportif et son PDF
@@ -19,6 +26,9 @@ export type PublicationSnapshot = {
     light: boolean;
     scheduling: "ordered" | "fixed" | undefined;
   }[];
+  // Les fiches du PDF et les repères figés (tranche 6) ; une version plus ancienne n'en a pas.
+  fiches: FicheSettings;
+  reperes: PublishedReperes | null;
 };
 
 const weekSchema = z.object({
@@ -41,6 +51,8 @@ const snapshotSchema = z.object({
     .optional()
     .catch(null),
   weeks: z.array(z.unknown()).optional().catch(undefined),
+  fiches: ficheSettingsSchema.optional().catch(undefined),
+  reperes: publishedReperesSchema.optional().catch(undefined),
 });
 
 export function readPublicationSnapshot(json: unknown): PublicationSnapshot {
@@ -63,5 +75,7 @@ export function readPublicationSnapshot(json: unknown): PublicationSnapshot {
           ]
         : [];
     }),
+    fiches: read?.fiches ?? EMPTY_FICHES,
+    reperes: read?.reperes ?? null,
   };
 }

@@ -19,6 +19,7 @@ import {
 } from "./scheduling";
 import type { PublishedSessionV3, SessionDraft, Weekday } from "./session-v2";
 import { settleDiscipline } from "./program-discipline";
+import { EMPTY_FICHES, type PublishedReperes } from "./pdf/fiche-settings";
 
 // Publier un brouillon (08) : règles PURES, testées par Vitest. La fonction SQL publish_program
 // enregistre ce que construit buildPublication, dans une seule transaction.
@@ -80,7 +81,12 @@ function publishedSession(session: SessionDraft, ctx: AimContext): PublishedSess
   };
 }
 
-export function buildPublication(draft: ProgramDraft, ctx: AimContext): Publication {
+// reperes : les repères du sportif figés pour la fiche « Repères » du PDF (absents sans sportif).
+export function buildPublication(
+  draft: ProgramDraft,
+  ctx: AimContext,
+  reperes?: PublishedReperes,
+): Publication {
   // Une page blanche (« other », automatique) publie la discipline de ses séances écrites (I5).
   const discipline = settleDiscipline(draft);
   const sessions: PublicationSession[] = [];
@@ -124,6 +130,9 @@ export function buildPublication(draft: ProgramDraft, ctx: AimContext): Publicat
         light: week.light,
         scheduling: week.scheduling,
       })),
+      // Le PDF de la version lit ces réglages et ces repères, jamais ceux du brouillon suivant.
+      fiches: draft.fiches ?? EMPTY_FICHES,
+      ...(reperes ? { reperes } : {}),
     },
     sessions,
   };

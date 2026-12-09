@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import { PROGRAM_DISCIPLINES } from "./discipline";
+import { ficheSettingsSchema } from "./pdf/fiche-settings";
 import { HYROX_DIVISIONS } from "./session-ids";
 import {
   MAX_SESSIONS_PER_DAY,
@@ -57,6 +58,8 @@ const planShape = {
   sessionsPerWeek: z.number().int().min(1).max(MAX_SESSIONS_PER_WEEK),
   phases: z.array(phaseSchema).max(12),
   weeks: z.array(weekSchema).min(1).max(52),
+  // Les fiches du PDF (tranche 6) : interrupteurs et fiches du coach. Absent : tout allumé.
+  fiches: ficheSettingsSchema.optional(),
 };
 
 export type PlanIssue = { path: (string | number)[]; message: string };
@@ -212,5 +215,6 @@ export function planFromDraft(draft: ProgramDraft): ProgramPlan {
       ...week,
       sessions: week.sessions.map((session) => ({ ...session, withCoach: undefined })),
     })),
+    ...(draft.fiches ? { fiches: draft.fiches } : {}),
   };
 }

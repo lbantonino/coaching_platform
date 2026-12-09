@@ -39,7 +39,7 @@ import { todayIsoInBrussels } from "@/lib/format";
 import { createClient } from "@/lib/supabase/server";
 import type { Json } from "@/lib/supabase/database.types";
 
-import { loadAthleteContext, loadDraft } from "./drafts";
+import { loadAthleteContext, loadDraft, loadReperes } from "./drafts";
 import { checkPublication } from "./publish-check";
 import {
   createProgramInputSchema,
@@ -439,7 +439,13 @@ export async function publishProgram(
     );
   }
 
-  const publication = buildPublication(draft, context);
+  let reperes: Awaited<ReturnType<typeof loadReperes>>;
+  try {
+    reperes = await loadReperes(supabase, context);
+  } catch {
+    return fail("FAILED", "La vérification n'a pas abouti. Réessaie.");
+  }
+  const publication = buildPublication(draft, context, reperes);
   const { data: number, error } = await supabase.rpc("publish_program", {
     p_program_id: programId,
     p_expected_revision: expectedRevision,

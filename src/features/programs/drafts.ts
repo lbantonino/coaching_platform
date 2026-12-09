@@ -7,6 +7,7 @@ import type { AthleteValues } from "@/domain/training/blocks/hints";
 import type { Discipline } from "@/domain/training/discipline";
 import { defaultHyroxDivision, type AthleteSex } from "@/domain/training/hyrox-official";
 import { paceToSpeedKmh } from "@/domain/training/pace";
+import { publicationReperes, type PublishedReperes } from "@/domain/training/pdf/fiche-settings";
 import {
   programDraftSchema,
   type HyroxDivision,
@@ -139,6 +140,22 @@ export function aimContext(athlete: AthleteContext, draft: ProgramDraft): AimCon
     hyroxDivision: draft.goal?.hyroxDivision ?? athlete.defaultHyroxDivision,
     sex: athlete.sex,
   };
+}
+
+// Les repères du sportif figés pour la fiche « Repères » du PDF (tranche 6) : les max reliés portent
+// le nom de leur exercice (Bibliothèque de l'organisation ou de Coory, la RLS filtre le reste).
+export async function loadReperes(
+  supabase: Supabase,
+  context: AimContext,
+): Promise<PublishedReperes> {
+  const ids = [...context.maxByExercise.keys()];
+  const names = new Map<string, string>();
+  if (ids.length > 0) {
+    const { data, error } = await supabase.from("exercises").select("id, name_fr").in("id", ids);
+    if (error) throw new Error("Lecture des exercices impossible.");
+    for (const row of data ?? []) names.set(row.id, row.name_fr);
+  }
+  return publicationReperes(context, names);
 }
 
 // Séances encadrées de l'organisation (dater une séance « avec le coach »).

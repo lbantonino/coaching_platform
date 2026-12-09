@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { EMPTY_FICHES } from "@/domain/training/pdf/fiche-settings";
 import { readPublicationSnapshot } from "@/domain/training/publication-snapshot";
 
 // La photo d'une version publiée (snapshot_json) : ce que lit le sportif (jours fixés, semaines
@@ -45,7 +46,27 @@ describe("readPublicationSnapshot", () => {
       sessionsPerWeek: null,
       goal: null,
       weeks: [],
+      fiches: EMPTY_FICHES,
+      reperes: null,
     });
     expect(readPublicationSnapshot("oups").weeks).toEqual([]);
+  });
+
+  it("les fiches et les repères figés se lisent ; une ancienne version n'en a pas", () => {
+    const fiches = { off: ["hyrox"], mine: [{ id: "a1", title: "Avant", text: "", on: true }] };
+    const reperes = { vmaKmh: 16, ftpWatts: null, hrMax: 192, maxes: [] };
+    const read = readPublicationSnapshot({ ...photo, fiches, reperes });
+    expect(read.fiches).toEqual(fiches);
+    expect(read.reperes).toEqual(reperes);
+    const old = readPublicationSnapshot(photo);
+    expect(old.fiches).toEqual(EMPTY_FICHES);
+    expect(old.reperes).toBeNull();
+  });
+
+  it("des fiches illisibles ne font pas perdre les semaines", () => {
+    const read = readPublicationSnapshot({ ...photo, fiches: { off: "x" }, reperes: 3 });
+    expect(read.fiches).toEqual(EMPTY_FICHES);
+    expect(read.reperes).toBeNull();
+    expect(read.weeks).toHaveLength(2);
   });
 });
