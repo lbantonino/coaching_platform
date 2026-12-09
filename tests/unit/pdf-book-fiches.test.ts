@@ -289,6 +289,22 @@ describe("fiches A4", () => {
     expect(charges.head).toEqual(["", "S1", "S2", "S3", "S4", "S5", "S6", "S7", "S8"]);
     expect(charges.rows.map((row) => row[0]?.text)).toEqual(["Squat", "Développé couché"]);
   });
+
+  // Relecture finale de la tranche 6 (I4) : au-delà de 12 semaines, une colonne par semaine devient
+  // illisible sur A4 ; le tableau se coupe en morceaux égaux de 12 semaines au plus.
+  it("charges en A4 sur 16 semaines : deux tableaux de 8 semaines", () => {
+    const sixteen = Array.from({ length: 16 }, (_, i) =>
+      week(i + 1, [on(force(`w${i}-b`, 60 + i * 2.5), "wed")]),
+    );
+    const pdf = pdfBook(book({ weeks: sixteen, reperes }), "a4");
+    const fiche = fichesOf(pdf.pages).find((item) => item.kind === "force")!;
+    const charges = tables(fiche).slice(1);
+    expect(charges.map((table) => table.head)).toEqual([
+      ["", "S1", "S2", "S3", "S4", "S5", "S6", "S7", "S8"],
+      ["", "S9", "S10", "S11", "S12", "S13", "S14", "S15", "S16"],
+    ]);
+    expect(charges[1]!.rows.map((row) => row[0]?.text)).toEqual(["Squat", "Développé couché"]);
+  });
 });
 
 // Relecture finale de la tranche 6 (I2) : une séance de musculation sans exercice (texte libre, séance

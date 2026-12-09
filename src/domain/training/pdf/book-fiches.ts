@@ -315,30 +315,44 @@ function forceFiche(
       kind: "kicker",
       text: `Charges semaine par semaine${source.athleteName ? "" : " (en % du max)"}`,
     });
-    blocks.push(
-      format === "a4"
-        ? {
-            kind: "table",
-            head: ["", ...source.weeks.map((week) => `S${week.index}`)],
-            rows: pct.map((exercise, i) => [
-              { text: exercise.name, strong: true },
-              ...perWeek.map((row) => ({ text: row.cells[i] ?? "–" })),
-            ]),
-          }
-        : {
-            kind: "table",
-            head: ["Semaine", ...pct.map((exercise) => exercise.name)],
-            rows: perWeek.map((row) => [
-              { text: `S${row.week.index}${row.week.light ? " (allégée)" : ""}`, strong: true },
-              ...row.cells.map((text) => ({ text })),
-            ]),
-          },
-    );
+    if (format === "a4") {
+      // Une colonne par semaine ; au-delà de 12 semaines, le tableau se coupe en morceaux égaux
+      // (relecture finale de la tranche 6, I4 : 16 semaines = 2 × 8, illisible en un seul).
+      for (const part of evenChunks(perWeek, A4_WEEKS_PER_TABLE)) {
+        blocks.push({
+          kind: "table",
+          head: ["", ...part.map((row) => `S${row.week.index}`)],
+          rows: pct.map((exercise, i) => [
+            { text: exercise.name, strong: true },
+            ...part.map((row) => ({ text: row.cells[i] ?? "–" })),
+          ]),
+        });
+      }
+    } else {
+      blocks.push({
+        kind: "table",
+        head: ["Semaine", ...pct.map((exercise) => exercise.name)],
+        rows: perWeek.map((row) => [
+          { text: `S${row.week.index}${row.week.light ? " (allégée)" : ""}`, strong: true },
+          ...row.cells.map((text) => ({ text })),
+        ]),
+      });
+    }
   }
   return {
     lead: `Musculation · ${blocksHeadline({ content: first.session.content, durationMinutes: first.session.durationMinutes })}`,
     blocks,
   };
+}
+
+// Au plus 12 semaines par tableau A4 des charges ; les morceaux ont la même taille (13 -> 7 + 6).
+const A4_WEEKS_PER_TABLE = 12;
+function evenChunks<T>(items: readonly T[], max: number): T[][] {
+  const count = Math.max(1, Math.ceil(items.length / max));
+  const size = Math.ceil(items.length / count);
+  return Array.from({ length: count }, (_, i) => items.slice(i * size, (i + 1) * size)).filter(
+    (part) => part.length > 0,
+  );
 }
 
 // --- Hyrox ----------------------------------------------------------------------
