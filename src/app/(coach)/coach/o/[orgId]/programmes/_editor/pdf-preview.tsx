@@ -17,8 +17,10 @@ const NOTES: Record<PreviewFormat, string> = {
   a4: "A4 à imprimer : chaque jour avec sa date, ses séances en dessous (côte à côte s'il y en a deux), une carte par étape, le repos dans la carte de l'exercice. La durée et les kilomètres sont à côté du titre de chaque séance. Une semaine trop chargée continue sur une feuille « (suite) », jamais au milieu d'un jour.",
 };
 
+// Le choix du format : resserré sur téléphone ; sur un écran plus étroit que 390 px, il passe sous
+// « Fiches » (min-w) plutôt que d'écraser ses icônes.
 const segment =
-  "flex h-11 items-center justify-center gap-2 rounded-[10px] px-3.5 text-[14px] leading-[normal] font-semibold whitespace-nowrap text-muted transition-[color,background-color,box-shadow,scale] duration-150 active:scale-[0.98] aria-pressed:bg-dlg-segment-active aria-pressed:text-text aria-pressed:shadow-[0_1px_3px_rgba(23,21,29,0.12)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-dlg-accent md:h-[38px]";
+  "flex h-11 items-center justify-center gap-1.5 rounded-[10px] px-2.5 text-[14px] leading-[normal] font-semibold whitespace-nowrap text-muted transition-[color,background-color,box-shadow,scale] duration-150 active:scale-[0.98] aria-pressed:bg-dlg-segment-active aria-pressed:text-text aria-pressed:shadow-[0_1px_3px_rgba(23,21,29,0.12)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-dlg-accent md:h-[38px] md:gap-2 md:px-3.5";
 
 // « Aperçu du PDF » (tranche 6, maquette v18) : le PDF tel que la publication le produira, calculé
 // depuis le brouillon enregistré (ou le modèle). Ordinateur : le fichier dans un cadre, rechargé à
@@ -61,9 +63,9 @@ export function PdfPreview({
             <button
               type="button"
               onClick={onFiches}
-              className="inline-flex h-11 items-center gap-2 rounded-[12px] bg-surface px-3.5 text-[14px] font-semibold text-text inset-ring inset-ring-field-ring transition-[scale,background-color] duration-150 hover:bg-surface-2 active:scale-[0.98] md:h-[38px] md:text-[13.5px]"
+              className="inline-flex h-11 items-center gap-2 rounded-[12px] bg-surface px-3 text-[14px] font-semibold text-text inset-ring inset-ring-field-ring transition-[scale,background-color] duration-150 hover:bg-surface-2 active:scale-[0.98] md:h-[38px] md:px-3.5 md:text-[13.5px]"
             >
-              <Files aria-hidden size={16} strokeWidth={1.9} />
+              <Files aria-hidden size={16} strokeWidth={1.9} className="shrink-0" />
               Fiches
               {/* Un compteur rectangulaire, jamais une capsule (16/11/2026). */}
               <span className="rounded-[6px] bg-surface-2 px-1.5 text-[12.5px] leading-[20px] font-semibold text-text-2 tabular-nums">
@@ -74,7 +76,7 @@ export function PdfPreview({
           <div
             role="group"
             aria-label="Format"
-            className="grid flex-1 auto-cols-fr grid-flow-col gap-1 rounded-[13px] bg-dlg-segment p-1 md:ml-auto md:flex-none"
+            className="grid min-w-[13.5rem] flex-1 auto-cols-fr grid-flow-col gap-1 rounded-[13px] bg-dlg-segment p-1 md:ml-auto md:flex-none"
           >
             <button
               type="button"
@@ -82,7 +84,7 @@ export function PdfPreview({
               onClick={() => onFormat("phone")}
               className={segment}
             >
-              <Smartphone aria-hidden size={15} strokeWidth={1.9} />
+              <Smartphone aria-hidden size={15} strokeWidth={1.9} className="shrink-0" />
               Téléphone
             </button>
             <button
@@ -91,7 +93,7 @@ export function PdfPreview({
               onClick={() => onFormat("a4")}
               className={segment}
             >
-              <Printer aria-hidden size={15} strokeWidth={1.9} />
+              <Printer aria-hidden size={15} strokeWidth={1.9} className="shrink-0" />
               A4
             </button>
           </div>

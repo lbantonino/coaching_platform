@@ -1777,14 +1777,18 @@ export function EditorHeaderActions({
   const secondary =
     "inline-flex h-8 items-center gap-1.5 rounded-[9px] bg-surface px-3.5 text-[12.5px] font-semibold text-text inset-ring inset-ring-field-ring transition-[scale,background-color] duration-150 hover:bg-surface-2 active:scale-[0.97] max-lg:hidden";
   // « Aperçu du PDF » (tranche 6) : programme, modèle, modèle Coory ; la fenêtre vit dans l'éditeur.
-  const preview = (
+  // Programme : sous 1440 px, l'icône seule (nommée), pour que le chemin de l'en-tête reste lisible à
+  // côté de « Pour qui ? », « Enregistrer comme modèle » et « Publier ».
+  const preview = (compact: boolean) => (
     <button
       type="button"
+      aria-label="Aperçu du PDF"
+      title="Aperçu du PDF"
       onClick={() => window.dispatchEvent(new CustomEvent(PREVIEW_EVENT))}
-      className={secondary}
+      className={`${secondary} ${compact ? "max-[1439px]:px-2.5" : ""}`}
     >
-      <FileText aria-hidden size={13} strokeWidth={2} />
-      Aperçu du PDF
+      <FileText aria-hidden size={13} strokeWidth={2} className="shrink-0" />
+      <span className={compact ? "max-[1439px]:sr-only" : undefined}>Aperçu du PDF</span>
     </button>
   );
   // « Utiliser » un modèle de programme (revue MVP du 13/11, C25 ; D-178 ; tranche 5) : le Départ,
@@ -1801,7 +1805,7 @@ export function EditorHeaderActions({
     return (
       <span className="flex items-center gap-2 max-lg:hidden">
         {use}
-        {preview}
+        {preview(false)}
         <button
           type="button"
           disabled={pending}
@@ -1826,7 +1830,7 @@ export function EditorHeaderActions({
     return (
       <span className="flex items-center gap-2 max-lg:hidden">
         {use}
-        {preview}
+        {preview(false)}
       </span>
     );
   if (editor.readOnly) return null;
@@ -1839,7 +1843,7 @@ export function EditorHeaderActions({
           onOpen={() => window.dispatchEvent(new CustomEvent(ATHLETE_EVENT))}
         />
       ) : null}
-      {preview}
+      {preview(true)}
       <button
         type="button"
         onClick={() => window.dispatchEvent(new CustomEvent(SAVE_TEMPLATE_EVENT))}
