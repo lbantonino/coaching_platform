@@ -7,6 +7,7 @@ import {
   SPORTS,
   disciplineOfSport,
   sportLabels,
+  type Block,
   type SessionContentV3,
   type Sport,
 } from "./schema";
@@ -39,10 +40,27 @@ export function toBlocksSession<T extends SessionBody>(session: T): T {
 }
 
 // Un modèle de séance copié dans une séance (bibliothèque, onglet « Modèles ») : ses blocs (un
-// modèle v2 est converti), avec de nouveaux identifiants à chaque copie.
-export function templateBlocks(body: SessionBody): SessionContentV3 {
+// modèle v2 est converti), avec de nouveaux identifiants à chaque copie. `into` : le sport de la
+// séance qui reçoit les blocs ; s'il diffère, chaque étape sans sport prend celui du modèle (une étape
+// sans sport suit la séance : « Sortie longue » ajoutée à une séance de musculation resterait sinon
+// « Musculation 12 km », relecture finale de la tranche 3). Un sport écrit à la main garde son nom.
+export function templateBlocks(
+  body: SessionBody,
+  into?: { sport: Sport; sportName?: string },
+): SessionContentV3 {
   const content = isBlocksContent(body.content) ? body.content : blocksOfSession(body);
-  return { ...content, items: content.items.map(reid) };
+  const items = content.items.map(reid);
+  const same = !into || (into.sport === content.sport && into.sportName === content.sportName);
+  if (same) return { ...content, items };
+  const pin = (list: Block[]): Block[] =>
+    list.map((block) => {
+      if (block.t === "group") return { ...block, items: pin(block.items) };
+      if (block.t !== "step" || block.sport) return block;
+      return content.sport === "other"
+        ? { ...block, sport: "other", name: block.name ?? content.sportName ?? "Autre sport" }
+        : { ...block, sport: content.sport };
+    });
+  return { ...content, items: pin(items) };
 }
 
 // Ancienne forme (v2) seulement : pour les écrans pas encore passés aux blocs (tranche 2).

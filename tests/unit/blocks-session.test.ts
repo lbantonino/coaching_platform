@@ -189,4 +189,42 @@ describe("templateBlocks : un modèle de séance copié dans une séance (tranch
     expect(shape(copy)).toEqual(shape(cycling));
     expect(ids(copy)).not.toContain("v1");
   });
+
+  // Relecture finale de la tranche 3 : un modèle de course ajouté à une séance de musculation (ou
+  // Hyrox, ou vélo) reste de la course ; sans cela, ses étapes prenaient le sport de la séance
+  // (« Musculation 12 km à 5:30 /km »).
+  it("ajouté à une séance d'un autre sport, ses étapes gardent leur sport", () => {
+    const body = runningSession() as SessionDraft;
+    for (const sport of ["strength", "hyrox", "cycling"] as const) {
+      const copy = templateBlocks(body, { sport });
+      const steps: { sport?: string }[] = [];
+      const walk = (items: SessionContentV3["items"]) =>
+        items.forEach((block) => {
+          if (block.t === "step") steps.push(block);
+          if (block.t === "group") walk(block.items);
+        });
+      walk(copy.items);
+      expect(steps.length).toBeGreaterThan(0);
+      expect(steps.every((step) => step.sport === "running")).toBe(true);
+      const lines = blockLines({ ...copy, sport }).map((line) => JSON.stringify(line));
+      expect(lines.join(" ")).not.toMatch(/Musculation|Hyrox|Vélo/);
+    }
+  });
+
+  it("ajouté à une séance du même sport, rien ne change", () => {
+    const body = runningSession() as SessionDraft;
+    expect(shape(templateBlocks(body, { sport: "running" }))).toEqual(shape(templateBlocks(body)));
+  });
+
+  it("un modèle d'un sport écrit à la main garde son nom", () => {
+    const padel: SessionContentV3 = {
+      format: "blocks",
+      sport: "other",
+      sportName: "Padel",
+      items: [{ id: "p1", t: "step", role: "work", measure: { type: "time", seconds: 3600 } }],
+    };
+    const body = { ...(runningSession() as SessionDraft), content: padel };
+    const copy = templateBlocks(body, { sport: "running" });
+    expect(copy.items[0]).toMatchObject({ t: "step", sport: "other", name: "Padel" });
+  });
 });

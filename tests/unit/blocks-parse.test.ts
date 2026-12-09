@@ -234,6 +234,38 @@ describe("parseLine : ce qui n'est pas compris", () => {
     }
   });
 
+  // Relecture finale de la tranche 3 : plus de 20 séries n'est jamais coupé à 20 ; la ligne reste en
+  // texte, comme toute valeur hors des bornes.
+  it("plus de 20 séries : texte libre, jamais 20 séries devinées", () => {
+    for (const line of ["pompes 25x10", "squat 30x5 80 kg"]) {
+      const result = one(line, strength);
+      expect(result.items).toEqual([expect.objectContaining({ t: "text", lines: [line] })]);
+    }
+  });
+
+  // Relecture finale de la tranche 3 : un conseil avec un nombre, ou qui commence par un mot connu,
+  // n'est pas une étape ni un exercice.
+  it("un conseil reste en texte, même avec un nombre ou un mot connu", () => {
+    for (const line of [
+      "Bois 2 litres d'eau",
+      "Dors 8 heures",
+      "Mange 3 h avant",
+      "Push fort sur la fin",
+      "Marche si douleur au genou",
+    ]) {
+      const result = one(line, running);
+      expect(result.items).toEqual([expect.objectContaining({ t: "text", lines: [line] })]);
+    }
+  });
+
+  it("une étape ou un exercice court reste lu (pas de texte par erreur)", () => {
+    expect(one("Gainage 3x30s", running).items[0]?.t).toBe("exercise");
+    expect(one("Pompes 20", strength).items[0]?.t).toBe("exercise");
+    expect(one("Marche 20 min", running).items[0]?.t).toBe("step");
+    expect(one("Sled push 50 m", hyrox).items[0]?.t).toBe("step");
+    expect(one("Footing 40 min", running).items[0]?.t).toBe("step");
+  });
+
   it("une ligne vide ne donne rien", () => {
     expect(one("   ").items).toEqual([]);
   });

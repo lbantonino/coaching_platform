@@ -393,6 +393,8 @@ type Found = {
   dur?: number | null;
 };
 
+const AMOUNT = "\u0001";
+
 // Une étape seule : « 15' Z2 », « squat 4x8 70% r90s », « sled push 4x12,5 m », « vélo 1h Z2 ».
 function parseStep(p: string, c: Ctx): MBlock[] | null {
   let s = " " + p + " ";
@@ -400,7 +402,8 @@ function parseStep(p: string, c: Ctx): MBlock[] | null {
   const take = (re: RegExp, fn: (...m: string[]) => void) => {
     s = s.replace(re, (...m: unknown[]) => {
       fn(...(m.map((x) => (typeof x === "string" ? x : "")) as string[]));
-      return " ";
+      // Une marque à la place de la quantité lue : on sait ensuite si le nom l'entoure.
+      return ` ${AMOUNT} `;
     });
   };
   const pace = (_m: string, a: string, b: string, d?: string, e?: string) => {
@@ -512,7 +515,7 @@ function parseStep(p: string, c: Ctx): MBlock[] | null {
     parseFloat(x.replace(",", ".")),
   );
   const words = s
-    .replace(/[@:,;()=]/g, " ")
+    .replace(/[@:,;()=\u0001]/g, " ")
     .split(/\s+/)
     .filter(Boolean);
   const bare = words.filter((w) => /^\d+$/.test(w)).map(Number);
@@ -526,6 +529,22 @@ function parseStep(p: string, c: Ctx): MBlock[] | null {
   while (extraWords.length && isStop(extraWords[0]!)) extraWords.shift();
   const extra = original(extraWords);
   const strengthCtx = c.discipline === "strength" || ROUND_FORMATS.has(c.inGroup ?? "");
+  // Des mots avant ET après une quantité (« Bois 2 litres d'eau », « Mange 3 h avant ») : une phrase,
+  // pas « Nom quantité » (relecture finale de la tranche 3).
+  let named = false;
+  let between = false;
+  let wrapped = false;
+  for (const token of s
+    .replace(/[@:,;()=]/g, " ")
+    .split(/\s+/)
+    .filter(Boolean)) {
+    if (token === AMOUNT || /^\d/.test(token)) {
+      if (named) between = true;
+    } else if (!isStop(token)) {
+      if (between) wrapped = true;
+      named = true;
+    }
+  }
   const hasSets = f.sets !== undefined || !!f.repsList;
   const dist = f.dist ?? null;
   const dur = f.dur ?? null;
@@ -539,6 +558,22 @@ function parseStep(p: string, c: Ctx): MBlock[] | null {
   let name: string;
   let role: MStep["role"] = null;
   let ask = false;
+  // Un mot connu suivi d'une phrase, sans aucune quantité (« Marche si douleur au genou », « Push
+  // fort sur la fin ») : un conseil, pas une étape.
+  const noAmount =
+    dur === null &&
+    dist === null &&
+    !hasSets &&
+    f.hold === undefined &&
+    !bare.length &&
+    !f.load &&
+    !f.target &&
+    !f.pct &&
+    !f.effort &&
+    !f.named &&
+    !f.rest &&
+    !f.official;
+  if (found && noAmount && extraWords.length >= 2) return null;
   if (found && found.entry.kind !== "ex") {
     kind = found.entry.kind;
     name = found.entry.name;
@@ -570,6 +605,7 @@ function parseStep(p: string, c: Ctx): MBlock[] | null {
       }
     } else return null;
   } else {
+    if (wrapped && !strengthCtx) return null;
     name = cap(original(nameWords));
     const countOnly = bare.length > 0 && dur === null && dist === null;
     if (hasSets || f.load || f.tempo || countOnly || strengthCtx) kind = "ex";
@@ -1110,7 +1146,7 @@ function exerciseV3(m: MStep, out: Out, inRounds: boolean): Exercise {
           : target?.type === "rir"
             ? { rir: target.value }
             : {};
-  const sets: BlockSet[] = Array.from({ length: Math.min(count, 20) }, (_, i) => ({
+  const sets: BlockSet[] = Array.from({ length: count }, (_, i) => ({
     type: "normal" as const,
     ...quantity(m, i),
     ...load,

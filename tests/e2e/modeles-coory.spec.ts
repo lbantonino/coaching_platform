@@ -234,8 +234,10 @@ test("D-179 : renommer une étape de course et un exercice", async ({ page }, te
   // nom sans fiche de la Bibliothèque s'écrit dans la recherche).
   await openSession("Force · Full body A");
   await blocks.getByRole("button", { name: "Back squat", exact: true }).first().click();
-  await page.getByRole("searchbox").fill("Squat arrière");
-  await page.getByRole("button", { name: /Ajouter « Squat arrière » sans fiche/ }).click();
+  // Le choix d'un exercice (la bibliothèque de la séance a aussi sa recherche, tranche 3).
+  const picker = page.getByRole("dialog", { name: "Changer d'exercice" });
+  await picker.getByRole("searchbox").fill("Squat arrière");
+  await picker.getByRole("button", { name: /Ajouter « Squat arrière » sans fiche/ }).click();
   await expect(blocks.getByRole("button", { name: "Squat arrière", exact: true })).toBeVisible();
   await finish();
 

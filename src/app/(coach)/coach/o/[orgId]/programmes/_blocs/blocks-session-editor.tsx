@@ -218,7 +218,11 @@ export function BlocksSessionEditor({ meta }: { meta: BlocksSessionMeta }) {
     const choice = meta.templates.find((template) => template.id === id);
     if (!choice) return;
     const before = session;
-    const fromTemplate = templateBlocks(choice.body);
+    // Ajoutés à une séance remplie, les blocs gardent le sport du modèle.
+    const fromTemplate = templateBlocks(
+      choice.body,
+      session.content.items.length === 0 ? undefined : session.content,
+    );
     if (session.content.items.length === 0) {
       setSession((current) => ({
         ...current,
