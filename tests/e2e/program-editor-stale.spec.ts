@@ -5,6 +5,7 @@ import {
   goToCoachSection,
   openProgramSession,
   setFirstStepDuration,
+  startProgram,
 } from "./helpers";
 
 // Bug du 19/11 (TC-02 instable sur téléphone) : l'éditeur de séance enregistre le brouillon, puis le
@@ -14,7 +15,6 @@ import {
 // enregistré »), puis effacé sans rien dire à l'arrivée de la version à jour. Ici, ce rechargement est
 // volontairement ralenti de 3 s : la séance ajoutée doit attendre la version à jour, s'y ajouter et
 // s'ouvrir, et la modification faite dans l'éditeur de séance doit rester.
-const ORG = "0a000000-0000-4000-8000-0000000000a1";
 // Modèle Coory « Préparation 10 km » (graine de développement).
 const TEMPLATE = "7a000000-0000-4000-8000-000000000002";
 
@@ -45,12 +45,8 @@ test("retour de l'éditeur de séance : un ajout fait avant la relecture du brou
   await expect(page.getByRole("heading", { name: athlete, level: 1 })).toBeVisible();
   const athleteId = new URL(page.url()).pathname.split("/").pop() ?? "";
 
-  await page.goto(`/coach/o/${ORG}/programmes/nouveau?sportif=${athleteId}&modele=${TEMPLATE}`);
-  await page.getByLabel("Titre du programme").fill(`Relecture 10 km ${suffix}`);
-  for (let step = 1; step < 4; step += 1) {
-    await page.getByRole("button", { name: "Continuer" }).click();
-  }
-  await page.getByRole("button", { name: "Créer le brouillon" }).click();
+  // Départ (tranche 5) : le modèle choisi, ses réglages ; « Commencer ».
+  await startProgram(page, { athleteId, template: TEMPLATE });
   await expect(page).toHaveURL(/\/programmes\/[0-9a-f-]{36}$/);
   const programPath = new URL(page.url()).pathname;
 

@@ -1,12 +1,11 @@
 import { expect, test, type Page } from "@playwright/test";
 
-import { fillAthleteName, goToCoachSection, menuEntry } from "./helpers";
+import { fillAthleteName, goToCoachSection, menuEntry, startProgram } from "./helpers";
 
 // « ⋯ » d'un exercice (D-187, test sur iPhone du 15/11/2026). Depuis la tranche 2 du programme en
 // blocs, Dupliquer et Supprimer se font dans l'éditeur en blocs : la copie suit l'original, les totaux
 // de la séance suivent. Brouillon créé depuis le modèle Coory « Développer sa force » pour un sportif
 // de test (nettoyé en fin de suite).
-const ORG = "0a000000-0000-4000-8000-0000000000a1";
 const FORCE = "7a000000-0000-4000-8000-000000000108";
 
 async function login(page: Page) {
@@ -29,12 +28,8 @@ test("« ⋯ » d'un exercice dans l'éditeur en blocs : Dupliquer, puis Supprim
   await expect(page.getByRole("heading", { name: `Cartes ${suffix}`, level: 1 })).toBeVisible();
   const athleteId = new URL(page.url()).pathname.split("/").pop() ?? "";
 
-  await page.goto(`/coach/o/${ORG}/programmes/nouveau?sportif=${athleteId}&modele=${FORCE}`);
-  await page.getByLabel("Titre du programme").fill(`Force ${suffix}`);
-  for (let step = 1; step < 4; step += 1) {
-    await page.getByRole("button", { name: "Continuer" }).click();
-  }
-  await page.getByRole("button", { name: "Créer le brouillon" }).click();
+  // Départ (tranche 5) : le modèle choisi, ses réglages ; « Commencer ».
+  await startProgram(page, { athleteId, template: FORCE });
   await expect(page).toHaveURL(/\/programmes\/[0-9a-f-]{36}$/);
   // La première séance de la semaine 1, depuis sa case de l'agenda (tranche 4 : le détail de la
   // séance choisie, qui se lisait seulement, n'existe plus).

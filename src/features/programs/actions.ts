@@ -6,9 +6,14 @@ import { randomUUID } from "node:crypto";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 
-import { chosenDiscipline, type Discipline } from "@/domain/training/discipline";
+import {
+  chosenDiscipline,
+  type Discipline,
+  type ProgramDiscipline,
+} from "@/domain/training/discipline";
+import { programSport, startWeeks } from "@/domain/training/plan-edit";
 import { settleDiscipline } from "@/domain/training/program-discipline";
-import type { ProgramGoal } from "@/domain/training/program-plan";
+import type { AimDefaults, ProgramGoal } from "@/domain/training/program-plan";
 import {
   planFromDraft,
   programDraftSchema,
@@ -18,7 +23,7 @@ import {
   type Week,
 } from "@/domain/training/program-plan";
 import { buildPublication } from "@/domain/training/program-publication";
-import { copyStartDate } from "@/domain/training/program-status";
+import { copyStartDate, nextMonday } from "@/domain/training/program-status";
 import { resizePlan, sessionsPerWeekFor } from "@/domain/training/program-upgrade";
 import { MAX_SESSIONS_PER_WEEK, sessionBodySchema } from "@/domain/training/session-v2";
 import { setAthletesStatus } from "@/features/athletes/actions";
@@ -32,8 +37,15 @@ import type { Json } from "@/lib/supabase/database.types";
 
 import { loadAthleteContext, loadDraft } from "./drafts";
 import { checkPublication } from "./publish-check";
-import { createProgramInputSchema, templateKindSchema, type CreateProgramInput } from "./schemas";
+import {
+  createProgramInputSchema,
+  startProgramInputSchema,
+  templateKindSchema,
+  type CreateProgramInput,
+  type StartProgramInput,
+} from "./schemas";
 import { learnWordSchema } from "./learned-word-schema";
+import { aimFor } from "./template-use";
 import { getProgramTemplate, getSessionTemplate } from "./templates";
 
 // Actions des programmes (D-155). Chaque action revérifie l'identité, l'organisation et la propriété
@@ -217,39 +229,130 @@ export async function createProgram(
 }
 
 // ---------------------------------------------------------------------------
-// Créer un programme pour un NOUVEAU sportif (demande d'Antonino du 24/11/2026) : le nom tapé dans la
-// liste de l'assistant (ou de « Utiliser ce modèle ») devient une fiche « à compléter », créée seulement
-// maintenant, avec le programme. Le programme est vérifié AVANT la fiche ; s'il échoue quand même, la
-// fiche est archivée (elle quitte les listes ; aucune suppression n'existe).
+// Départ (tranche 5, maquette v18) : « Commencer » crée le brouillon (ou le modèle de programme) et
+// renvoie l'adresse de l'éditeur. Programme : titre « Nouveau programme » (ou celui de sa source),
+// début au prochain lundi, discipline de la source ou « other ». Modèle : titre « Nouveau modèle » (ou
+// celui de sa source), sans sportif ni date. Les semaines : startWeeks (plan-edit).
 // ---------------------------------------------------------------------------
-const PENDING_ATHLETE = "00000000-0000-4000-8000-000000000000";
-
-export async function createProgramForNewAthlete(
+export async function startProgram(
   organizationId: string,
-  name: string,
-  input: Omit<CreateProgramInput, "athleteId">,
-): Promise<ActionResult<{ programId: string; athleteId: string }>> {
+  input: StartProgramInput,
+): Promise<ActionResult<{ href: string }>> {
   const { user, membership } = await requireOrgAccess(organizationId);
+  const parsed = startProgramInputSchema.safeParse(input, fr);
+  if (!parsed.success) return invalid(parsed.error);
+  const values = parsed.data;
   const orgId = membership.organizationId;
-  const named = quickAthleteName(String(name ?? ""));
-  if (!named.ok) return fail("INVALID", named.error, [named.error]);
-  const checked = createProgramInputSchema.safeParse({ ...input, athleteId: PENDING_ATHLETE }, fr);
-  if (!checked.success) return invalid(checked.error);
+  const supabase = await createClient();
 
-  const created = await insertAthlete(
-    orgId,
-    user.id,
-    minimalAthleteValues(named.firstName, named.lastName),
+  // Un modèle n'a pas de sportif : celui de l'adresse est ignoré.
+  const athleteId = values.asTemplate ? null : values.athleteId;
+  const athlete = athleteId ? await loadAthleteContext(supabase, orgId, athleteId) : null;
+  if (athleteId && !athlete) return fail("NOT_FOUND", "Sportif introuvable.");
+  const aims = {
+    vmaKmh: athlete?.vmaKmh ?? null,
+    hrMax: athlete?.hrMax ?? null,
+    ftpWatts: athlete?.ftpWatts ?? null,
+  };
+
+  let source: (Pick<ProgramDraft, "weeks" | "phases"> & { sessionsPerWeek: number }) | null = null;
+  let title = values.asTemplate ? "Nouveau modèle" : "Nouveau programme";
+  let discipline: ProgramDiscipline = "other";
+  let aimDefaults: AimDefaults = aimFor(
+    athlete ? { hasLinkedMaxes: athlete.maxByExercise.size > 0 } : undefined,
   );
-  if (!created.ok) return fail("INVALID", created.error, [created.error]);
-
-  const program = await createProgram(orgId, { ...checked.data, athleteId: created.id });
-  if (!program.ok) {
-    await setAthletesStatus(orgId, [created.id], "archived");
-    return program;
+  let sourceTemplate: { id: string; version: number } | null = null;
+  if (values.start.kind === "template") {
+    const template = await getProgramTemplate(orgId, values.start.templateId);
+    if (!template?.plan) return fail("NOT_FOUND", "Modèle introuvable.");
+    source = {
+      // Ses séances adaptées au sportif ; les semaines en plus sont ajoutées par startWeeks.
+      ...resizePlan(template.plan, Math.min(values.weeksCount, template.plan.weeks.length), aims),
+      sessionsPerWeek: template.plan.sessionsPerWeek,
+    };
+    title = template.title;
+    discipline = template.plan.discipline;
+    aimDefaults = template.plan.aimDefaults;
+    sourceTemplate = { id: template.id, version: template.version };
+  } else if (values.start.kind === "copy") {
+    const copied = await loadDraft(supabase, orgId, values.start.programId);
+    if (!copied?.draft || !athleteId || copied.program.athleteId !== athleteId) {
+      return fail("NOT_FOUND", "Programme à copier introuvable.");
+    }
+    source = {
+      ...resizePlan(copied.draft, Math.min(values.weeksCount, copied.draft.weeks.length), aims),
+      sessionsPerWeek: copied.draft.sessionsPerWeek,
+    };
+    title = copied.draft.title;
+    discipline = copied.draft.discipline;
+    aimDefaults = copied.draft.aimDefaults;
   }
-  revalidatePath(`/coach/o/${orgId}/sportifs`, "layout");
-  return { ok: true, programId: program.programId, athleteId: created.id };
+
+  const { weeks, phases } = startWeeks(
+    {
+      scheduling: values.scheduling,
+      sessionsPerWeek: values.sessionsPerWeek,
+      weeksCount: values.weeksCount,
+      sport: programSport(discipline),
+    },
+    source,
+  );
+  const plan = {
+    schemaVersion: 2 as const,
+    title,
+    discipline,
+    aimDefaults,
+    sessionsPerWeek: values.sessionsPerWeek,
+    phases,
+    weeks,
+  };
+
+  if (values.asTemplate) {
+    const checked = programPlanSchema.safeParse(plan, fr);
+    if (!checked.success) return invalid(checked.error);
+    const { data, error } = await supabase
+      .from("program_templates")
+      .insert({
+        organization_id: orgId,
+        origin: "coach",
+        title: checked.data.title,
+        discipline: checked.data.discipline,
+        weeks_count: checked.data.weeks.length,
+        sessions_per_week: checked.data.sessionsPerWeek,
+        content_json: toJson(checked.data),
+        created_by: user.id,
+      })
+      .select("id")
+      .single();
+    if (error || !data) return fail("FAILED", "Le modèle n'a pas pu être créé. Réessaie.");
+    revalidateProgram(orgId);
+    return { ok: true, href: `${programsPath(orgId)}/modeles/${data.id}` };
+  }
+
+  const draft = programDraftSchema.safeParse(
+    { ...plan, startDate: nextMonday(todayIsoInBrussels()) },
+    fr,
+  );
+  if (!draft.success) return invalid(draft.error);
+  const { data: programId, error } = await supabase.rpc("create_program", {
+    p_organization_id: orgId,
+    // null accepté par la fonction depuis la tranche 5 (le type généré ne le dit pas).
+    p_athlete_id: athleteId as string,
+    p_title: draft.data.title,
+    p_discipline: draft.data.discipline,
+    p_start_date: draft.data.startDate,
+    p_weeks_count: draft.data.weeks.length,
+    p_draft: draft.data as unknown as Json,
+    ...(sourceTemplate
+      ? {
+          p_source_template_id: sourceTemplate.id,
+          p_source_template_version: sourceTemplate.version,
+        }
+      : {}),
+  });
+  if (error || !programId) return fromDatabase(error);
+  revalidateProgram(orgId, athleteId);
+  return { ok: true, href: `${programsPath(orgId)}/${programId}` };
 }
 
 // ---------------------------------------------------------------------------
@@ -385,7 +488,7 @@ export async function setProgramAthlete(
 }
 
 // Le nom tapé dans « Pour qui ? » devient une fiche « à compléter », puis le sportif du programme ;
-// si la pose échoue, la fiche est archivée (comme createProgramForNewAthlete).
+// si la pose échoue, la fiche est archivée.
 export async function setProgramNewAthlete(
   organizationId: string,
   programId: string,
@@ -873,58 +976,6 @@ export async function archiveTemplate(
   if (!data?.length) return fail("NOT_FOUND", "Modèle introuvable.");
   revalidateProgram(orgId);
   return { ok: true };
-}
-
-// ---------------------------------------------------------------------------
-// Assistant (02), étape 4 : l'aperçu du point de départ, une grille semaines × séances où chaque case
-// prend la couleur de la discipline de la séance reprise (vide = « à remplir »). Un plan de
-// remplissage, pas un graphique de séance (spécification de l'étape 4).
-// ---------------------------------------------------------------------------
-const previewInputSchema = z.object({
-  start: z.discriminatedUnion("kind", [
-    z.object({ kind: z.literal("blank") }),
-    z.object({ kind: z.literal("copy"), programId: z.uuid() }),
-    z.object({ kind: z.literal("template"), templateId: z.uuid() }),
-  ]),
-  weeksCount: z.number().int().min(1).max(52),
-  sessionsPerWeek: z.number().int().min(1).max(MAX_SESSIONS_PER_WEEK),
-});
-
-export type StartPreview = { weeks: (Discipline | null)[][]; filled: number };
-
-export async function previewStart(
-  organizationId: string,
-  input: z.input<typeof previewInputSchema>,
-): Promise<ActionResult<StartPreview>> {
-  const { membership } = await requireOrgAccess(organizationId);
-  const parsed = previewInputSchema.safeParse(input, fr);
-  if (!parsed.success) return invalid(parsed.error);
-  const { start, weeksCount, sessionsPerWeek } = parsed.data;
-  const orgId = membership.organizationId;
-
-  let source: Week[] = [];
-  if (start.kind === "copy") {
-    const supabase = await createClient();
-    const loaded = await loadDraft(supabase, orgId, start.programId);
-    if (!loaded?.draft) return fail("NOT_FOUND", "Programme introuvable.");
-    source = loaded.draft.weeks;
-  } else if (start.kind === "template") {
-    const template = await getProgramTemplate(orgId, start.templateId);
-    if (!template?.plan) return fail("NOT_FOUND", "Modèle introuvable.");
-    source = template.plan.weeks;
-  }
-
-  let filled = 0;
-  const weeks = Array.from({ length: weeksCount }, (_, i) => {
-    const sessions = source[i]?.sessions ?? [];
-    const cells: (Discipline | null)[] = sessions.map((session) =>
-      sessionDiscipline(session.content),
-    );
-    filled += cells.length;
-    while (cells.length < sessionsPerWeek) cells.push(null);
-    return cells;
-  });
-  return { ok: true, weeks, filled };
 }
 
 // ---------------------------------------------------------------------------

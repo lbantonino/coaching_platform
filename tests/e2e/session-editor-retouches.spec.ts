@@ -1,12 +1,11 @@
 import { expect, test, type Page, type TestInfo } from "@playwright/test";
 
-import { fillAthleteName, goToCoachSection, openProgramSession } from "./helpers";
+import { fillAthleteName, goToCoachSection, openProgramSession, startProgram } from "./helpers";
 
 // Retouches de l'éditeur de séance demandées par Antonino le 24/11/2026 : renommer la séance en
 // cliquant sur son nom, le bouton qui valide toujours visible, « Terminer » aussi sur téléphone.
 // Éditeur en blocs depuis la tranche 2 : une valeur s'écrit dans sa fiche, validée par « OK ».
 // Chaque test crée son sportif et son brouillon (retirés en fin de suite).
-const ORG = "0a000000-0000-4000-8000-0000000000a1";
 // Modèle « Bloc force 4 semaines » (Mes modèles du coach A, graine de développement).
 const STRENGTH_TEMPLATE = "7a000000-0000-4000-8000-000000000011";
 
@@ -30,13 +29,8 @@ async function openForceA(page: Page, testInfo: TestInfo) {
   await page.getByRole("button", { name: "Enregistrer le sportif" }).click();
   await expect(page.getByRole("heading", { name: athlete, level: 1 })).toBeVisible();
   const athleteId = new URL(page.url()).pathname.split("/").pop() ?? "";
-  await page.goto(
-    `/coach/o/${ORG}/programmes/nouveau?sportif=${athleteId}&modele=${STRENGTH_TEMPLATE}`,
-  );
-  for (let step = 1; step < 4; step += 1) {
-    await page.getByRole("button", { name: "Continuer" }).click();
-  }
-  await page.getByRole("button", { name: "Créer le brouillon" }).click();
+  // Départ (tranche 5) : le modèle choisi, ses réglages ; « Commencer ».
+  await startProgram(page, { athleteId, template: STRENGTH_TEMPLATE });
   await expect(page).toHaveURL(/\/programmes\/[0-9a-f-]{36}$/);
   await openProgramSession(page, "Force A");
   await expect(title(page, "Force A")).toBeVisible();

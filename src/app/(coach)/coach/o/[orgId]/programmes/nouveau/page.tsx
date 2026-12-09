@@ -2,27 +2,27 @@ import type { Metadata } from "next";
 import { Suspense } from "react";
 
 import { PageBody, PageHeader, PageLoading, pageMainClass } from "@/components/layout/page-header";
+import { getAthlete } from "@/features/athletes/queries";
 import { requireOrgAccess } from "@/features/auth/guards";
-import { loadWizardData, nextMonday } from "@/features/programs/wizard";
-import { todayIsoInBrussels } from "@/lib/format";
+import { loadStartCopies, loadStartTemplates, startInitial } from "@/features/programs/start";
 
-import { ProgramWizard } from "./program-wizard";
+import { StartForm } from "./start-form";
 
 export const metadata: Metadata = {
   title: "Nouveau programme",
 };
 
-// Assistant « Créer un programme » (maquette 02, WIZ-01 à 05, D-157) : 4 étapes, puis le brouillon
-// s'ouvre dans l'éditeur. Adresses : ?sportif=<id> (sportif pré-choisi, modifiable ; depuis la fiche
-// d'un sportif, l'assistant a sa propre page, sportifs/<id>/nouveau-programme, D-163), ?modele=<id> (« Utiliser » un modèle : étape 4 « Partir d'un modèle »), ?modele=nouveau
-// (« Nouveau modèle » : l'assistant sans sportif ni dates, [P] accepté).
+// Départ (tranche 5, maquette v18) : remplace l'assistant en 4 étapes. Adresses : ?sportif=<id> (le
+// programme est pour lui : « Pour Prénom » ; sinon il se choisit au moment de publier), ?modele=<id>
+// (« Utiliser ce modèle » : le modèle est choisi, avec son rythme et son organisation), ?type=modele
+// (« Nouveau modèle de programme » : sans sportif ni date), ?depart=copie (avec ?sportif : son
+// dernier programme publié est choisi). Ancienne adresse ?modele=nouveau = ?type=modele.
 export default function NewProgramPage({
   params,
   searchParams,
 }: PageProps<"/coach/o/[orgId]/programmes/nouveau">) {
   return (
-    // Ordinateur : l'assistant tient dans l'écran (comme la maquette), son contenu défile à l'intérieur.
-    <main className={`${pageMainClass} lg:h-dvh lg:flex-none`}>
+    <main className={pageMainClass}>
       <Suspense fallback={<PageLoading />}>
         {Promise.all([params, searchParams]).then(([{ orgId }, query]) => (
           <NewProgram orgId={orgId} query={query} />
@@ -42,40 +42,46 @@ async function NewProgram({
   const { membership } = await requireOrgAccess(orgId);
   const organizationId = membership.organizationId;
   const base = `/coach/o/${organizationId}/programmes`;
-  const data = await loadWizardData(organizationId);
-  const templateMode = query.modele === "nouveau";
-  const templateId =
-    typeof query.modele === "string" && data.templates.some((t) => t.id === query.modele)
-      ? query.modele
+  const asTemplate = query.type === "modele" || query.modele === "nouveau";
+  const found =
+    !asTemplate && typeof query.sportif === "string"
+      ? await getAthlete(organizationId, query.sportif)
       : null;
-  const athleteId =
-    typeof query.sportif === "string" && data.athletes.some((a) => a.id === query.sportif)
-      ? query.sportif
-      : null;
+  // Un sportif archivé ne reçoit pas de nouveau programme : le Départ continue sans lui.
+  const athlete = found && found.status !== "archived" ? found : null;
+  const [templates, copies] = await Promise.all([
+    loadStartTemplates(organizationId),
+    athlete ? loadStartCopies(organizationId, athlete.id) : Promise.resolve([]),
+  ]);
+  const options = [...copies, ...templates];
+  const initial = startInitial(options, {
+    templateId: typeof query.modele === "string" ? query.modele : null,
+    copy: query.depart === "copie",
+  });
 
-  // Chaque arrivée sur l'assistant repart de zéro (D-178) : Next 16 garde l'état d'une page déjà
-  // visitée (Cache Components) ; sans cette clé, « Utiliser » un 2e modèle rouvrait l'assistant du 1er
-  // à l'étape et avec la discipline laissées. Un retour arrière, lui, garde la saisie (même rendu).
+  // Chaque arrivée sur le Départ repart de zéro (D-178) : Next 16 garde l'état d'une page déjà
+  // visitée ; sans cette clé, « Utiliser » un 2e modèle rouvrait le Départ avec le 1er.
   const visit = crypto.randomUUID();
 
   return (
     <>
       <PageHeader
-        title={templateMode ? "Nouveau modèle" : "Nouveau programme"}
-        back={{ href: templateMode ? `${base}?onglet=modeles` : base, label: "Programmes" }}
+        title={asTemplate ? "Nouveau modèle de programme" : "Nouveau programme"}
+        back={
+          asTemplate
+            ? { href: `${base}?onglet=modeles`, label: "Modèles de programme" }
+            : { href: base, label: "Mes programmes" }
+        }
         visibleTitle={false}
       />
-      <PageBody fill>
-        <ProgramWizard
+      <PageBody>
+        <StartForm
           key={visit}
           organizationId={organizationId}
-          base={base}
-          data={data}
-          templateMode={templateMode}
-          initialAthleteId={athleteId}
-          initialTemplateId={templateId}
-          initialCopy={query.depart === "copie"}
-          defaultStartDate={nextMonday(todayIsoInBrussels())}
+          asTemplate={asTemplate}
+          athlete={athlete ? { id: athlete.id, firstName: athlete.firstName } : null}
+          options={options}
+          initial={initial}
         />
       </PageBody>
     </>

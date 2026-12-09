@@ -12,7 +12,7 @@ import { formatDayMonth } from "@/lib/format";
 // Cartes de la page Programmes (maquette 01, PRG-01 / 02 / 05 / 06, D-157) ; la carte d'un programme est
 // aussi celle de l'onglet Programme de la fiche d'un sportif (15/11/2026 : une seule carte). Rayon 20, fond de carte ;
 // ordinateur 18 px de marge et 12 d'écart, téléphone 16 et 10. Toute la carte ouvre le programme (un
-// lien étendu sous le titre) ; « Utiliser » reste un lien à part.
+// lien étendu sous le titre) ; « Utiliser ce modèle » reste un lien à part.
 
 const pillBase =
   "inline-flex h-6 shrink-0 items-center rounded-[6px] px-[9px] text-[11.5px] leading-[normal] font-semibold whitespace-nowrap";
@@ -202,7 +202,7 @@ export function TemplateCard({
             href={useHref}
             className="tap-44 relative z-10 inline-flex h-[30px] shrink-0 items-center rounded-[9px] bg-surface px-3 text-[12.5px] font-semibold text-text inset-ring inset-ring-field-ring transition-[scale,background-color] duration-150 hover:bg-surface-2 active:scale-[0.97]"
           >
-            Utiliser
+            Utiliser ce modèle
           </Link>
         ) : null}
       </div>

@@ -152,9 +152,11 @@ test("le menu « Créer » mène aux vraies créations : séance, programme et t
   await expect(newSession).toBeHidden();
   await page.getByRole("button", { name: "Créer", exact: true }).click();
   await menu.getByRole("button", { name: "Programme" }).click();
-  // Programmes construits (D-157) : l'assistant « Créer un programme » s'ouvre à sa première étape.
+  // Programmes construits (D-157) : le Départ « Nouveau programme » s'ouvre (tranche 5).
   await expect(page).toHaveURL(/\/coach\/o\/[^/]+\/programmes\/nouveau$/);
-  await expect(page.getByText("Étape 1 sur 4").filter({ visible: true }).first()).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "Nouveau programme", level: 2 }).filter({ visible: true }),
+  ).toBeVisible();
 });
 
 // Carte Tâches et messages (D-35, D-36). Chaque projet (ordinateur, téléphone) touche SES lignes du seed :

@@ -279,3 +279,45 @@ export async function openProgramSession(page: Page, title: string) {
     await expect(page).toHaveURL(/\/seances\/[^/?]+/);
   } else await expect(page).toHaveURL(/[?&]seance=/);
 }
+
+// --- Départ (tranche 5) -----------------------------------------------------------------------------
+// Crée un programme (ou un modèle de programme) par l'écran Départ, avec ses choix par défaut ou le
+// modèle donné, puis le renomme (« Renommer » du « ⋯ ») si un titre est donné : les programmes de
+// test portent le marqueur du projet et de l'heure (nettoyés en fin de suite). Renvoie l'identifiant.
+export async function startProgram(
+  page: Page,
+  options: { athleteId?: string; template?: string; title?: string; asTemplate?: boolean } = {},
+): Promise<string> {
+  const query = new URLSearchParams();
+  if (options.athleteId) query.set("sportif", options.athleteId);
+  if (options.template) query.set("modele", options.template);
+  if (options.asTemplate) query.set("type", "modele");
+  const suffix = query.toString();
+  await page.goto(`/coach/programmes/nouveau${suffix ? `?${suffix}` : ""}`);
+  await page.getByRole("button", { name: "Commencer" }).filter({ visible: true }).click();
+  const address = options.asTemplate
+    ? /\/programmes\/modeles\/([0-9a-f-]{36})$/
+    : /\/programmes\/([0-9a-f-]{36})$/;
+  await expect(page).toHaveURL(address);
+  const id = address.exec(new URL(page.url()).pathname)?.[1] ?? "";
+  if (options.title) await renameProgram(page, options.title, options.asTemplate);
+  return id;
+}
+
+// Renomme le programme (ou le modèle) ouvert dans l'éditeur, par « Renommer » de son « ⋯ ».
+export async function renameProgram(page: Page, title: string, asTemplate = false) {
+  await page
+    .getByRole("button", {
+      name: asTemplate ? "Plus d'actions sur le modèle" : "Plus d'actions sur le programme",
+    })
+    .filter({ visible: true })
+    .click();
+  await menuEntry(page, "Renommer").click();
+  const sheet = page.getByRole("dialog", {
+    name: asTemplate ? "Renommer le modèle" : "Renommer le programme",
+  });
+  await sheet.getByLabel("Titre").fill(title);
+  const saved = draftSaved(page);
+  await sheet.getByRole("button", { name: "Renommer" }).click();
+  await saved;
+}

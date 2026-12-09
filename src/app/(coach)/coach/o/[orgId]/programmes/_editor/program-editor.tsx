@@ -34,13 +34,11 @@ import { ConfirmDialog, DialogBody, Overlay } from "@/components/ui/overlay";
 import { useToast } from "@/components/ui/toast";
 import type { AthleteValues } from "@/domain/training/blocks/hints";
 import type { LearnedWord } from "@/domain/training/blocks/parse";
-import type { Sport } from "@/domain/training/blocks/schema";
 import {
   chosenDiscipline,
   disciplineLabels,
   disciplineStyles,
   type Discipline,
-  type ProgramDiscipline,
 } from "@/domain/training/discipline";
 import { applyEvolution } from "@/domain/training/blocks/evolve";
 import {
@@ -53,6 +51,7 @@ import {
   findSession,
   MAX_WEEKS,
   moveSessionTo,
+  programSport,
   removeSession,
   removeWeek,
   renameWeek,
@@ -112,7 +111,6 @@ import {
 } from "../_blocs/agenda-menus";
 import { BlocksSessionEditor, type BlocksSessionMeta } from "../_blocs/blocks-session-editor";
 import { ProgramAgenda, revealWeek, useDesktop } from "../_blocs/program-agenda";
-import { openUseTemplate } from "../modeles/[templateId]/use-template-sheet";
 import { rememberEditorDepth, useSafeLeave } from "../_session/safe-leave";
 
 import { saveStatusLabel, useEditor } from "./editor-provider";
@@ -188,10 +186,6 @@ function coachLabel(session: SessionDraft): string | undefined {
 const PUBLISH_EVENT = "coory:publier";
 
 const isDraft = (plan: ProgramPlan | ProgramDraft): plan is ProgramDraft => "startDate" in plan;
-
-// « + Séance » : une séance vide du sport du programme (un programme hybride commence en course).
-const sportOf = (discipline: ProgramDiscipline): Sport =>
-  discipline === "hybrid" || discipline === "other" ? "running" : discipline;
 
 // « + Séance » d'une semaine en jours fixes, sans jour choisi (vue liste) : le premier jour libre,
 // sinon le premier qui a encore de la place.
@@ -374,7 +368,7 @@ export function ProgramEditor({ meta }: { meta: EditorMeta }) {
       const result = addSessionOnDay(
         current,
         index,
-        emptySession(sportOf(current.discipline)),
+        emptySession(programSport(current.discipline)),
         chosen,
       );
       created = result.key;
@@ -1198,14 +1192,13 @@ export function ProgramEditor({ meta }: { meta: EditorMeta }) {
       </div>
       <div className="flex gap-2">
         {target.kind === "template" ? (
-          // « Utiliser » (C25, D-178) : la fenêtre « Utiliser ce modèle » de la page.
-          <button
-            type="button"
-            onClick={openUseTemplate}
+          // « Utiliser » (C25, D-178 ; tranche 5) : le Départ, avec ce modèle choisi.
+          <Link
+            href={`${meta.base}/nouveau?modele=${target.templateId}`}
             className={`${readOnly ? phoneButtonFit : phoneButton} bg-surface text-text inset-ring inset-ring-field-ring`}
           >
             Utiliser
-          </button>
+          </Link>
         ) : null}
         {readOnly ? (
           target.kind === "template" ? (
@@ -1420,14 +1413,14 @@ export function EditorHeaderActions({ base }: { base: string }) {
     "inline-flex h-8 items-center gap-1.5 rounded-[9px] bg-cta px-3.5 text-[12.5px] font-semibold text-on-cta transition-[scale,background-color] duration-150 hover:bg-cta-hover active:scale-[0.97] disabled:opacity-60 max-lg:hidden";
   const secondary =
     "inline-flex h-8 items-center gap-1.5 rounded-[9px] bg-surface px-3.5 text-[12.5px] font-semibold text-text inset-ring inset-ring-field-ring transition-[scale,background-color] duration-150 hover:bg-surface-2 active:scale-[0.97] max-lg:hidden";
-  // « Utiliser » un modèle de programme (revue MVP du 13/11, C25 ; D-178) : la fenêtre « Utiliser ce
-  // modèle » de la page (choisir le sportif, puis le brouillon).
+  // « Utiliser » un modèle de programme (revue MVP du 13/11, C25 ; D-178 ; tranche 5) : le Départ,
+  // avec ce modèle choisi.
   const use =
     target.kind === "template" ? (
-      <button type="button" onClick={openUseTemplate} className={secondary}>
+      <Link href={`${base}/nouveau?modele=${target.templateId}`} className={secondary}>
         <Plus aria-hidden size={13} strokeWidth={2.2} />
         Utiliser
-      </button>
+      </Link>
     ) : null;
   // Modèle Coory (lecture seule) : l'action principale est de le copier dans Mes modèles.
   if (editor.readOnly && target.kind === "template") {

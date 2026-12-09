@@ -5,6 +5,7 @@ import {
   fillAthleteName,
   goToCoachSection,
   openProgramSession,
+  renameProgram,
   setFirstStepDuration,
 } from "./helpers";
 
@@ -13,8 +14,8 @@ import {
 // program-editor.spec.ts (avec la création depuis un modèle) ; TC-06, TC-07, TC-13 et TC-16 dans le
 // parcours « depuis la fiche du sportif » du même fichier ; TC-08 et TC-12 en tests unitaires
 // (scheduling, hyrox-edit) ; TC-17 dans pdf-render.test.ts et program-pdf.spec.ts.
-// Décision d'Antonino du 10/11 pour TC-01 : « Partir de zéro » crée les semaines SANS séance (le coach
-// les ajoute) ; le cas attend donc 12 semaines vides, pas 48 séances vides.
+// TC-01 : la décision d'Antonino du 10/11 (« Partir de zéro » crée les semaines SANS séance) est
+// remplacée par la maquette v18 (tranche 5) : la « Page blanche » du Départ crée les séances vides.
 
 const ORG = "0a000000-0000-4000-8000-0000000000a1";
 // Modèle Coory « Préparation 10 km » (graine de développement).
@@ -61,26 +62,39 @@ test("TC-01, TC-14, TC-04 : de zéro, publication bloquée, modèle, archives", 
   await expect(page.getByRole("heading", { name: athlete, level: 1 })).toBeVisible();
   const athleteId = new URL(page.url()).pathname.split("/").pop() ?? "";
 
-  // TC-01 : 12 semaines, 4 séances par semaine, « Partir de zéro ».
+  // TC-01 (Départ, tranche 5) : « Page blanche », 4 séances par semaine, 12 semaines. La maquette
+  // v18 remplace la décision du 10/11 : chaque semaine reçoit ses 4 séances vides, à écrire.
   await page.goto(`/coach/o/${ORG}/programmes/nouveau?sportif=${athleteId}`);
-  await page.getByLabel("Titre du programme").fill(title);
-  await page.getByRole("button", { name: "Continuer" }).click();
-  await page.getByRole("radio", { name: "Running", exact: true }).check({ force: true });
-  await page.getByRole("button", { name: "Continuer" }).click();
-  await page.getByRole("button", { name: "Continuer" }).click();
-  await expect(page.getByText("Partir de zéro").filter({ visible: true })).toBeVisible();
-  await page.getByRole("button", { name: "Créer le brouillon" }).click();
+  await expect(page.getByRole("button", { name: /^Page blanche/ })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  await page.getByRole("button", { name: "4", exact: true }).click();
+  for (let i = 0; i < 4; i += 1) {
+    await page.getByRole("button", { name: "Une semaine de plus" }).click();
+  }
+  await expect(page.getByRole("textbox", { name: "Nombre de semaines" })).toHaveValue(
+    "12 semaines",
+  );
+  await page.getByRole("button", { name: "Commencer" }).click();
   await expect(page).toHaveURL(/\/programmes\/[0-9a-f-]{36}$/);
-  await expect(page.getByText("Brouillon créé.")).toBeVisible();
+  await expect(page.getByText("Programme créé : écris la première séance.")).toBeVisible();
   await expect(
     page.getByText("Brouillon", { exact: true }).filter({ visible: true }),
   ).toBeVisible();
+  await renameProgram(page, title);
   const programUrl = page.url();
 
-  // L'agenda (tranche 4) : 12 semaines sans séance, « + Séance » dans chacune, « + Semaine » dessous.
-  // Les phases sont devenues des noms de semaine (option A) : plus de « + Phase » (TC-05 retiré).
+  // L'agenda (tranche 4) : 12 semaines de 4 séances vides, « + Séance » dans chacune, « + Semaine »
+  // dessous. Les phases sont devenues des noms de semaine (option A) : plus de « + Phase » (TC-05).
   await expect(page.locator("[data-week]").filter({ visible: true })).toHaveCount(12);
-  await expect(page.locator("[data-session-key]").filter({ visible: true })).toHaveCount(0);
+  await expect(
+    page
+      .getByRole("region", { name: "Semaine 1", exact: true })
+      .locator("[data-session-key]")
+      .filter({ visible: true })
+      .filter({ hasText: "Séance vide" }),
+  ).toHaveCount(4);
   await expect(
     page
       .getByRole("button", { name: "Ajouter une séance à la semaine 12" })
@@ -90,7 +104,7 @@ test("TC-01, TC-14, TC-04 : de zéro, publication bloquée, modèle, archives", 
   await expect(page.getByRole("button", { name: "Phase", exact: true })).toHaveCount(0);
   if (phone) return;
 
-  // TC-14 : sans séance, la publication est bloquée.
+  // TC-14 : avec des séances vides, la publication est bloquée.
   await page.getByRole("button", { name: "Publier" }).first().click();
   const publish = page.getByRole("dialog", { name: /^Publier le programme/ });
   await expect(publish.getByRole("button", { name: "Publier la version 1" })).toBeDisabled();
@@ -202,8 +216,9 @@ test("téléphone : « Dupliquer dans Mes modèles » tient sur une ligne", asyn
     .getByRole("button", { name: "Dupliquer dans Mes modèles" })
     .filter({ visible: true });
   await expect(button).toBeVisible();
+  // « Utiliser » mène au Départ (tranche 5) : un lien.
   await expect(
-    page.getByRole("button", { name: "Utiliser" }).filter({ visible: true }),
+    page.getByRole("link", { name: "Utiliser" }).filter({ visible: true }),
   ).toBeVisible();
   // Lignes de texte du libellé : une seule hauteur de ligne distincte.
   const lines = await button.evaluate((node) => {

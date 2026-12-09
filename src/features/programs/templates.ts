@@ -31,6 +31,9 @@ export type TemplateCard = {
   weeksCount: number | null;
   // Séances par semaine d'un modèle de programme (l'assistant reprend ce rythme, C15) ; null sinon.
   sessionsPerWeek: number | null;
+  // Organisation de la semaine d'un modèle de programme (celle de sa 1re semaine ; le Départ la
+  // reprend) ; null pour un modèle de séance.
+  scheduling: "ordered" | "fixed" | null;
   version: number;
   updatedAt: string;
 };
@@ -120,6 +123,7 @@ export async function listTemplates(
               : usedLabel(useCount.get(row.id) ?? 0),
         weeksCount: row.weeks_count,
         sessionsPerWeek: row.sessions_per_week,
+        scheduling: plan?.weeks[0]?.scheduling ?? "ordered",
         version: row.version,
         updatedAt: row.updated_at,
       };
@@ -138,6 +142,7 @@ export async function listTemplates(
         footer: source === "coory" ? "Fourni par Coory" : "Créé par toi",
         weeksCount: null,
         sessionsPerWeek: null,
+        scheduling: null,
         version: row.version,
         updatedAt: row.updated_at,
       };

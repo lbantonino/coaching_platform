@@ -1,5 +1,6 @@
 import { contentFromV2 } from "./blocks/from-v2";
 import { sportLabels, type Sport } from "./blocks/schema";
+import type { ProgramDiscipline } from "./discipline";
 import { localId } from "./local-id";
 import {
   weekName,
@@ -14,10 +15,13 @@ import {
   detachCoach,
   fillMoments,
   sessionDay,
+  setWeekFixed,
+  setWeekOrdered,
   suggestedMoment,
 } from "./scheduling";
 import {
   MAX_SESSIONS_PER_WEEK,
+  WEEKDAYS,
   type SessionBody,
   type SessionContent,
   type SessionDraft,
@@ -273,6 +277,83 @@ export function emptySession(sport: Sport): SessionBody {
     durationMinutes: 5,
     content: { format: "blocks", sport, items: [] },
   };
+}
+
+// Le sport des séances vides d'un programme (« + Séance », Départ) : un programme hybride ou parti
+// d'une page blanche (« other ») commence en course ; le coach change le sport dans la séance.
+export const programSport = (discipline: ProgramDiscipline): Sport =>
+  discipline === "hybrid" || discipline === "other" ? "running" : discipline;
+
+// ---------------------------------------------------------------------------
+// Départ (tranche 5, maquette v18) : les semaines d'un nouveau programme ou modèle de programme.
+// Page blanche : chaque semaine reçoit N séances vides. Depuis un modèle (ou un ancien programme) :
+// ses semaines, ramenées au nombre choisi (les semaines ajoutées reçoivent N séances vides) ; dans
+// chaque semaine, ses N premières séances, complétées par des séances vides si N dépasse son rythme. Puis l'organisation choisie : dans l'ordre (aucun jour), ou
+// jours fixes (une séance qui a déjà son jour le garde ; les autres prennent les jours libres, du
+// lundi vers le dimanche). Un rendez-vous du coach ne se copie jamais (detachCoach).
+// ---------------------------------------------------------------------------
+export type StartShape = {
+  scheduling: Week["scheduling"];
+  sessionsPerWeek: number;
+  weeksCount: number;
+  sport: Sport;
+};
+
+function startDays(sessions: SessionDraft[]): Map<string, Weekday> {
+  const days = new Map<string, Weekday>();
+  const used = new Set<Weekday>();
+  for (const session of sessions) {
+    if (!session.fixedDay) continue;
+    days.set(session.key, session.fixedDay);
+    used.add(session.fixedDay);
+  }
+  for (const session of sessions) {
+    if (session.fixedDay) continue;
+    const free = WEEKDAYS.find((day) => !used.has(day));
+    if (!free) continue;
+    days.set(session.key, free);
+    used.add(free);
+  }
+  return days;
+}
+
+// `source.sessionsPerWeek` : le rythme de la source. Une semaine de la source n'est complétée que des
+// séances demandées EN PLUS de ce rythme : au même rythme, une semaine plus courte (semaine de course,
+// semaine allégée) reste telle quelle, sans cases vides à supprimer.
+export function startWeeks(
+  input: StartShape,
+  source: (Plan & { sessionsPerWeek?: number }) | null,
+): Plan {
+  const taken = new Set(source ? sessionKeys(source) : []);
+  const extra = Math.max(0, input.sessionsPerWeek - (source?.sessionsPerWeek ?? 0));
+  const weeks = Array.from({ length: input.weeksCount }, (_, i): Week => {
+    const from = source?.weeks[i];
+    const sessions = (from?.sessions ?? [])
+      .slice(0, input.sessionsPerWeek)
+      .map((session) => detachCoach(session, input.scheduling));
+    const wanted = from
+      ? Math.min(input.sessionsPerWeek, from.sessions.length + extra)
+      : input.sessionsPerWeek;
+    while (sessions.length < wanted) {
+      const key = localId("s", taken);
+      taken.add(key);
+      sessions.push({ ...emptySession(input.sport), key, athleteCanMove: false });
+    }
+    const week: Week = {
+      index: i + 1,
+      ...(from?.name ? { name: from.name } : {}),
+      light: from?.light ?? false,
+      scheduling: input.scheduling,
+      sessions,
+    };
+    return input.scheduling === "ordered"
+      ? setWeekOrdered(week)
+      : setWeekFixed(week, startDays(sessions));
+  });
+  const phases = (source?.phases ?? [])
+    .filter((phase) => phase.weekFrom <= input.weeksCount)
+    .map((phase) => ({ ...phase, weekTo: Math.min(phase.weekTo, input.weeksCount) }));
+  return { weeks, phases };
 }
 
 // Ajouter une séance à une semaine, sur un jour en jours fixes (avec un moment si le jour en a déjà

@@ -2,10 +2,13 @@ import { spawnSync } from "node:child_process";
 
 import { expect, test, type Page } from "@playwright/test";
 
+import { fillAthleteName, goToCoachSection, startProgram } from "./helpers";
+
 // Tranche 5 « Création et modèles » : un programme peut attendre son sportif jusqu'à la publication.
 // Les programmes de test portent le marqueur du projet et de l'heure dans leur titre (nettoyés en fin
 // de suite par scripts/clean-test-data.sql).
 const ORG = "0a000000-0000-4000-8000-0000000000a1";
+const TEN_K = "7a000000-0000-4000-8000-000000000002";
 const COACH = "a0000000-0000-4000-8000-00000000000a";
 
 async function login(page: Page) {
@@ -61,4 +64,89 @@ test("un programme sans sportif s'ouvre et s'affiche « Sans sportif »", async 
   await card.getByRole("link", { name: title }).click();
   await expect(page).toHaveURL(new RegExp(`/programmes/${id}$`));
   await expect(page.getByRole("region", { name: "Semaine 1", exact: true })).toBeVisible();
+});
+
+// L'écran Départ (maquette v18) : tout est facultatif ; « Commencer » ouvre l'éditeur.
+test("Départ : page blanche, 3 séances, 4 semaines, Commencer", async ({ page }, testInfo) => {
+  const title = `Départ ${testInfo.project.name}-${Date.now()}`;
+  await login(page);
+  await page.goto(`/coach/o/${ORG}/programmes/nouveau`);
+  await expect(page.getByRole("heading", { name: "Nouveau programme", level: 2 })).toBeVisible();
+  await expect(
+    page.getByText("Tout est facultatif : tu pourras tout changer en écrivant."),
+  ).toBeVisible();
+  await expect(page.getByRole("button", { name: /^Page blanche/ })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  await page.getByRole("button", { name: /^Séances dans l'ordre/ }).click();
+  await page.getByRole("button", { name: "3", exact: true }).click();
+  await expect(page.getByRole("button", { name: "3", exact: true })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  // Nombre de semaines : 8 par défaut, ramené à 4.
+  const weeks = page.getByRole("textbox", { name: "Nombre de semaines" });
+  await expect(weeks).toHaveValue("8 semaines");
+  for (let i = 0; i < 4; i += 1) {
+    await page.getByRole("button", { name: "Une semaine de moins" }).click();
+  }
+  await expect(weeks).toHaveValue("4 semaines");
+  await page.getByRole("button", { name: "Commencer" }).click();
+  await expect(page).toHaveURL(/\/programmes\/[0-9a-f-]{36}$/);
+  const id = new URL(page.url()).pathname.split("/").pop() ?? "";
+
+  // L'éditeur : 4 semaines ; la semaine 1 a 3 cases « Séance vide ».
+  await expect(page.locator("[data-week]").filter({ visible: true })).toHaveCount(4);
+  const week1 = page.getByRole("region", { name: "Semaine 1", exact: true });
+  await expect(
+    week1
+      .locator("[data-session-key]")
+      .filter({ visible: true })
+      .filter({ hasText: "Séance vide" }),
+  ).toHaveCount(3);
+
+  // Renommé pour le nettoyage, il est « Sans sportif » sur la page Programmes.
+  sql(`update public.programs set title = '${title}' where id = '${id}';`);
+  await page.goto(`/coach/o/${ORG}/programmes`);
+  await expect(page.locator("article").filter({ hasText: title })).toContainText("Sans sportif");
+});
+
+test("Départ depuis la fiche d'un sportif : le programme est à lui", async ({ page }, testInfo) => {
+  const suffix = `${testInfo.project.name}-${Date.now()}`;
+  const athlete = `Noa ${suffix}`;
+  await login(page);
+  await goToCoachSection(page, "Sportifs");
+  await page.getByRole("link", { name: "Nouveau sportif", exact: true }).click();
+  await fillAthleteName(page, athlete);
+  await page.getByRole("button", { name: "Enregistrer le sportif" }).click();
+  await expect(page.getByRole("heading", { name: athlete, level: 1 })).toBeVisible();
+  const athleteId = new URL(page.url()).pathname.split("/").pop() ?? "";
+
+  await page.goto(`/coach/o/${ORG}/programmes/nouveau?sportif=${athleteId}`);
+  await expect(page.getByText("Pour Noa", { exact: false }).first()).toBeVisible();
+  const id = await startProgram(page, { athleteId, title: `Pour Noa ${suffix}` });
+  expect(sql(`select athlete_id from public.programs where id = '${id}';`)).toBe(athleteId);
+});
+
+test("« Utiliser ce modèle » : le Départ a le modèle choisi", async ({ page }, testInfo) => {
+  const title = `Modèle ${testInfo.project.name}-${Date.now()}`;
+  await login(page);
+  await page.goto(`/coach/o/${ORG}/programmes?onglet=modeles`);
+  await page
+    .locator("main article")
+    .filter({ hasText: "Préparation 10 km" })
+    .getByRole("link", { name: "Utiliser ce modèle" })
+    .and(page.locator(`[href*="modele=${TEN_K}"]`))
+    .click();
+  await expect(page).toHaveURL(new RegExp(`/programmes/nouveau\\?modele=${TEN_K}$`));
+  await expect(page.getByRole("button", { name: /Préparation 10 km/ })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  await page.getByRole("button", { name: "Commencer" }).click();
+  await expect(page).toHaveURL(/\/programmes\/[0-9a-f-]{36}$/);
+  const id = new URL(page.url()).pathname.split("/").pop() ?? "";
+  sql(`update public.programs set title = '${title}' where id = '${id}';`);
+  expect(sql(`select source_template_id from public.programs where id = '${id}';`)).toBe(TEN_K);
 });

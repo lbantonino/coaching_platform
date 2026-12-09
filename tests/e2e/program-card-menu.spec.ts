@@ -1,12 +1,11 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 
-import { fillAthleteName, goToCoachSection } from "./helpers";
+import { fillAthleteName, goToCoachSection, startProgram } from "./helpers";
 
 // « ⋯ » sur la carte d'un programme (demande d'Antonino du 16/11/2026) : les actions du menu de
 // l'éditeur sans ouvrir le programme, et Supprimer (définitif). Ici : renommer puis supprimer depuis
 // l'onglet Programme de la fiche ; un brouillon créé depuis le modèle Coory « Préparation 10 km » pour
 // un sportif de test (nettoyé en fin de suite).
-const ORG = "0a000000-0000-4000-8000-0000000000a1";
 const TEN_K = "7a000000-0000-4000-8000-000000000002";
 
 async function login(page: Page) {
@@ -34,13 +33,8 @@ async function athleteWithDraft(page: Page, suffix: string, title: string): Prom
   const fiche = new URL(page.url()).pathname;
   const athleteId = fiche.split("/").pop() ?? "";
 
-  await page.goto(`/coach/o/${ORG}/programmes/nouveau?sportif=${athleteId}&modele=${TEN_K}`);
-  await page.getByLabel("Titre du programme").fill(title);
-  for (let step = 1; step < 4; step += 1) {
-    await page.getByRole("button", { name: "Continuer" }).click();
-  }
-  await page.getByRole("button", { name: "Créer le brouillon" }).click();
-  await expect(page).toHaveURL(/\/programmes\/[0-9a-f-]{36}$/);
+  // Départ (tranche 5) : le modèle choisi, puis « Renommer » pour le titre du test.
+  await startProgram(page, { athleteId, template: TEN_K, title });
   return fiche;
 }
 

@@ -49,5 +49,23 @@ export const createProgramInputSchema = z
 
 export type CreateProgramInput = z.input<typeof createProgramInputSchema>;
 
+// Départ (tranche 5, maquette v18) : tout est facultatif, le sportif se choisit à la fin (ou jamais :
+// asTemplate crée un modèle de programme). « copy » : un ancien programme du sportif (« Copier un
+// programme précédent » de sa fiche).
+export const startProgramInputSchema = z.object({
+  athleteId: z.uuid().nullable(),
+  start: z.discriminatedUnion("kind", [
+    z.object({ kind: z.literal("blank") }),
+    z.object({ kind: z.literal("template"), templateId: z.uuid() }),
+    z.object({ kind: z.literal("copy"), programId: z.uuid() }),
+  ]),
+  scheduling: z.enum(["ordered", "fixed"]),
+  sessionsPerWeek: z.number().int().min(1).max(7),
+  weeksCount: z.number().int().min(1).max(52),
+  asTemplate: z.boolean(),
+});
+
+export type StartProgramInput = z.input<typeof startProgramInputSchema>;
+
 export const templateKindSchema = z.enum(["program", "session"]);
 export type TemplateKind = z.infer<typeof templateKindSchema>;

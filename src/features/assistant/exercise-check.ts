@@ -71,9 +71,8 @@ export async function athletePlanFacts(
     (WEEKDAYS as readonly string[]).includes(day),
   );
   const aim = aimFor({
-    hasVma: rows.some((row) => row.kind === "pace_vma"),
     hasLinkedMaxes: rows.some((row) => row.kind === "strength_load" && row.exercise_id !== null),
-  } as Parameters<typeof aimFor>[0]);
+  });
   return { availableDays, aim };
 }
 

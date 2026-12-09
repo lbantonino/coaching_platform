@@ -1,11 +1,18 @@
 import { expect, test, type Page } from "@playwright/test";
 
-import { draftSaved, fillAthleteName, goToCoachSection, openProgramSession } from "./helpers";
+import {
+  draftSaved,
+  fillAthleteName,
+  goToCoachSection,
+  openProgramSession,
+  renameProgram,
+  startProgram,
+} from "./helpers";
 
 // Modèles Coory (D-177, liste validée par Antonino le 14/11/2026) : les 11 modèles de programme
 // s'affichent dans l'onglet Modèles dans l'ordre de la liste ; un modèle s'ouvre pour voir son
-// contenu. « Utiliser » en direct (D-178) : la fenêtre « Utiliser ce modèle » s'ouvre par-dessus le
-// modèle, on choisit le sportif (titre et début déjà remplis) et le brouillon s'ouvre.
+// contenu. « Utiliser » (D-178 ; tranche 5) : le Départ s'ouvre avec ce modèle choisi (son rythme,
+// ses semaines) ; « Commencer » ouvre le brouillon. Le sportif se choisit au moment de publier.
 const ORG = "0a000000-0000-4000-8000-0000000000a1";
 const TEN_K = "7a000000-0000-4000-8000-000000000002";
 const HYBRID_2 = "7a000000-0000-4000-8000-000000000110";
@@ -25,24 +32,18 @@ const useCard = (page: Page, title: string, id: string) =>
   page
     .locator("main article")
     .filter({ hasText: title })
-    .getByRole("link", { name: "Utiliser" })
-    .and(page.locator(`[href*="/modeles/${id}?"]`))
+    .getByRole("link", { name: "Utiliser ce modèle" })
+    .and(page.locator(`[href*="modele=${id}"]`))
     .click();
 
 // Prénoms des sportifs de test : jamais un mot de libellé (« Discipline… » faisait échouer un autre
 // parcours, qui cherche le champ « Discipline » pendant que celui-ci tourne en parallèle).
-test("D-177, D-178 : modèles dans l'ordre, « Utiliser » en direct pour un sportif", async ({
+test("D-177, D-178 : modèles dans l'ordre, « Utiliser » mène au Départ", async ({
   page,
 }, testInfo) => {
   const suffix = `${testInfo.project.name}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-  const athlete = `Lina ${suffix}`;
 
   await login(page);
-  await goToCoachSection(page, "Sportifs");
-  await page.getByRole("link", { name: "Nouveau sportif", exact: true }).click();
-  await fillAthleteName(page, athlete);
-  await page.getByRole("button", { name: "Enregistrer le sportif" }).click();
-  await expect(page.getByRole("heading", { name: athlete, level: 1 })).toBeVisible();
 
   // L'onglet Modèles : les modèles de programme Coory d'abord, dans l'ordre de la liste validée.
   await page.goto(`/coach/o/${ORG}/programmes?onglet=modeles`);
@@ -73,19 +74,22 @@ test("D-177, D-178 : modèles dans l'ordre, « Utiliser » en direct pour un spo
   ).toBeVisible();
   await expect(page.getByText("Sortie longue").filter({ visible: true }).first()).toBeVisible();
 
-  // « Utiliser » : la fenêtre s'ouvre par-dessus le modèle, le titre est celui du modèle ; on choisit
-  // le sportif et le brouillon s'ouvre, sans passer par l'assistant.
-  await page.getByRole("button", { name: "Utiliser" }).filter({ visible: true }).first().click();
-  const sheet = page.getByRole("dialog", { name: "Utiliser ce modèle" });
-  await expect(sheet).toBeVisible();
-  await expect(sheet.getByLabel("Titre du programme")).toHaveValue(
-    "Hybride : 3 running + 2 musculation",
+  // « Utiliser » : le Départ, avec ce modèle choisi et son rythme (5 séances, 8 semaines) ;
+  // « Commencer » ouvre le brouillon, sans sportif (il se choisit au moment de publier).
+  await page.getByRole("link", { name: "Utiliser" }).filter({ visible: true }).first().click();
+  await expect(page).toHaveURL(new RegExp(`/programmes/nouveau\\?modele=${HYBRID_3}$`));
+  await expect(
+    page.getByRole("button", { name: /Hybride : 3 running \+ 2 musculation/ }),
+  ).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByRole("button", { name: "5", exact: true })).toHaveAttribute(
+    "aria-pressed",
+    "true",
   );
-  await expect(sheet.getByRole("button", { name: "Créer le programme" })).toBeDisabled();
-  await sheet.getByPlaceholder("Rechercher un sportif").fill(athlete);
-  await sheet.getByText(athlete, { exact: true }).click();
-  await sheet.getByRole("button", { name: "Créer le programme" }).click();
+  await expect(page.getByRole("textbox", { name: "Nombre de semaines" })).toHaveValue("8 semaines");
+  await page.getByRole("button", { name: "Commencer" }).click();
   await expect(page).toHaveURL(/\/programmes\/[0-9a-f-]{36}$/);
+  // Un programme sans sportif : renommé avec le marqueur du test (nettoyé en fin de suite).
+  await renameProgram(page, `Hybride ${suffix}`);
 
   // Le brouillon a les 8 semaines du modèle (l'agenda des semaines, tranche 4) et ses séances de
   // course et de musculation.
@@ -95,70 +99,40 @@ test("D-177, D-178 : modèles dans l'ordre, « Utiliser » en direct pour un spo
   ).toBeVisible();
 });
 
-test("D-178 : « Utiliser » depuis la carte, puis l'assistant complet qui repart de zéro à chaque modèle", async ({
+test("D-178 : « Utiliser ce modèle » depuis la carte, un Départ neuf à chaque modèle", async ({
   page,
 }) => {
   await login(page);
   await page.goto(`/coach/o/${ORG}/programmes?onglet=modeles`);
 
-  // Un modèle hybride : la carte ouvre la fenêtre sur la page du modèle ; « Plus d'options » mène à
-  // l'assistant, rempli d'après le modèle.
+  // Un modèle hybride : la carte ouvre le Départ avec ce modèle choisi.
   // La page laissée (Next 16 la garde cachée) reste dans le document : on ne vise que le visible.
   await useCard(page, "Hybride : 2 running + 2 musculation", HYBRID_2);
-  await expect(page).toHaveURL(new RegExp(`/programmes/modeles/${HYBRID_2}\\?utiliser=1$`));
-  await page
-    .getByRole("dialog", { name: "Utiliser ce modèle" })
-    .getByRole("link", { name: "Plus d'options" })
-    .click();
   await expect(page).toHaveURL(new RegExp(`/programmes/nouveau\\?modele=${HYBRID_2}$`));
-  await expect(page.getByLabel("Titre du programme").filter({ visible: true })).toHaveValue(
-    "Hybride : 2 running + 2 musculation",
-  );
-  await page.getByPlaceholder("Rechercher un sportif").filter({ visible: true }).fill("Lucas");
-  await page.getByText("Lucas Janssens", { exact: true }).filter({ visible: true }).first().click();
-  await page.getByRole("button", { name: "Continuer" }).filter({ visible: true }).click();
   await expect(
-    page.getByRole("radio", { name: "Hybride", exact: true }).filter({ visible: true }),
-  ).toBeChecked();
-
-  // Retour aux modèles, puis le 10 km : l'assistant repart de l'étape 1, avec le nom du 10 km, et
-  // reste un programme Running même pour un sportif « hybride » (le modèle passe avant).
-  await page.goBack();
+    page
+      .getByRole("button", { name: /Hybride : 2 running \+ 2 musculation/ })
+      .filter({ visible: true }),
+  ).toHaveAttribute("aria-pressed", "true");
+  // Un autre choix, puis retour aux modèles : le 10 km repart d'un Départ neuf, avec le 10 km.
+  await page
+    .getByRole("button", { name: /^Page blanche/ })
+    .filter({ visible: true })
+    .click();
   await page.goBack();
   await expect(page).toHaveURL(/onglet=modeles/);
   await useCard(page, "Préparation 10 km", TEN_K);
-  await expect(page).toHaveURL(new RegExp(`/programmes/modeles/${TEN_K}\\?utiliser=1$`));
-  const sheet = page.getByRole("dialog", { name: "Utiliser ce modèle" });
-  await expect(sheet.getByLabel("Titre du programme")).toHaveValue("Préparation 10 km");
-  await sheet.getByRole("link", { name: "Plus d'options" }).click();
   await expect(page).toHaveURL(new RegExp(`/programmes/nouveau\\?modele=${TEN_K}$`));
-  await expect(page.getByRole("heading", { name: "Pour qui est ce programme ?" })).toBeVisible();
-  await expect(page.getByLabel("Titre du programme").filter({ visible: true })).toHaveValue(
-    "Préparation 10 km",
-  );
-  await page.getByPlaceholder("Rechercher un sportif").filter({ visible: true }).fill("Lucas");
-  await page.getByText("Lucas Janssens", { exact: true }).filter({ visible: true }).first().click();
-  await page.getByRole("button", { name: "Continuer" }).filter({ visible: true }).click();
   await expect(
-    page.getByRole("radio", { name: "Running", exact: true }).filter({ visible: true }),
-  ).toBeChecked();
+    page.getByRole("button", { name: /Préparation 10 km/ }).filter({ visible: true }),
+  ).toHaveAttribute("aria-pressed", "true");
+  await expect(
+    page.getByRole("button", { name: /^Page blanche/ }).filter({ visible: true }),
+  ).toHaveAttribute("aria-pressed", "false");
 });
 
-test("D-178 : choisir un sportif en bas de la liste ne fait pas remonter la fenêtre", async ({
-  page,
-}) => {
-  await login(page);
-  await page.goto(
-    `/coach/o/${ORG}/programmes/modeles/7a000000-0000-4000-8000-000000000106?utiliser=1`,
-  );
-  const sheet = page.getByRole("dialog", { name: "Utiliser ce modèle" });
-  await expect(sheet).toBeVisible();
-  // Le dernier sportif de la liste, sans recherche : la liste défile, jamais la fenêtre entière.
-  await sheet.getByRole("radio").last().locator("..").click();
-  await expect(sheet.getByRole("button", { name: "Créer le programme" })).toBeEnabled();
-  await expect.poll(() => sheet.evaluate((dialog) => dialog.scrollTop)).toBe(0);
-  await expect(sheet.getByRole("heading", { name: "Utiliser ce modèle" })).toBeInViewport();
-});
+// (Tranche 5 : la fenêtre « Utiliser ce modèle » et sa liste de sportifs sont retirées ; le test « un
+// sportif en bas de la liste ne fait pas remonter la fenêtre » part avec elles.)
 
 // D-179 (demande d'Antonino du 14/11) : dans un programme parti d'un modèle, renommer une étape de
 // course et un exercice de musculation ; les nouveaux noms restent après l'enregistrement.
@@ -173,12 +147,8 @@ test("D-179 : renommer une étape de course et un exercice", async ({ page }, te
   await page.getByRole("button", { name: "Enregistrer le sportif" }).click();
   await expect(page.getByRole("heading", { name: athlete, level: 1 })).toBeVisible();
 
-  await page.goto(`/coach/o/${ORG}/programmes/modeles/${HYBRID_2}?utiliser=1`);
-  const sheet = page.getByRole("dialog", { name: "Utiliser ce modèle" });
-  await sheet.getByPlaceholder("Rechercher un sportif").fill(athlete);
-  await sheet.getByText(athlete, { exact: true }).click();
-  await sheet.getByRole("button", { name: "Créer le programme" }).click();
-  await expect(page).toHaveURL(/\/programmes\/[0-9a-f-]{36}$/);
+  const athleteId = new URL(page.url()).pathname.split("/").pop() ?? "";
+  await startProgram(page, { athleteId, template: HYBRID_2 });
   const programUrl = page.url();
 
   const openSession = async (title: string) => {
@@ -247,13 +217,8 @@ test("D-180 : changer la discipline d'un programme", async ({ page }, testInfo) 
   await page.getByRole("button", { name: "Enregistrer le sportif" }).click();
   await expect(page.getByRole("heading", { name: athlete, level: 1 })).toBeVisible();
 
-  await page.goto(`/coach/o/${ORG}/programmes/modeles/${TEN_K}?utiliser=1`);
-  const use = page.getByRole("dialog", { name: "Utiliser ce modèle" });
-  await use.getByPlaceholder("Rechercher un sportif").fill(athlete);
-  await use.getByText(athlete, { exact: true }).click();
-  await use.getByLabel("Titre du programme").fill(athlete);
-  await use.getByRole("button", { name: "Créer le programme" }).click();
-  await expect(page).toHaveURL(/\/programmes\/[0-9a-f-]{36}$/);
+  const athleteId = new URL(page.url()).pathname.split("/").pop() ?? "";
+  await startProgram(page, { athleteId, template: TEN_K, title: athlete });
 
   const openSheet = async () => {
     await page

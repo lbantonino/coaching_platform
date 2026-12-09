@@ -5,11 +5,13 @@ import {
   fillAthleteName,
   goToCoachSection,
   openProgramSession,
+  renameProgram,
   setFirstStepDuration,
+  startProgram,
 } from "./helpers";
 
-// Éditeur de programmes (phase 3b, D-157) : l'assistant crée un brouillon depuis un modèle Coory, le
-// brouillon s'ouvre dans l'éditeur, une séance Running se modifie, « Terminer » revient au programme.
+// Éditeur de programmes (phase 3b, D-157) : le Départ (tranche 5) crée un brouillon depuis un modèle
+// Coory, le brouillon s'ouvre dans l'éditeur, une séance Running se modifie, « Terminer » revient au programme.
 const ORG = "0a000000-0000-4000-8000-0000000000a1";
 // Modèle Coory « Préparation 10 km » (graine de développement).
 const TEMPLATE = "7a000000-0000-4000-8000-000000000002";
@@ -38,15 +40,11 @@ test("TC-02, TC-10 : brouillon depuis un modèle Coory, séance Running modifié
   await expect(page.getByRole("heading", { name: athlete, level: 1 })).toBeVisible();
   const athleteId = new URL(page.url()).pathname.split("/").pop() ?? "";
 
-  // L'assistant, ouvert depuis le modèle et pour ce sportif : 4 étapes.
-  await page.goto(`/coach/o/${ORG}/programmes/nouveau?sportif=${athleteId}&modele=${TEMPLATE}`);
-  await page.getByLabel("Titre du programme").fill(title);
-  for (let step = 1; step < 4; step += 1) {
-    await page.getByRole("button", { name: "Continuer" }).click();
-  }
-  await page.getByRole("button", { name: "Créer le brouillon" }).click();
-  await expect(page).toHaveURL(/\/programmes\/[0-9a-f-]{36}$/);
-  await expect(page.getByText(title).first()).toBeVisible();
+  // Le Départ (tranche 5), ouvert depuis le modèle et pour ce sportif : « Commencer », puis le titre.
+  await startProgram(page, { athleteId, template: TEMPLATE, title });
+  // Le titre de l'en-tête vient du serveur : rechargé, il dit le nouveau nom.
+  await page.reload();
+  await expect(page.getByText(title).filter({ visible: true }).first()).toBeVisible();
   const programUrl = page.url();
 
   // L'agenda : la case de la première séance de la semaine 1 (« Endurance ») ouvre l'éditeur de séance.
@@ -139,15 +137,7 @@ test("TC-11 : séries en saisie rapide, et % du max sans max connu", async ({ pa
   await expect(page.getByRole("heading", { name: athlete, level: 1 })).toBeVisible();
   const athleteId = new URL(page.url()).pathname.split("/").pop() ?? "";
 
-  await page.goto(
-    `/coach/o/${ORG}/programmes/nouveau?sportif=${athleteId}&modele=${STRENGTH_TEMPLATE}`,
-  );
-  await page.getByLabel("Titre du programme").fill(`Bloc force ${suffix}`);
-  for (let step = 1; step < 4; step += 1) {
-    await page.getByRole("button", { name: "Continuer" }).click();
-  }
-  await page.getByRole("button", { name: "Créer le brouillon" }).click();
-  await expect(page).toHaveURL(/\/programmes\/[0-9a-f-]{36}$/);
+  await startProgram(page, { athleteId, template: STRENGTH_TEMPLATE });
 
   await openProgramSession(page, "Force A");
   await expect(page.getByRole("heading", { name: "Force A", level: 2 })).toBeVisible();
@@ -185,28 +175,9 @@ test("TC-11 : séries en saisie rapide, et % du max sans max connu", async ({ pa
   await expect(page.getByText("Bloc supprimé.")).toBeVisible();
 });
 
-// D-164 (demande d'Antonino du 11/11) : plus de 7 séances par semaine. « 8+ » ouvre un compteur de 8 à
-// 14 ; l'aperçu suit. Lecture seule : l'assistant n'est pas validé (aucun modèle de test créé).
-test("assistant : « 8+ » séances par semaine, jusqu'à 14", async ({ page }) => {
-  await login(page);
-  await page.goto(`/coach/o/${ORG}/programmes/nouveau?modele=nouveau`);
-  await page.getByLabel("Nom du modèle").fill("Doubles séances");
-  await page.getByRole("button", { name: "Continuer" }).click();
-  await page.getByText("Running", { exact: true }).first().click();
-  await page.getByRole("button", { name: "Continuer" }).click();
-  const perWeek = page.getByRole("group", { name: "Séances par semaine" });
-  await perWeek.getByText("8+", { exact: true }).click();
-  await expect(page.getByText("De 8 à 14")).toBeVisible();
-  await page.getByRole("button", { name: "Une séance de plus" }).click();
-  await expect(page.getByText(/certains jours auront plusieurs séances/)).toBeVisible();
-  // 9 → 14 : cinq fois « + », puis le bouton se désactive.
-  for (let i = 0; i < 5; i += 1) {
-    await page.getByRole("button", { name: "Une séance de plus" }).click();
-  }
-  await expect(page.getByRole("button", { name: "Une séance de plus" })).toBeDisabled();
-  await page.getByRole("button", { name: "Continuer" }).click();
-  await expect(page.getByText(/× 14 séances/)).toBeVisible();
-});
+// D-164 (plus de 7 séances par semaine, jusqu'à 14) : le Départ de la tranche 5 propose 1 à 7 séances
+// (maquette v18) ; les séances en plus s'ajoutent dans l'agenda (« + Séance », 14 par semaine).
+// L'ancien test de l'assistant (« 8+ ») est retiré avec lui.
 
 test("TC-06, TC-07, TC-13, TC-16 : depuis la fiche, jours fixes à la phase, publier, agenda", async ({
   page,
@@ -224,16 +195,15 @@ test("TC-06, TC-07, TC-13, TC-16 : depuis la fiche, jours fixes à la phase, pub
   await expect(page.getByRole("heading", { name: athlete, level: 1 })).toBeVisible();
   const fiche = new URL(page.url()).pathname;
 
-  // Onglet Programme vide : « Créer un programme » ouvre l'assistant dans la fiche (D-163), le
-  // sportif fixé : ni liste ni recherche de sportifs, et le retour ramène chez lui.
+  // Onglet Programme vide : « Créer un programme » ouvre le Départ dans la fiche (D-163 ; tranche 5),
+  // pour ce sportif : ni liste ni recherche de sportifs, et le retour ramène chez lui.
   await page.goto(`${fiche}?onglet=programme`);
   // Aucun programme (15/11/2026 : d'anciens programmes s'afficheraient en cartes).
   await expect(page.getByRole("heading", { name: /^Aucun programme pour/ })).toBeVisible();
   await page.getByRole("link", { name: "Créer un programme" }).click();
   await expect(page).toHaveURL(/\/sportifs\/[0-9a-f-]{36}\/nouveau-programme$/);
-  await expect(
-    page.getByRole("heading", { name: /^Comment s'appelle le programme de/ }),
-  ).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Nouveau programme", level: 2 })).toBeVisible();
+  await expect(page.getByText(/^Pour Publication\./)).toBeVisible();
   await expect(page.getByPlaceholder("Rechercher un sportif")).toHaveCount(0);
   if (!phone) {
     await expect(page.getByRole("link", { name: new RegExp(athlete) }).first()).toHaveAttribute(
@@ -243,12 +213,13 @@ test("TC-06, TC-07, TC-13, TC-16 : depuis la fiche, jours fixes à la phase, pub
   }
   // Depuis un modèle : on repart de l'adresse avec le modèle Coory « Préparation 10 km ».
   await page.goto(`${page.url()}?modele=${TEMPLATE}`);
-  await page.getByLabel("Titre du programme").fill(title);
-  for (let step = 1; step < 4; step += 1) {
-    await page.getByRole("button", { name: "Continuer" }).click();
-  }
-  await page.getByRole("button", { name: "Créer le brouillon" }).click();
+  await expect(page.getByRole("button", { name: /Préparation 10 km/ })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  await page.getByRole("button", { name: "Commencer" }).click();
   await expect(page).toHaveURL(/\/programmes\/[0-9a-f-]{36}$/);
+  await renameProgram(page, title);
 
   if (!phone) {
     // TC-06 : jours fixes (le « ⋯ » de la semaine, tranche 4), appliqués à la phase « Base »

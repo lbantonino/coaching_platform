@@ -7,6 +7,7 @@ import {
   menuEntry,
   openAthleteTab,
   openProgramSession,
+  startProgram,
 } from "./helpers";
 
 // Éditeur de séance en blocs (tranche 2, maquette v18) : une ligne par étape façon Garmin, chaque
@@ -51,12 +52,8 @@ async function openSession(page: Page, template: string, session: string, hrMax?
     await page.getByRole("button", { name: "Ajouter la mesure" }).click();
     await expect(page.getByRole("status").filter({ hasText: "Mesure ajoutée." })).toBeVisible();
   }
-  await page.goto(`/coach/o/${ORG}/programmes/nouveau?sportif=${athleteId}&modele=${template}`);
-  await page.getByLabel("Titre du programme").fill(`Blocs ${suffix}`);
-  for (let step = 1; step < 4; step += 1) {
-    await page.getByRole("button", { name: "Continuer" }).click();
-  }
-  await page.getByRole("button", { name: "Créer le brouillon" }).click();
+  // Départ (tranche 5) : le modèle choisi, ses réglages ; « Commencer ».
+  await startProgram(page, { athleteId, template: template });
   await expect(page).toHaveURL(/\/programmes\/[0-9a-f-]{36}$/);
   await openFromProgram(page, session);
 }

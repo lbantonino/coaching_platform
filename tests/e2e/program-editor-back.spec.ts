@@ -1,6 +1,12 @@
 import { expect, test, type Page } from "@playwright/test";
 
-import { fillAthleteName, goToCoachSection, menuEntry, openProgramSession } from "./helpers";
+import {
+  fillAthleteName,
+  goToCoachSection,
+  menuEntry,
+  openProgramSession,
+  startProgram,
+} from "./helpers";
 
 // Téléphone : la page d'un programme est un agenda des semaines, sans niveaux (tranche 4) ; une case
 // ouvre la page de la séance. Cas signalé le 15/11 : le retour de la séance (« ← Semaine 1 ») revenait
@@ -31,11 +37,8 @@ test("téléphone : après une séance ouverte puis « ← Semaine 1 », le gest
   await page.getByRole("button", { name: "Enregistrer le sportif" }).click();
   await expect(page.getByRole("heading", { name: `Retour ${suffix}`, level: 1 })).toBeVisible();
   const athleteId = new URL(page.url()).pathname.split("/").pop() ?? "";
-  await page.goto(`/coach/o/${ORG}/programmes/nouveau?sportif=${athleteId}&modele=${TEN_K}`);
-  for (let step = 1; step < 4; step += 1) {
-    await page.getByRole("button", { name: "Continuer" }).click();
-  }
-  await page.getByRole("button", { name: "Créer le brouillon" }).click();
+  // Départ (tranche 5) : le modèle choisi, ses réglages ; « Commencer ».
+  await startProgram(page, { athleteId, template: TEN_K });
   await expect(page).toHaveURL(PROGRAM);
 
   // Une séance de la semaine 1 : l'éditeur en blocs ; on la renomme par son menu « ⋯ ».

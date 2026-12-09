@@ -624,7 +624,14 @@ describe("règles partagées avec l'interface (jamais recopiées)", () => {
 
 describe("voir_modeles_de_seance : Mes modèles de séance et ceux de Coory", () => {
   it("résume les modèles de séance (pas ceux de programme)", () => {
-    const base = { footer: "", weeksCount: null, sessionsPerWeek: null, version: 1, updatedAt: "" };
+    const base = {
+      footer: "",
+      weeksCount: null,
+      sessionsPerWeek: null,
+      scheduling: null,
+      version: 1,
+      updatedAt: "",
+    };
     const rows = shapeSessionTemplates([
       {
         ...base,

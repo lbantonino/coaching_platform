@@ -12,7 +12,6 @@ import {
   getSessionTemplate,
   listSessionTemplateChoices,
 } from "@/features/programs/templates";
-import { loadWizardData, nextMonday } from "@/features/programs/wizard";
 import { todayIsoInBrussels } from "@/lib/format";
 
 import { EditorProvider } from "../../_editor/editor-provider";
@@ -20,7 +19,6 @@ import { EditorHeaderActions, ProgramEditor, type EditorMeta } from "../../_edit
 import { SafeBack } from "../../_session/safe-leave";
 
 import { SessionTemplateView } from "./session-template-view";
-import { UseTemplateSheet } from "./use-template-sheet";
 
 export const metadata: Metadata = {
   title: "Modèle",
@@ -45,8 +43,6 @@ export default function TemplatePage({
               week: Number(typeof query.semaine === "string" ? query.semaine : NaN) || null,
               session: typeof query.seance === "string" ? query.seance : null,
             }}
-            // « Utiliser » depuis la carte de la liste (D-178) : la fenêtre s'ouvre dès l'arrivée.
-            openUse={query.utiliser === "1"}
           />
         ))}
       </Suspense>
@@ -58,12 +54,10 @@ async function Template({
   orgId,
   templateId,
   focus,
-  openUse,
 }: {
   orgId: string;
   templateId: string;
   focus: EditorMeta["focus"];
-  openUse: boolean;
 }) {
   const { user, membership } = await requireOrgAccess(orgId);
   const organizationId = membership.organizationId;
@@ -75,15 +69,11 @@ async function Template({
     // Un modèle à moi : ses séances s'ouvrent dans l'agenda, avec la bibliothèque (ordinateur). Un
     // modèle Coory se lit seulement : rien à charger pour écrire.
     const mine = program.source === "mine";
-    const [sessionTemplates, wizard, library, learned] = await Promise.all([
+    const [sessionTemplates, library, learned] = await Promise.all([
       listSessionTemplateChoices(organizationId, chosenDiscipline(program.plan.discipline)),
-      loadWizardData(organizationId),
       mine ? listLibraryChoices(user.id, organizationId) : [],
       mine ? listLearnedWords(organizationId) : [],
     ]);
-    const useTemplate = wizard.templates.find((template) => template.id === program.id);
-    // Chaque arrivée repart d'une fenêtre neuve (Next 16 garde l'état d'une page déjà visitée).
-    const visit = crypto.randomUUID();
     const meta: EditorMeta = {
       base,
       mode: "template",
@@ -120,17 +110,6 @@ async function Template({
         <PageBody fill>
           <ProgramEditor meta={meta} />
         </PageBody>
-        {useTemplate ? (
-          <UseTemplateSheet
-            key={visit}
-            organizationId={organizationId}
-            base={base}
-            template={useTemplate}
-            athletes={wizard.athletes}
-            defaultStartDate={nextMonday(todayIsoInBrussels())}
-            openOnLoad={openUse}
-          />
-        ) : null}
       </EditorProvider>
     );
   }

@@ -1,12 +1,11 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 
-import { draftSaved, fillAthleteName, goToCoachSection, menuEntry } from "./helpers";
+import { draftSaved, fillAthleteName, goToCoachSection, menuEntry, startProgram } from "./helpers";
 
 // L'agenda des semaines (maquette « Programme en blocs » v18, tranche 4) : des cases complètes (durée,
 // titre, toutes les lignes), « × » puis « Annuler », « + Séance » (dans l'ordre, un jour fixe, 4 par
 // jour), « + Semaine » qui copie la dernière, une semaine repliée, les vues de l'ordinateur et du
 // téléphone (gardées dans le navigateur), et une case touchée qui ouvre la séance.
-const ORG = "0a000000-0000-4000-8000-0000000000a1";
 // Modèle Coory « Préparation 10 km » : 8 semaines de 4 séances, dans l'ordre (graine de développement).
 const TEMPLATE = "7a000000-0000-4000-8000-000000000002";
 
@@ -28,12 +27,8 @@ async function newProgram(page: Page, project: string): Promise<string> {
   await page.getByRole("button", { name: "Enregistrer le sportif" }).click();
   await expect(page.getByRole("heading", { name: `Agenda ${suffix}`, level: 1 })).toBeVisible();
   const athleteId = new URL(page.url()).pathname.split("/").pop() ?? "";
-  await page.goto(`/coach/o/${ORG}/programmes/nouveau?sportif=${athleteId}&modele=${TEMPLATE}`);
-  await page.getByLabel("Titre du programme").fill(`Agenda 10 km ${suffix}`);
-  for (let step = 1; step < 4; step += 1) {
-    await page.getByRole("button", { name: "Continuer" }).click();
-  }
-  await page.getByRole("button", { name: "Créer le brouillon" }).click();
+  // Départ (tranche 5) : le modèle choisi, ses réglages ; « Commencer ».
+  await startProgram(page, { athleteId, template: TEMPLATE });
   await expect(page).toHaveURL(/\/programmes\/[0-9a-f-]{36}$/);
   return page.url();
 }
