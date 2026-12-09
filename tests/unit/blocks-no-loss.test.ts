@@ -106,6 +106,8 @@ type Found = {
   v1: Record<string, unknown>[];
   v2: Record<string, unknown>[];
   drafts: Record<string, unknown>[];
+  // Séances déjà en blocs (les modèles Coory depuis la tranche 5).
+  blocks: Record<string, unknown>[];
 };
 
 function dollarQuoted(text: string): string[] {
@@ -117,13 +119,16 @@ function dollarQuoted(text: string): string[] {
 
 function sessionsInSql(path: string): Found {
   const sql = readFileSync(join(process.cwd(), path), "utf8");
-  const found: Found = { v1: [], v2: [], drafts: [] };
+  const found: Found = { v1: [], v2: [], drafts: [], blocks: [] };
   const visit = (value: unknown): void => {
     if (Array.isArray(value)) return value.forEach(visit);
     if (typeof value !== "object" || value === null) return;
     const object = value as Record<string, unknown>;
     const content = object.content as Record<string, unknown> | undefined;
     if (Array.isArray(object.steps) && "discipline" in object) return void found.v1.push(object);
+    if (typeof object.sessionType === "string" && content?.format === "blocks") {
+      return void found.blocks.push(object);
+    }
     if (typeof object.sessionType === "string" && content && "discipline" in content) {
       return void (object.schemaVersion === 2 ? found.v2 : found.drafts).push(object);
     }
@@ -172,9 +177,14 @@ describe("aucune perte à la conversion en blocs", () => {
     for (const session of sessions) checkDraft(session as unknown as Record<string, unknown>);
   });
 
-  it("modèles Coory en base : toutes les séances se lisent, sans perte", () => {
+  // Tranche 5 : les modèles Coory sont en blocs (conversion par blocksOfSession, vérifiée sans perte
+  // par ce test sur le fichier v2 jusqu'au commit 40ac515). Il n'y reste aucune séance v2.
+  it("modèles Coory en base : toutes les séances sont en blocs, et se lisent", () => {
     const found = checkSql("supabase/content/modeles_coory.sql");
-    expect(found.v2.length + found.drafts.length).toBeGreaterThan(100);
+    expect(found.v1.length + found.v2.length + found.drafts.length).toBe(0);
+    expect(found.blocks.length).toBeGreaterThan(100);
+    for (const session of found.blocks)
+      expect(blocksContentSchema.safeParse(session.content).error).toBeUndefined();
   });
 
   it("graine : toutes les séances se lisent, sans perte", () => {
