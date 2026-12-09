@@ -41,6 +41,7 @@ export function TextSheet({
   onConfirm,
   pending = false,
   hint,
+  optional = false,
 }: {
   open: boolean;
   onClose: () => void;
@@ -51,6 +52,8 @@ export function TextSheet({
   onConfirm: (value: string) => void;
   pending?: boolean;
   hint?: string;
+  // Un champ vide est permis (le nom d'une semaine : vide, elle reprend celui de sa phase).
+  optional?: boolean;
 }) {
   const id = useId();
   const [value, setValue] = useState(initial);
@@ -72,7 +75,7 @@ export function TextSheet({
             <button
               type="submit"
               form={id}
-              disabled={!value.trim() || pending}
+              disabled={(!optional && !value.trim()) || pending}
               className={dlgPrimaryButtonClass}
             >
               {confirmLabel}
@@ -85,7 +88,7 @@ export function TextSheet({
         id={id}
         onSubmit={(event) => {
           event.preventDefault();
-          if (value.trim()) onConfirm(value.trim());
+          if (optional || value.trim()) onConfirm(value.trim());
         }}
         className="flex flex-col gap-2"
       >

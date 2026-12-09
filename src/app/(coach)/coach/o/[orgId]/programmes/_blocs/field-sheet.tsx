@@ -26,7 +26,7 @@ const DIRECT_TEXT: Record<string, string> = {
 };
 
 // Choix rapide : rectangle à filet (jamais de capsule), choisi = teinte de l'accent du kit.
-const presetClass =
+export const presetClass =
   "inline-flex h-11 shrink-0 items-center rounded-[10px] border border-dlg-border bg-dlg px-3.5 text-[14px] leading-[normal] font-semibold whitespace-nowrap text-text transition-[background-color,border-color,scale] duration-150 hover:bg-dlg-tile active:scale-[0.97] aria-pressed:border-dlg-chip-line aria-pressed:bg-dlg-accent-tile aria-pressed:text-dlg-accent-ink md:h-[38px]";
 
 const stepButtonClass =

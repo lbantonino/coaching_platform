@@ -1,6 +1,6 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 
-import { draftSaved, fillAthleteName, goToCoachSection } from "./helpers";
+import { draftSaved, fillAthleteName, goToCoachSection, menuEntry } from "./helpers";
 
 // L'agenda des semaines (maquette « Programme en blocs » v18, tranche 4) : des cases complètes (durée,
 // titre, toutes les lignes), « × » puis « Annuler », « + Séance » (dans l'ordre, un jour fixe, 4 par
@@ -232,4 +232,81 @@ test("l'agenda sur ordinateur : la vue « Semaines à gauche », gardée au rech
   await chooseView(page, "De gauche à droite");
   await expect(page.getByRole("region", { name: "Semaines", exact: true })).toHaveCount(0);
   await expect(tile(weekRegion(page, 1), "Fractionné court")).toBeVisible();
+});
+
+// Les menus (tâche 6) : le « ⋯ » d'une case (ActionMenu) et celui d'une semaine (MoreMenu).
+const tileMenu = async (page: Page, week: Locator, title: string, entry: RegExp) => {
+  await week.getByRole("button", { name: `Actions de la séance « ${title} »` }).click();
+  await page.getByRole("dialog").getByRole("button", { name: entry }).click();
+};
+const weekMenu = async (page: Page, index: number, entry: string) => {
+  await page
+    .getByRole("button", { name: `Plus d'actions sur la semaine ${index}` })
+    .filter({ visible: true })
+    .click();
+  await menuEntry(page, entry).click();
+};
+const weekCount = (page: Page) => page.locator("[data-week]").filter({ visible: true });
+
+test("les menus : faire évoluer, copier, changer de place, dupliquer, renommer, allégée, supprimer", async ({
+  page,
+}, testInfo) => {
+  test.setTimeout(120_000);
+  const phone = testInfo.project.name === "telephone";
+  await newProgram(page, testInfo.project.name);
+  if (phone) await chooseView(page, "De gauche à droite");
+
+  // Faire évoluer à partir de la semaine 1 : l'aperçu, puis Appliquer.
+  await weekMenu(page, 1, "Faire évoluer à partir d'ici");
+  const evolve = page.getByRole("dialog", { name: "Faire évoluer à partir de la semaine 1" });
+  await expect(evolve).toContainText("S1 6 × · S2 7 ×");
+  await evolve.getByRole("button", { name: "Appliquer" }).click();
+  await expect(page.getByText("Semaines 2 à 8 mises à jour.")).toBeVisible();
+  await expect(tile(weekRegion(page, 2), "Fractionné court")).toContainText(/×\s?7/);
+
+  // Copier dans les semaines suivantes.
+  await tileMenu(page, weekRegion(page, 1), "Endurance", /^Copier dans les semaines suivantes/);
+  await expect(page.getByText("Séance copiée sur les 7 semaines suivantes.")).toBeVisible();
+  await expect(sessions(weekRegion(page, 2))).toHaveCount(5);
+
+  // Changer de place (dans l'ordre) : « Fractionné court » passe en premier.
+  await tileMenu(page, weekRegion(page, 1), "Fractionné court", /^Changer de place/);
+  await page
+    .getByRole("dialog", { name: "Place de la séance" })
+    .getByRole("button", { name: /^Séance 1/ })
+    .click();
+  await expect.poll(async () => (await titles(weekRegion(page, 1)))[0]).toBe("Fractionné court");
+
+  // Dupliquer la semaine : la copie arrive juste après.
+  await weekMenu(page, 1, "Dupliquer la semaine");
+  await expect(page.getByText("Semaine dupliquée : c'est la semaine 2.")).toBeVisible();
+  await expect(weekCount(page)).toHaveCount(9);
+  expect(await titles(weekRegion(page, 2))).toEqual(await titles(weekRegion(page, 1)));
+
+  // Renommer la semaine.
+  await weekMenu(page, 1, "Renommer la semaine");
+  const rename = page.getByRole("dialog", { name: "Renommer la semaine 1" });
+  await rename.getByLabel("Nom de la semaine").fill("Choc");
+  await rename.getByRole("button", { name: "Renommer" }).click();
+  await expect(weekRegion(page, 1).getByRole("button", { name: /^Semaine 1 Choc/ })).toBeVisible();
+
+  // Allégée : l'étiquette, puis le menu propose de l'enlever.
+  await weekMenu(page, 2, "Marquer comme allégée");
+  await expect(weekRegion(page, 2).getByText("allégée", { exact: true })).toBeVisible();
+  await weekMenu(page, 2, "Ce n'est plus une semaine allégée");
+  await expect(weekRegion(page, 2).getByText("allégée", { exact: true })).toHaveCount(0);
+
+  // Supprimer : jusqu'à la dernière, refusée.
+  for (let left = 9; left > 1; left -= 1) {
+    await weekMenu(page, 1, "Supprimer la semaine");
+    await page
+      .getByRole("button", { name: "Supprimer la semaine", exact: true })
+      .filter({ visible: true })
+      .last()
+      .click();
+    await expect(weekCount(page)).toHaveCount(left - 1);
+  }
+  await weekMenu(page, 1, "Supprimer la semaine");
+  await expect(page.getByText("Il faut garder au moins une semaine.")).toBeVisible();
+  await expect(weekCount(page)).toHaveCount(1);
 });

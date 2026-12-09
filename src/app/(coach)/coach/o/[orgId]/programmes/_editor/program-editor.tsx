@@ -30,28 +30,33 @@ import { ProgramPdfButton } from "@/components/programs/program-pdf-button";
 import { SessionDetail } from "@/components/programs/session-detail";
 import { Avatar } from "@/components/ui/avatar";
 import { MoreMenu, type MoreMenuItem } from "@/components/ui/more-menu";
-import { ActionMenu, ConfirmDialog, DialogBody, Overlay } from "@/components/ui/overlay";
+import { ConfirmDialog, DialogBody, Overlay } from "@/components/ui/overlay";
 import { useToast } from "@/components/ui/toast";
 import type { AthleteValues } from "@/domain/training/blocks/hints";
 import type { LearnedWord } from "@/domain/training/blocks/parse";
 import type { Sport } from "@/domain/training/blocks/schema";
 import { disciplineLabels, disciplineStyles, type Discipline } from "@/domain/training/discipline";
+import { applyEvolution } from "@/domain/training/blocks/evolve";
 import {
-  addSession,
   addSessionOnDay,
   addWeekCopy,
+  copyToFollowingWeeks,
   duplicateSession,
-  duplicateWeekTo,
+  duplicateWeekAfter,
   emptySession,
   findSession,
+  MAX_WEEKS,
+  moveSessionTo,
   removeSession,
   removeWeek,
+  renameWeek,
   restoreSession,
   setWeekLight,
   weekIsFull,
 } from "@/domain/training/plan-edit";
 import {
   phaseOfWeek,
+  weekName,
   type ProgramDraft,
   type ProgramPlan,
   type Week,
@@ -64,6 +69,7 @@ import {
   dayHasRoom,
   isPastWeek,
   orderedSessions,
+  sessionDay,
   sessionsOnDay,
   setWeekFixed,
   setWeekOrdered,
@@ -85,12 +91,20 @@ import {
   duplicateTemplate,
   publishProgram,
   saveProgramAsTemplate,
+  saveSessionAsTemplate,
   unarchiveProgram,
 } from "@/features/programs/actions";
 import type { LibraryChoice } from "@/features/programs/library-choices";
 
+import {
+  copiedMessage,
+  EvolveSheet,
+  PlaceMenu,
+  SessionMenu,
+  WeekMenu,
+} from "../_blocs/agenda-menus";
 import { BlocksSessionEditor, type BlocksSessionMeta } from "../_blocs/blocks-session-editor";
-import { ProgramAgenda, revealWeek, useDesktop, weekRange } from "../_blocs/program-agenda";
+import { ProgramAgenda, revealWeek, useDesktop } from "../_blocs/program-agenda";
 import { openUseTemplate } from "../modeles/[templateId]/use-template-sheet";
 import { rememberEditorDepth, useSafeLeave } from "../_session/safe-leave";
 
@@ -99,10 +113,8 @@ import { DayPicker, ProposeDaysDialog, type DayChoice, type DaysContext } from "
 import {
   DatesSheet,
   DisciplineSheet,
-  DuplicateWeekSheet,
   GoalSheet,
   PublishSheet,
-  SessionTemplateSheet,
   TextSheet,
   type SessionTemplateOption,
 } from "./editor-sheets";
@@ -132,7 +144,11 @@ export type EditorMeta = {
   sessionTemplates: (SessionTemplateOption & { body: SessionBody; version: number })[];
   // La séance ouverte dans l'agenda (ordinateur) : repères du sportif (null dans un modèle),
   // bibliothèque et mots appris, comme sur la page d'une séance.
-  sessionEditor: { athlete: AthleteValues | null; library: LibraryChoice[]; learned: LearnedWord[] };
+  sessionEditor: {
+    athlete: AthleteValues | null;
+    library: LibraryChoice[];
+    learned: LearnedWord[];
+  };
   // Venu de la fiche du sportif (?retour=, revue MVP du 13/11, B15) : le retour du téléphone y ramène.
   returnTo: { href: string; label: string } | null;
   publishContext:
@@ -231,9 +247,11 @@ export function ProgramEditor({ meta }: { meta: EditorMeta }) {
 
   const [sheet, setSheet] = useState<
     | null
-    | "duplicate"
-    | "from-template"
     | "session-menu"
+    | "place"
+    | "save-session-template"
+    | "evolve"
+    | "rename-week"
     | "rename"
     | "discipline"
     | "dates"
@@ -241,7 +259,6 @@ export function ProgramEditor({ meta }: { meta: EditorMeta }) {
     | "save-template"
     | "archive"
     | "publish"
-    | "delete-session"
     | "remove-week"
     | "ordered"
   >(null);
@@ -278,10 +295,6 @@ export function ProgramEditor({ meta }: { meta: EditorMeta }) {
     : null;
   const locked = (index: number) =>
     draft ? isPastWeek(draft.startDate, index, meta.today) : false;
-  const weekLabel = (item: Week) =>
-    draft
-      ? `Semaine ${item.index} · ${weekRange(draft.startDate, item.index)}`
-      : `Semaine ${item.index}`;
   const editHref = (key: string) =>
     readOnly
       ? null
@@ -722,71 +735,91 @@ export function ProgramEditor({ meta }: { meta: EditorMeta }) {
       </p>
     ) : null;
 
-  // Le « ⋯ » d'une semaine (la tâche 6 le complète : Faire évoluer, Renommer…).
+  // Le « ⋯ » d'une semaine (maquette weekMenuSheet), et ses gestes.
+  const duplicateWeek = (index: number) => {
+    const made = { index: null as number | null };
+    update((current) => {
+      const result = duplicateWeekAfter(current, index);
+      made.index = result.index;
+      return result.plan;
+    });
+    const at = made.index;
+    if (at === null) return toast(`${MAX_WEEKS} semaines au plus.`);
+    toast(`Semaine dupliquée : c'est la semaine ${at}.`, {
+      action: { label: "Annuler", onClick: () => update((current) => removeWeek(current, at)) },
+    });
+  };
   const weekMenu = (item: Week) => (
-    <MoreMenu
-      label={`Plus d'actions sur la semaine ${item.index}`}
-      title={`Semaine ${item.index}`}
-      width={250}
-      className="[&>button]:bg-transparent! [&>button]:text-muted! [&>button]:inset-ring-0! lg:[&>button]:size-8!"
-      items={[
-        {
-          label: "Dupliquer vers…",
-          icon: Copy,
-          onSelect: () => {
-            setWeekIndex(item.index);
-            setSheet("duplicate");
-          },
-        },
-        {
-          label: "Ajouter depuis un modèle",
-          icon: LayoutTemplate,
-          onSelect: () => {
-            if (weekIsFull(plan, item.index)) return tooMany();
-            setWeekIndex(item.index);
-            setSheet("from-template");
-          },
-        },
-        {
-          label: item.scheduling === "fixed" ? "Passer dans l'ordre" : "Passer en jours fixes",
-          icon: CalendarDays,
-          onSelect: () => switchMode(item),
-        },
-        {
-          label: item.light ? "Ne plus marquer « allégée »" : "Marquer la semaine « allégée »",
-          icon: Pencil,
-          onSelect: () => update((current) => setWeekLight(current, item.index, !item.light)),
-        },
-        ...(plan.weeks.length > 1
-          ? [
-              {
-                label: "Retirer la semaine",
-                icon: Trash2,
-                destructive: true,
-                onSelect: () => {
-                  setWeekIndex(item.index);
-                  setSheet("remove-week");
-                },
-              },
-            ]
-          : []),
-      ]}
+    <WeekMenu
+      week={item}
+      weeksCount={plan.weeks.length}
+      onDuplicate={() => duplicateWeek(item.index)}
+      onEvolve={() => {
+        setWeekIndex(item.index);
+        setSheet("evolve");
+      }}
+      onSchedule={() => switchMode(item)}
+      onLight={() => update((current) => setWeekLight(current, item.index, !item.light))}
+      onRename={() => {
+        setWeekIndex(item.index);
+        setSheet("rename-week");
+      }}
+      onRemove={() => {
+        if (plan.weeks.length <= 1) return toast("Il faut garder au moins une semaine.");
+        setWeekIndex(item.index);
+        setSheet("remove-week");
+      }}
     />
   );
 
-  const duplicateCurrent = () => {
+  // Le « ⋯ » d'une case (maquette sesMenuSheet), et ses gestes.
+  const duplicateFromMenu = () => {
     if (!week || !session) return;
     if (full) return tooMany();
-    let created: string | null = null;
+    const day = week.scheduling === "fixed" ? sessionDay(session) : null;
+    if (day && !dayHasRoom(week, day))
+      return toast(`${MAX_SESSIONS_PER_DAY} séances au plus par jour.`);
+    const made = { key: null as string | null };
     update((current) => {
       const result = duplicateSession(current, week.index, session.key);
-      created = result.key;
+      made.key = result.key;
       return result.plan;
     });
-    if (created) {
-      setSessionKey(created);
-      toast("Séance dupliquée.");
-    }
+    if (made.key) toast("Séance dupliquée.");
+  };
+  const copyFollowing = () => {
+    if (!week || !session) return;
+    const done = { copied: 0, added: new Set<string>() };
+    update((current) => {
+      const result = copyToFollowingWeeks(current, week.index, session.key);
+      const before = new Set(current.weeks.flatMap((item) => item.sessions.map((s) => s.key)));
+      done.copied = result.copied;
+      done.added = new Set(
+        result.plan.weeks
+          .flatMap((item) => item.sessions.map((s) => s.key))
+          .filter((key) => !before.has(key)),
+      );
+      return result.plan;
+    });
+    const added = done.added;
+    toast(
+      copiedMessage(done.copied, week, session.key),
+      done.copied > 0
+        ? {
+            action: {
+              label: "Annuler",
+              onClick: () =>
+                update((current) => ({
+                  ...current,
+                  weeks: current.weeks.map((item) => ({
+                    ...item,
+                    sessions: item.sessions.filter((s) => !added.has(s.key)),
+                  })),
+                })),
+            },
+          }
+        : undefined,
+    );
   };
 
   const programActions = (phone: boolean) =>
@@ -848,81 +881,82 @@ export function ProgramEditor({ meta }: { meta: EditorMeta }) {
     );
   const sheets = (
     <>
-      {week ? (
-        <DuplicateWeekSheet
-          open={sheet === "duplicate"}
-          onClose={() => setSheet(null)}
-          source={week.index}
-          weeks={plan.weeks}
-          phases={plan.phases}
-          locked={locked}
-          label={weekLabel}
-          onConfirm={(targets) => {
-            update((current) => duplicateWeekTo(current, week.index, targets));
-            setSheet(null);
-            toast(
-              targets.length > 1
-                ? `Semaine ${week.index} dupliquée vers ${targets.length} semaines.`
-                : `Semaine ${week.index} dupliquée.`,
-            );
-          }}
-        />
-      ) : null}
-      <ActionMenu
-        open={sheet === "session-menu" && session !== null}
+      <SessionMenu
+        open={sheet === "session-menu"}
         onClose={() => setSheet(null)}
-        title={session?.title ?? ""}
-        subtitle={week ? `Semaine ${week.index}` : undefined}
-        items={[
-          ...(week?.scheduling === "fixed" && session && !session.withCoach
-            ? [
-                {
-                  label: "Changer le jour",
-                  icon: CalendarDays,
-                  onSelect: () => {
-                    setSheet(null);
-                    setDayPicker(session.key);
-                  },
-                },
-              ]
-            : []),
-          {
-            label: "Dupliquer la séance",
-            icon: Copy,
-            onSelect: () => {
-              setSheet(null);
-              duplicateCurrent();
-            },
-          },
-          {
-            label: "Supprimer la séance",
-            icon: Trash2,
-            destructive: true,
-            onSelect: () => setSheet("delete-session"),
-          },
-        ]}
+        week={week ?? null}
+        sessionKey={session?.key ?? null}
+        weeksCount={plan.weeks.length}
+        onSaveTemplate={() => setSheet("save-session-template")}
+        onDuplicate={duplicateFromMenu}
+        onCopyFollowing={copyFollowing}
+        onMove={() => {
+          if (!session) return;
+          if (week?.scheduling === "fixed") setDayPicker(session.key);
+          else setSheet("place");
+        }}
+        onRemove={() => week && session && removeWithUndo(session.key, week.index)}
       />
-      <SessionTemplateSheet
-        open={sheet === "from-template"}
+      <PlaceMenu
+        open={sheet === "place"}
         onClose={() => setSheet(null)}
-        templates={meta.sessionTemplates}
-        onConfirm={(id) => {
-          const template = meta.sessionTemplates.find((item) => item.id === id);
-          if (!template || !week) return;
+        week={week ?? null}
+        sessionKey={session?.key ?? null}
+        onPlace={(from, to) =>
+          week && update((current) => moveSessionTo(current, week.index, from, to))
+        }
+      />
+      <TextSheet
+        open={sheet === "save-session-template"}
+        onClose={() => setSheet(null)}
+        title="Enregistrer comme modèle de séance"
+        label="Nom du modèle"
+        initial={session?.title ?? ""}
+        confirmLabel="Enregistrer le modèle"
+        hint="Il apparaîtra dans Programmes, onglet « Modèles de séance », et dans la bibliothèque de chaque séance, onglet « Modèles »."
+        pending={pending}
+        onConfirm={(title) =>
+          session &&
+          startTransition(async () => {
+            const result = await saveSessionAsTemplate(organizationId, session, title);
+            setSheet(null);
+            toast(result.ok ? `Modèle « ${title} » enregistré dans Mes modèles.` : result.message);
+          })
+        }
+      />
+      <TextSheet
+        open={sheet === "rename-week"}
+        onClose={() => setSheet(null)}
+        title={`Renommer la semaine ${week?.index ?? ""}`}
+        label="Nom de la semaine"
+        initial={week ? (weekName(plan, week.index) ?? "") : ""}
+        confirmLabel="Renommer"
+        optional
+        hint={plan.phases.length > 0 ? "Vide, la semaine reprend le nom de sa phase." : undefined}
+        onConfirm={(name) => {
+          if (week) update((current) => renameWeek(current, week.index, name || null));
           setSheet(null);
-          if (full) return tooMany();
-          let created: string | null = null;
+        }}
+      />
+      <EvolveSheet
+        open={sheet === "evolve"}
+        onClose={() => setSheet(null)}
+        plan={plan}
+        weekIndex={week?.index ?? 1}
+        onApply={(increments, lightOn) => {
+          if (!week) return;
+          const done = { changed: 0 };
           update((current) => {
-            // Le modèle d'origine est gardé (BR-10, revue MVP du 13/11, C23).
-            const result = addSession(current, week.index, template.body, {
-              sourceTemplate: { id: template.id, version: template.version },
-            });
-            created = result.key;
+            const result = applyEvolution(current, week.index, increments, lightOn);
+            done.changed = result.changed;
             return result.plan;
           });
-          if (!created) return tooMany();
-          setSessionKey(created);
-          toast(`« ${template.title} » ajoutée à la semaine ${week.index}.`);
+          setSheet(null);
+          toast(
+            done.changed > 0
+              ? `Semaines ${week.index + 1} à ${plan.weeks.length} mises à jour.`
+              : "Rien n'a changé : les semaines suivantes n'ont pas ces séances.",
+          );
         }}
       />
       <TextSheet
@@ -994,8 +1028,8 @@ export function ProgramEditor({ meta }: { meta: EditorMeta }) {
       <ConfirmDialog
         open={sheet === "remove-week"}
         onClose={() => setSheet(null)}
-        title={`Retirer la semaine ${week?.index ?? ""} ?`}
-        confirmLabel="Retirer la semaine"
+        title={`Supprimer la semaine ${week?.index ?? ""} ?`}
+        confirmLabel="Supprimer la semaine"
         icon={Trash2}
         onConfirm={() => {
           if (week) {
@@ -1065,21 +1099,6 @@ export function ProgramEditor({ meta }: { meta: EditorMeta }) {
         {target.kind === "program"
           ? "Il quitte la liste des programmes et la fiche du sportif. Ses versions publiées restent conservées."
           : "Il ne sera plus proposé. Les programmes déjà créés avec lui ne changent pas."}
-      </ConfirmDialog>
-      <ConfirmDialog
-        open={sheet === "delete-session"}
-        onClose={() => setSheet(null)}
-        title="Supprimer cette séance ?"
-        confirmLabel="Supprimer"
-        icon={Trash2}
-        onConfirm={() => {
-          if (!week || !session) return;
-          update((current) => removeSession(current, week.index, session.key));
-          setSessionKey(null);
-          setSheet(null);
-        }}
-      >
-        {session ? `« ${session.title} » sort du brouillon de la semaine ${week?.index}.` : null}
       </ConfirmDialog>
       {draft ? (
         <PublishSheet
@@ -1229,7 +1248,11 @@ export function ProgramEditor({ meta }: { meta: EditorMeta }) {
         weekNote={pastWeekNote}
         weekMenu={readOnly ? undefined : weekMenu}
         onOpen={(key, index) =>
-          readOnly ? setReading({ key, week: index }) : desktop ? openOnDesk(key) : void openSession(key)
+          readOnly
+            ? setReading({ key, week: index })
+            : desktop
+              ? openOnDesk(key)
+              : void openSession(key)
         }
         onClose={closeOnDesk}
         editor={

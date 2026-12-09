@@ -279,7 +279,7 @@ test("TC-06, TC-07, TC-13, TC-16 : depuis la fiche, jours fixes à la phase, pub
       .getByRole("button", { name: /^Actions de la séance/ })
       .nth(1)
       .click();
-    await page.getByRole("button", { name: "Changer le jour", exact: true }).click();
+    await page.getByRole("button", { name: /^Changer de jour/ }).click();
     const picker = page.getByRole("dialog", { name: "Jour de la séance" });
     await picker.getByRole("button", { name: /S1/ }).click();
     const moment = picker.getByRole("group", { name: "Moment de la séance" });
