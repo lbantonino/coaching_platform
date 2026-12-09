@@ -190,9 +190,10 @@ test("dupliquer puis supprimer, Annuler", async ({ page }) => {
 
 test("superset avec le suivant", async ({ page }) => {
   await openSession(page, STRENGTH_TEMPLATE, "Force A");
-  // Des noms neufs à chaque passage : « Créer l'exercice » les retient pour l'organisation.
+  // Des noms neufs à chaque passage : « Créer l'exercice » les retient pour l'organisation. Sans « o »
+  // (09/12) : un nom retenu qui contient « ok » répondait aussi aux boutons « OK » des autres tests.
   const suffix = Array.from({ length: 5 }, () =>
-    String.fromCharCode(97 + Math.floor(Math.random() * 26)),
+    String.fromCharCode(97 + Math.floor(Math.random() * 14)),
   ).join("");
   await createExercise(page, `Pompes ${suffix}`);
   await createExercise(page, `Tractions ${suffix}`);

@@ -33,7 +33,12 @@ import type { ProgramDraft } from "@/domain/training/program-plan";
 import { withEstimatedDuration } from "@/domain/training/session-duration";
 import { HYROX_DIVISIONS, type HyroxDivision } from "@/domain/training/session-ids";
 import type { SessionDraft } from "@/domain/training/session-v2";
-import { learnWord, saveSessionAsTemplate } from "@/features/programs/actions";
+import {
+  archiveTemplate,
+  duplicateTemplate,
+  learnWord,
+  saveSessionAsTemplate,
+} from "@/features/programs/actions";
 import type { LibraryChoice } from "@/features/programs/library-choices";
 import type { SessionTemplateChoice } from "@/features/programs/templates";
 
@@ -70,6 +75,9 @@ export type BlocksSessionMeta = {
   returnTo: { href: string; label: string } | null;
   // Venu de l'éditeur du programme, lui-même ouvert depuis la fiche (B15) : son retour vers la fiche.
   editorReturn?: string | null;
+  // Un modèle de séance à moi (tranche 5) : la séance EST le modèle. Ni semaine ni rendez-vous ; le
+  // menu duplique ou supprime le modèle. Le retour (returnTo) mène à l'onglet « Modèles de séance ».
+  sessionTemplate?: { id: string } | null;
 };
 
 // La séance ouverte dans l'agenda de l'ordinateur, sous sa semaine (avec « Fermer la séance ») ou au
@@ -161,7 +169,7 @@ export function BlocksSessionEditor({
   meta: BlocksSessionMeta;
   embedded?: EmbeddedSession;
 }) {
-  const { plan, update, organizationId, readOnly } = useEditor<ProgramDraft>();
+  const { plan, update, organizationId, readOnly, flush } = useEditor<ProgramDraft>();
   const toast = useToast();
   const [pending, startTransition] = useTransition();
   const { leave, pending: leaving, dialog: leaveDialog } = useSafeLeave();
@@ -315,6 +323,60 @@ export function BlocksSessionEditor({
   };
 
   // --- Menu « ⋯ » de la séance -----------------------------------------------------------------
+  const template = meta.sessionTemplate ?? null;
+  // Modèle de séance : la copie part de ce qui est écrit (enregistré d'abord), puis s'ouvre.
+  const duplicateModel = (id: string) =>
+    startTransition(async () => {
+      if (!(await flush())) return toast("Enregistre d'abord le modèle, puis réessaie.");
+      const result = await duplicateTemplate(organizationId, "session", id);
+      if (!result.ok) return toast(result.message);
+      toast("Modèle dupliqué : renomme-le pour en faire une variante.");
+      leave(`${meta.base}/modeles/${result.templateId}`);
+    });
+  const templateItems = template
+    ? [
+        { label: "Dupliquer le modèle", icon: Copy, onSelect: () => duplicateModel(template.id) },
+        {
+          label: "Supprimer le modèle",
+          icon: Trash2,
+          destructive: true,
+          onSelect: () => setDialog("delete"),
+        },
+      ]
+    : null;
+  const sessionItems = [
+    {
+      label: "Enregistrer comme modèle",
+      icon: LayoutTemplate,
+      highlighted: true,
+      onSelect: () => setDialog("template"),
+    },
+    {
+      label: "Dupliquer la séance",
+      icon: Copy,
+      onSelect: () => {
+        let created: string | null = null;
+        update((current) => {
+          const result = duplicateSession(current, meta.weekIndex, meta.sessionKey);
+          created = result.key;
+          return result.plan;
+        });
+        // Semaine pleine (14 séances, D-164) : rien n'est copié (revue MVP, C12).
+        if (!created) return toast("14 séances au plus par semaine.");
+        toast("Séance dupliquée.");
+        if (embedded) return embedded.onOpen(created);
+        // La copie s'ouvre avec les mêmes retours (fiche du sportif ou éditeur), B16.
+        leave(sessionHref(meta, created, meta.returnTo?.href ?? null));
+      },
+    },
+    {
+      label: "Supprimer la séance",
+      icon: Trash2,
+      destructive: true,
+      onSelect: () => setDialog("delete"),
+    },
+  ];
+
   const menu = (phone: boolean) => (
     <MoreMenu
       label="Plus d'actions sur la séance"
@@ -325,36 +387,7 @@ export function BlocksSessionEditor({
           ? [{ label: "Renommer la séance", icon: PenLine, onSelect: () => openSheet("title") }]
           : []),
         { label: "Corriger la durée", icon: Clock, onSelect: () => openSheet("duration") },
-        {
-          label: "Enregistrer comme modèle",
-          icon: LayoutTemplate,
-          highlighted: true,
-          onSelect: () => setDialog("template"),
-        },
-        {
-          label: "Dupliquer la séance",
-          icon: Copy,
-          onSelect: () => {
-            let created: string | null = null;
-            update((current) => {
-              const result = duplicateSession(current, meta.weekIndex, meta.sessionKey);
-              created = result.key;
-              return result.plan;
-            });
-            // Semaine pleine (14 séances, D-164) : rien n'est copié (revue MVP, C12).
-            if (!created) return toast("14 séances au plus par semaine.");
-            toast("Séance dupliquée.");
-            if (embedded) return embedded.onOpen(created);
-            // La copie s'ouvre avec les mêmes retours (fiche du sportif ou éditeur), B16.
-            leave(sessionHref(meta, created, meta.returnTo?.href ?? null));
-          },
-        },
-        {
-          label: "Supprimer la séance",
-          icon: Trash2,
-          destructive: true,
-          onSelect: () => setDialog("delete"),
-        },
+        ...(templateItems ?? sessionItems),
       ]}
     />
   );
@@ -462,8 +495,29 @@ export function BlocksSessionEditor({
           })
         }
       />
+      {template ? (
+        <ConfirmDialog
+          open={dialog === "delete"}
+          onClose={() => setDialog(null)}
+          title="Supprimer ce modèle ?"
+          confirmLabel="Supprimer"
+          icon={Trash2}
+          pending={pending}
+          onConfirm={() =>
+            startTransition(async () => {
+              const result = await archiveTemplate(organizationId, "session", template.id);
+              setDialog(null);
+              if (!result.ok) return toast(result.message);
+              toast(`Modèle « ${session.title} » supprimé.`);
+              leave(backHref);
+            })
+          }
+        >
+          Il ne sera plus proposé. Les séances déjà copiées dans des programmes ne changent pas.
+        </ConfirmDialog>
+      ) : null}
       <ConfirmDialog
-        open={dialog === "delete"}
+        open={dialog === "delete" && !template}
         onClose={() => setDialog(null)}
         title="Supprimer cette séance ?"
         confirmLabel="Supprimer"

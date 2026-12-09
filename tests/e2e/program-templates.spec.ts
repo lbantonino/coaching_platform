@@ -1,10 +1,14 @@
 import { expect, test, type Page } from "@playwright/test";
 
+import { draftSaved, menuEntry, openProgramSession, startProgram } from "./helpers";
+
 // Page Programmes en trois onglets (tranche 5, maquette v18) : « Mes programmes », « Modèles de
 // programme », « Modèles de séance », chacun avec son bouton de création (en-tête sur ordinateur,
 // bouton flottant sur téléphone).
 const ORG = "0a000000-0000-4000-8000-0000000000a1";
 const TEN_K = "7a000000-0000-4000-8000-000000000002";
+// Modèle de séance Coory « Sortie longue ».
+const LONG_RUN = "7b000000-0000-4000-8000-000000000001";
 
 async function login(page: Page) {
   await page.goto("/login");
@@ -82,4 +86,133 @@ test("Modèles de séance : le filtre « Coory » et les étapes sur les cartes"
   for (const card of await cards.all()) {
     await expect(card.getByRole("button", { name: /Personnaliser/ })).toBeVisible();
   }
+});
+
+// --- L'éditeur d'un modèle de séance (tranche 5, tâche 6) -------------------------------------------
+const writer = (page: Page) =>
+  page.getByRole("textbox", { name: "Écrire un bloc ou toute la séance" });
+const blocks = (page: Page) => page.locator("[data-block]");
+
+// Écrit une ligne dans la barre d'écriture et attend son enregistrement.
+async function write(page: Page, line: string) {
+  await writer(page).fill(line);
+  const saved = draftSaved(page);
+  await writer(page).press("Enter");
+  await saved;
+}
+
+// Renomme le modèle ouvert (le nom de sa séance) et attend l'enregistrement : les modèles de test
+// portent le marqueur du projet et de l'heure (nettoyés en fin de suite).
+async function rename(page: Page, name: string) {
+  await page
+    .getByRole("button", { name: "Modifier le nom de la séance" })
+    .filter({ visible: true })
+    .click();
+  const sheet = page.getByRole("dialog", { name: "Nom de la séance" });
+  await sheet.getByRole("textbox", { name: "Nom de la séance" }).fill(name);
+  const saved = draftSaved(page);
+  await sheet.getByRole("button", { name: "OK" }).click();
+  await saved;
+  await expect(page.getByRole("heading", { name, level: 2 })).toBeVisible();
+}
+
+test("« Nouveau modèle de séance » : il s'écrit, se garde, et sert dans une séance", async ({
+  page,
+}, testInfo) => {
+  const name = `Modèle ${testInfo.project.name}-${Date.now()}`;
+  await login(page);
+  await page.goto(`/coach/o/${ORG}/programmes?onglet=modeles-seance`);
+  await page
+    .getByRole("button", { name: "Nouveau modèle de séance" })
+    .filter({ visible: true })
+    .click();
+  await expect(page).toHaveURL(/\/programmes\/modeles\/[0-9a-f-]{36}$/);
+  await expect(page.getByRole("heading", { name: "Nouveau modèle", level: 2 })).toBeVisible();
+  await rename(page, name);
+  await write(page, "10 min échauffement");
+  await expect(blocks(page)).toHaveCount(1);
+
+  await page.reload();
+  await expect(page.getByRole("heading", { name, level: 2 })).toBeVisible();
+  await expect(blocks(page)).toHaveCount(1);
+  await expect(blocks(page).first()).toContainText(/chauffement/i);
+  // Le retour mène à l'onglet des modèles de séance (chemin de l'en-tête sur ordinateur, barre du
+  // haut sur téléphone).
+  await expect(
+    page
+      .locator('main a[href*="onglet=modeles-seance"]')
+      .or(page.getByRole("banner").getByRole("button", { name: "Modèles de séance" }))
+      .filter({ visible: true })
+      .first(),
+  ).toBeVisible();
+
+  // Dans la bibliothèque d'une séance, onglet « Modèles » : « Mes modèles ».
+  await startProgram(page, {
+    template: TEN_K,
+    title: `Programme ${testInfo.project.name}-${Date.now()}`,
+  });
+  await openProgramSession(page, "Endurance");
+  const phone = (page.viewportSize()?.width ?? 1280) < 1024;
+  const panel = phone
+    ? page.getByRole("dialog", { name: /^Ajouter (à la séance|dans)/ })
+    : page.getByRole("complementary", { name: "Bibliothèque" });
+  if (phone) await page.getByRole("button", { name: "Ajouter depuis la bibliothèque" }).click();
+  await panel.getByRole("radio", { name: "Modèles", exact: true }).dispatchEvent("click");
+  await panel.getByRole("radio", { name: "Mes modèles", exact: true }).dispatchEvent("click");
+  await expect(panel.getByRole("button", { name: new RegExp(`^${name},`) })).toBeVisible();
+});
+
+test("« Personnaliser » un modèle Coory : la copie s'ouvre et s'écrit, l'original ne change pas", async ({
+  page,
+}, testInfo) => {
+  const name = `Sortie longue ${testInfo.project.name}-${Date.now()}`;
+  await login(page);
+  await page.goto(`/coach/o/${ORG}/programmes?onglet=modeles-seance&source=coory`);
+  await page
+    .getByRole("article", { name: "Sortie longue" })
+    .filter({ visible: true })
+    .getByRole("button", { name: "Personnaliser" })
+    .click();
+  await expect(
+    page.getByText("« Sortie longue » copiée dans tes modèles : modifie-la à ta façon."),
+  ).toBeVisible();
+  await expect(page).toHaveURL(/\/programmes\/modeles\/[0-9a-f-]{36}$/);
+  await expect(page).not.toHaveURL(new RegExp(LONG_RUN));
+  await expect(page.getByRole("heading", { name: "Sortie longue", level: 2 })).toBeVisible();
+  const before = await blocks(page).count();
+  expect(before).toBeGreaterThan(0);
+  await rename(page, name);
+  await write(page, "5 min retour au calme");
+  await page.reload();
+  await expect(page.getByRole("heading", { name, level: 2 })).toBeVisible();
+  await expect(blocks(page)).toHaveCount(before + 1);
+
+  // « Dupliquer le modèle » ouvre la copie ; « Supprimer le modèle » la range et revient à l'onglet.
+  const copied = page.url();
+  await page
+    .getByRole("button", { name: "Plus d'actions sur la séance" })
+    .filter({ visible: true })
+    .click();
+  await menuEntry(page, "Dupliquer le modèle").click();
+  await expect(
+    page.getByText("Modèle dupliqué : renomme-le pour en faire une variante."),
+  ).toBeVisible();
+  await expect(page).not.toHaveURL(copied);
+  await expect(page.getByRole("heading", { name, level: 2 })).toBeVisible();
+  await page
+    .getByRole("button", { name: "Plus d'actions sur la séance" })
+    .filter({ visible: true })
+    .click();
+  await menuEntry(page, "Supprimer le modèle").click();
+  await page.getByRole("dialog").getByRole("button", { name: "Supprimer", exact: true }).click();
+  await expect(page).toHaveURL(/onglet=modeles-seance/);
+  await expect(page.getByRole("article", { name })).toHaveCount(1);
+
+  // Le modèle Coory : en lecture, sans barre d'écriture, avec « Personnaliser ».
+  await page.goto(`/coach/o/${ORG}/programmes/modeles/${LONG_RUN}`);
+  await expect(
+    page.getByRole("button", { name: "Personnaliser" }).filter({ visible: true }),
+  ).toBeVisible();
+  await expect(writer(page)).toHaveCount(0);
+  await expect(page.getByText(name)).toHaveCount(0);
 });

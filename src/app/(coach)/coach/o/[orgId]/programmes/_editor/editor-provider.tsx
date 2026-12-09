@@ -11,6 +11,7 @@ import {
   type ReactNode,
 } from "react";
 
+import { templateBody } from "@/domain/training/blocks/session";
 import { recordIds, replayIds } from "@/domain/training/local-id";
 import type { ProgramDraft, ProgramPlan } from "@/domain/training/program-plan";
 import { saveDraft, updateTemplate } from "@/features/programs/actions";
@@ -22,8 +23,12 @@ import { saveDraft, updateTemplate } from "@/features/programs/actions";
 
 export type SaveStatus = "saved" | "saving" | "error" | "conflict";
 
+// Un modèle de séance (tranche 5) s'écrit dans le même éditeur : son plan d'une semaine et d'une
+// séance (templatePlan), enregistré comme le corps du modèle (templateBody).
 export type EditorTarget =
-  { kind: "program"; programId: string } | { kind: "template"; templateId: string };
+  | { kind: "program"; programId: string }
+  | { kind: "template"; templateId: string }
+  | { kind: "session-template"; templateId: string };
 
 type EditorValue<P extends ProgramPlan | ProgramDraft = ProgramPlan | ProgramDraft> = {
   organizationId: string;
@@ -90,7 +95,7 @@ export function EditorProvider({
   const storeKey =
     target.kind === "program"
       ? `coory-revision:program:${target.programId}`
-      : `coory-revision:template:${target.templateId}`;
+      : `coory-revision:${target.kind}:${target.templateId}`;
   // En retard sur une version enregistrée DANS CET ONGLET par un autre éditeur (l'éditeur de séance,
   // avant le retour au programme) : la version à jour est en route (rechargement). Les gestes faits
   // d'ici là sont gardés pour être rejoués sur elle, et rien ne part avec l'ancienne version (bug du
@@ -125,10 +130,10 @@ export function EditorProvider({
           )
         : await updateTemplate(
             organizationId,
-            "program",
+            target.kind === "template" ? "program" : "session",
             target.templateId,
             revisionRef.current,
-            current,
+            target.kind === "template" ? current : templateBody(current as ProgramPlan),
           ).then((r) => (r.ok ? { ok: true as const, revision: r.version } : r));
     if (!result.ok) {
       setError(result.issues?.[0] ? `${result.message} (${result.issues[0]})` : result.message);

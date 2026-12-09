@@ -1,4 +1,5 @@
 import type { Discipline } from "../discipline";
+import type { ProgramPlan } from "../program-plan";
 import type { HyroxDivision } from "../session-ids";
 import type { AnySessionContent, SessionBody, SessionContent } from "../session-v2";
 import { reid } from "./edit";
@@ -119,4 +120,48 @@ export function withDivision(
   if (division) next.hyroxDivision = division;
   else delete next.hyroxDivision;
   return next;
+}
+
+// ---------------------------------------------------------------------------
+// L'éditeur d'un modèle de séance (tranche 5) : le modèle s'ouvre comme un plan d'une semaine et d'une
+// seule séance (clé « modele »), pour réutiliser l'éditeur de séance en blocs ; il s'enregistre en
+// reprenant cette séance. Le titre du modèle est celui de la séance. Un modèle v2 s'ouvre en blocs.
+// ---------------------------------------------------------------------------
+
+export const TEMPLATE_SESSION_KEY = "modele";
+
+export function templatePlan(title: string, body: SessionBody): ProgramPlan {
+  const session = toBlocksSession({ ...body, title });
+  return {
+    schemaVersion: 2,
+    title,
+    discipline: sessionDiscipline(session.content),
+    aimDefaults: { running: "pace", strength: "kg" },
+    sessionsPerWeek: 1,
+    phases: [],
+    weeks: [
+      {
+        index: 1,
+        light: false,
+        scheduling: "ordered",
+        sessions: [{ ...session, key: TEMPLATE_SESSION_KEY, athleteCanMove: false }],
+      },
+    ],
+  };
+}
+
+// La séance du plan, sans ce qui n'appartient qu'à une séance de programme (clé, jour, moment,
+// rendez-vous, modèle d'origine, durée « écrite à la main »).
+export function templateBody(plan: ProgramPlan): SessionBody {
+  const session = plan.weeks[0]?.sessions.find((item) => item.key === TEMPLATE_SESSION_KEY);
+  if (!session) throw new Error("Le modèle n'a pas de séance.");
+  const { title, sessionType, durationMinutes, objective, coachTip, content } = session;
+  return {
+    title,
+    sessionType,
+    durationMinutes,
+    ...(objective !== undefined ? { objective } : {}),
+    ...(coachTip !== undefined ? { coachTip } : {}),
+    content,
+  };
 }
