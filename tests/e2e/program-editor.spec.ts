@@ -1,6 +1,11 @@
 import { expect, test, type Page } from "@playwright/test";
 
-import { fillAthleteName, goToCoachSection, setFirstStepDuration } from "./helpers";
+import {
+  fillAthleteName,
+  goToCoachSection,
+  openProgramSession,
+  setFirstStepDuration,
+} from "./helpers";
 
 // Éditeur de programmes (phase 3b, D-157) : l'assistant crée un brouillon depuis un modèle Coory, le
 // brouillon s'ouvre dans l'éditeur, une séance Running se modifie, « Terminer » revient au programme.
@@ -43,11 +48,8 @@ test("TC-02, TC-10 : brouillon depuis un modèle Coory, séance Running modifié
   await expect(page.getByText(title).first()).toBeVisible();
   const programUrl = page.url();
 
-  // L'éditeur : semaine 1, sa première séance (« Endurance »), puis l'éditeur de séance.
-  // Téléphone : la page ouvre sur la semaine 1 (D-187) ; sa séance s'ouvre depuis sa carte.
-  if (phone) await page.getByRole("button", { name: "Endurance", exact: true }).click();
-  await page.getByRole("button", { name: "Modifier la séance" }).click();
-  await expect(page).toHaveURL(/\/seances\/[^/]+$/);
+  // L'agenda : la case de la première séance de la semaine 1 (« Endurance ») ouvre l'éditeur de séance.
+  await openProgramSession(page, "Endurance");
   await expect(page.getByRole("heading", { name: "Endurance", level: 2 })).toBeVisible();
 
   // La première étape (30 min) passe à 12 min : sa colonne « Durée », puis sa fiche (éditeur en
@@ -88,19 +90,15 @@ test("TC-02, TC-10 : brouillon depuis un modèle Coory, séance Running modifié
   // Téléphone : « ← Semaine 1 » remonte jusqu'à la semaine (geste de retour cohérent, 17/11) ;
   // ordinateur : « Terminer » rouvre la semaine et la séance.
   await expect(page).toHaveURL(phone ? /\/[0-9a-f-]{36}(\?semaine=1)?$/ : /\?semaine=1&seance=/);
-  // De retour, une nouvelle séance s'ajoute : l'éditeur repart du brouillon à jour (bug du 10/11 :
-  // l'ancien état réaffiché enregistrait en conflit, puis « Page introuvable »). Toutes les
-  // disciplines sont proposées (D-163) : une séance de musculation dans ce programme running (le modèle
-  // 10 km a 4 séances par semaine depuis D-165, la nouvelle est la 5e).
-  await page.getByRole("button", { name: "Ajouter une séance" }).click();
-  const choice = page.getByRole("dialog", { name: "Nouvelle séance" });
-  await expect(choice.getByRole("button", { name: /^Running/ })).toBeVisible();
-  await expect(choice.getByRole("button", { name: /^Hyrox/ })).toBeVisible();
-  await choice.getByRole("button", { name: /^Musculation/ }).click();
-  await expect(page).toHaveURL(/\/seances\/[^/]+$/);
-  await expect(
-    page.getByRole("button", { name: /^Discipline : Musculation/ }).filter({ visible: true }),
-  ).toBeVisible();
+  // De retour, une nouvelle séance s'ajoute et s'ouvre : l'éditeur repart du brouillon à jour (bug du
+  // 10/11 : l'ancien état réaffiché enregistrait en conflit, puis « Page introuvable »). « + Séance »
+  // ajoute une case vide (tranche 4 ; le modèle 10 km a 4 séances par semaine, la nouvelle est la 5e).
+  await page
+    .getByRole("button", { name: "Ajouter une séance à la semaine 1" })
+    .filter({ visible: true })
+    .click();
+  await openProgramSession(page, "Séance vide");
+  await expect(page.getByRole("heading", { name: "Nouvelle séance", level: 2 })).toBeVisible();
   // La modification est enregistrée dans le brouillon : la séance l'affiche au retour.
   await page.goto(programUrl);
   await expect(
@@ -113,16 +111,17 @@ test("TC-02, TC-10 : brouillon depuis un modèle Coory, séance Running modifié
   // TC-02 : le modèle Coory n'a pas changé (sa première séance garde ses 30 min).
   if (phone) return;
   await page.goto(`/coach/o/${ORG}/programmes/modeles/${TEMPLATE}?semaine=1`);
-  const detail = page.getByRole("complementary", { name: "Séance choisie" });
-  await expect(detail.getByText(/30 min/).first()).toBeVisible();
-  await expect(detail.getByText(/12 min/)).toHaveCount(0);
+  const first = page
+    .getByRole("region", { name: "Semaine 1", exact: true })
+    .getByRole("button", { name: "Endurance", exact: true });
+  await expect(first).toContainText("30:00");
+  await expect(first).not.toContainText("12 min");
 });
 
 // Modèle « Bloc force 4 semaines » (Mes modèles du coach A, graine de développement).
 const STRENGTH_TEMPLATE = "7a000000-0000-4000-8000-000000000011";
 
 test("TC-11 : séries en saisie rapide, et % du max sans max connu", async ({ page }, testInfo) => {
-  const phone = testInfo.project.name === "telephone";
   const suffix = `${testInfo.project.name}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
   const athlete = `Force ${suffix}`;
 
@@ -144,8 +143,7 @@ test("TC-11 : séries en saisie rapide, et % du max sans max connu", async ({ pa
   await page.getByRole("button", { name: "Créer le brouillon" }).click();
   await expect(page).toHaveURL(/\/programmes\/[0-9a-f-]{36}$/);
 
-  if (phone) await page.getByRole("button", { name: "Force A", exact: true }).click();
-  await page.getByRole("button", { name: "Modifier la séance" }).click();
+  await openProgramSession(page, "Force A");
   await expect(page.getByRole("heading", { name: "Force A", level: 2 })).toBeVisible();
 
   // Premier exercice : 5 séries de 3 répétitions, chacune dans sa fiche (éditeur en blocs, tranche 2).
@@ -247,8 +245,10 @@ test("TC-06, TC-07, TC-13, TC-16 : depuis la fiche, jours fixes à la phase, pub
   await expect(page).toHaveURL(/\/programmes\/[0-9a-f-]{36}$/);
 
   if (!phone) {
-    // TC-06 : jours fixes, appliqués à la phase « Base » (semaines 1 à 3 du modèle).
-    await page.getByText("Jours fixes", { exact: true }).filter({ visible: true }).click();
+    // TC-06 : jours fixes (le « ⋯ » de la semaine, tranche 4), appliqués à la phase « Base »
+    // (semaines 1 à 3 du modèle, dont c'est le nom de semaine).
+    await page.getByRole("button", { name: "Plus d'actions sur la semaine 1" }).click();
+    await page.getByRole("menuitem", { name: "Passer en jours fixes" }).click();
     await expect(page.getByRole("heading", { name: /^Fixer les jours/ })).toBeVisible();
     await page
       .getByRole("group", { name: "Appliquer à" })
@@ -258,32 +258,30 @@ test("TC-06, TC-07, TC-13, TC-16 : depuis la fiche, jours fixes à la phase, pub
     await expect(
       page.getByText("Jours fixés ; les semaines passées n'ont pas changé."),
     ).toBeVisible();
-    const weeks = page.getByRole("navigation", { name: "Semaines" });
-    for (const index of [1, 2, 3])
-      await expect(
-        weeks
-          .getByRole("button", { name: new RegExp(`^Semaine ${index}\\b`) })
-          .locator('[aria-label="jours fixes"]'),
-      ).toHaveCount(1);
-    await expect(
-      weeks.getByRole("button", { name: /^Semaine 4\b/ }).locator('[aria-label="jours fixes"]'),
-    ).toHaveCount(0);
+    // Une semaine en jours fixes dit ses dates ; une semaine dans l'ordre, son nombre de séances.
+    const head = (index: number) =>
+      page
+        .getByRole("region", { name: `Semaine ${index}`, exact: true })
+        .getByRole("button", { name: new RegExp(`^Semaine ${index}\\b`) });
+    for (const index of [1, 2, 3]) await expect(head(index)).not.toContainText("séances");
+    await expect(head(4)).toContainText("4 séances");
 
     // TC-07, D-164 : la séance 2 posée le jour de la séance 1 : c'est permis (jusqu'à 4 par jour),
     // le moment se choisit (le soir est proposé) et chaque séance du jour l'affiche.
-    await page
-      .getByRole("button", { name: /^Changer le jour de la séance/ })
+    const week1 = page.getByRole("region", { name: "Semaine 1", exact: true });
+    await week1
+      .getByRole("button", { name: /^Actions de la séance/ })
       .nth(1)
       .click();
-    const picker = page.getByRole("complementary", { name: "Jour de la séance" });
+    await page.getByRole("button", { name: "Changer le jour", exact: true }).click();
+    const picker = page.getByRole("dialog", { name: "Jour de la séance" });
     await picker.getByRole("button", { name: /S1/ }).click();
     const moment = picker.getByRole("group", { name: "Moment de la séance" });
     await expect(moment.getByRole("radio", { name: "Soir" })).toBeChecked();
     await picker.getByRole("button", { name: "Valider" }).click();
-    await expect(page.getByRole("complementary", { name: "Jour de la séance" })).toHaveCount(0);
-    const weekColumn = page.getByRole("region", { name: /^Semaine \d+$/ }).first();
-    await expect(weekColumn.getByText("Matin", { exact: true }).first()).toBeVisible();
-    await expect(weekColumn.getByText("Soir", { exact: true }).first()).toBeVisible();
+    await expect(page.getByRole("dialog", { name: "Jour de la séance" })).toHaveCount(0);
+    await expect(week1.getByText(/^Matin ·/).first()).toBeVisible();
+    await expect(week1.getByText(/^Soir ·/).first()).toBeVisible();
   }
 
   // Publier : la version 1, puis l'état « Publié v1 ».

@@ -1,11 +1,15 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  addSessionOnDay,
   addWeekCopy,
   copyToFollowingWeeks,
+  emptySession,
   duplicateWeekAfter,
   removeWeek,
+  removeSession,
   renameWeek,
+  restoreSession,
   sessionKeys,
   weekTitle,
 } from "@/domain/training/plan-edit";
@@ -136,5 +140,54 @@ describe("Supprimer la semaine", () => {
   it("la dernière semaine restante ne se supprime pas", () => {
     const single = draft({ weeks: draft().weeks.slice(0, 1), phases: [] });
     expect(removeWeek(single, 1)).toBe(single);
+  });
+});
+
+describe("+ Séance : une séance vide, le jour choisi", () => {
+  it("une séance vide du sport du programme, valide pour le brouillon", () => {
+    const body = emptySession("strength");
+    expect(body.content).toEqual({ format: "blocks", sport: "strength", items: [] });
+    expect(body.sessionType).toBe("Musculation");
+    const { plan, key } = addSessionOnDay(draft(), 3, body, null);
+    expect(key).not.toBeNull();
+    expect(plan.weeks[2]?.sessions).toHaveLength(1);
+    expect(programDraftSchema.safeParse(plan).success).toBe(true);
+  });
+  it("jours fixes : le jour choisi, avec un moment s'il en a déjà une ; 4 au plus", () => {
+    const start = draft({ phases: [], weeks: [fixedWeek(1, [friday("a")])] });
+    const { plan, key } = addSessionOnDay(start, 1, emptySession("running"), "fri");
+    const added = plan.weeks[0]?.sessions.find((session) => session.key === key);
+    expect(added?.fixedDay).toBe("fri");
+    expect(added?.moment).toBe("evening");
+    expect(plan.weeks[0]?.sessions[0]?.moment).toBe("morning");
+    const full = draft({
+      phases: [],
+      weeks: [fixedWeek(1, [friday("f1"), friday("f2"), friday("f3"), friday("f4")])],
+    });
+    expect(addSessionOnDay(full, 1, emptySession("running"), "fri").key).toBeNull();
+  });
+  it("une semaine pleine (14) refuse", () => {
+    const fourteen = Array.from({ length: 14 }, (_, i) => runningSession({ key: `x${i}` }));
+    const start = draft({
+      phases: [],
+      weeks: [{ index: 1, light: false, scheduling: "ordered", sessions: fourteen }],
+    });
+    expect(addSessionOnDay(start, 1, emptySession("running"), null)).toEqual({
+      plan: start,
+      key: null,
+    });
+  });
+});
+
+describe("Supprimer une séance, puis « Annuler »", () => {
+  it("elle revient à sa place, avec son contenu ; déjà là, rien ne change", () => {
+    const start = draft();
+    const week = start.weeks[0];
+    const session = week?.sessions[0];
+    if (!week || !session) throw new Error("fixture");
+    const removed = removeSession(start, 1, session.key);
+    const back = restoreSession(removed, 1, session, 0);
+    expect(back.weeks[0]?.sessions).toEqual(week.sessions);
+    expect(restoreSession(back, 1, session, 0)).toBe(back);
   });
 });

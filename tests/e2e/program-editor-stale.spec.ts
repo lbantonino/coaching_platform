@@ -1,6 +1,11 @@
 import { expect, test, type Page } from "@playwright/test";
 
-import { fillAthleteName, goToCoachSection, setFirstStepDuration } from "./helpers";
+import {
+  fillAthleteName,
+  goToCoachSection,
+  openProgramSession,
+  setFirstStepDuration,
+} from "./helpers";
 
 // Bug du 19/11 (TC-02 instable sur téléphone) : l'éditeur de séance enregistre le brouillon, puis le
 // retour rouvre la page du programme, gardée en mémoire avec l'ANCIENNE version du brouillon. Tant que
@@ -47,9 +52,7 @@ test("retour de l'éditeur de séance : un ajout fait avant la relecture du brou
   const programPath = new URL(page.url()).pathname;
 
   // L'éditeur de séance (en blocs) : la première étape passe de 30 à 12 min (enregistrée).
-  if (phone) await page.getByRole("button", { name: "Endurance", exact: true }).click();
-  await page.getByRole("button", { name: "Modifier la séance" }).click();
-  await expect(page).toHaveURL(/\/seances\/[^/]+$/);
+  await openProgramSession(page, "Endurance");
   await setFirstStepDuration(page, "12 min");
 
   // Le rechargement de la page du programme (requête RSC) est ralenti de 3 s à partir d'ici.
@@ -71,22 +74,22 @@ test("retour de l'éditeur de séance : un ajout fait avant la relecture du brou
   }
   await expect(page).toHaveURL(new RegExp(`${programPath}(\\?.*)?$`));
 
-  // Tout de suite, avant la relecture : une séance de musculation s'ajoute et s'ouvre.
-  await page.getByRole("button", { name: "Ajouter une séance" }).click();
+  // Tout de suite, avant la relecture : une séance s'ajoute (une case vide, tranche 4) et s'ouvre.
   await page
-    .getByRole("dialog", { name: "Nouvelle séance" })
-    .getByRole("button", { name: /^Musculation/ })
+    .getByRole("button", { name: "Ajouter une séance à la semaine 1" })
+    .filter({ visible: true })
     .click();
-  await expect(page).toHaveURL(/\/seances\/[^/]+$/, { timeout: 15_000 });
-  await expect(page.getByRole("heading", { name: "Nouvelle séance", level: 2 })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Discipline : Musculation" })).toBeVisible();
+  await openProgramSession(page, "Séance vide");
+  await expect(page.getByRole("heading", { name: "Nouvelle séance", level: 2 })).toBeVisible({
+    timeout: 15_000,
+  });
   await expect(page.getByText("Le brouillon n'est pas enregistré")).toHaveCount(0);
 
   // La modification de l'éditeur de séance est restée (12 min), à côté de la nouvelle séance.
   await page.unroute((url) => url.pathname === programPath);
   await page.goto(programPath);
-  if (phone) await page.getByRole("button", { name: "Endurance", exact: true }).click();
+  await openProgramSession(page, "Endurance");
   await expect(
-    page.getByRole("list", { name: "Étapes de la séance" }).filter({ visible: true }),
-  ).toContainText(/(?<!\d)12\smin\b/);
+    page.getByRole("button", { name: "Durée : 12 min", exact: true }).first(),
+  ).toBeVisible();
 });

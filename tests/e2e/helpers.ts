@@ -262,3 +262,17 @@ export function menuEntry(page: Page, name: string) {
     .or(page.getByRole("button", { name, exact: true }))
     .filter({ visible: true });
 }
+
+// --- Agenda d'un programme (tranche 4) --------------------------------------------------------------
+// Ouvre une séance de l'agenda d'un programme (ou d'un modèle) par son titre : sa case (ordinateur, ou
+// téléphone « De gauche à droite ») ou sa ligne (téléphone, liste). La première dans l'ordre des
+// semaines.
+export async function openProgramSession(page: Page, title: string) {
+  await page
+    .locator("[data-session-key]")
+    .filter({ visible: true })
+    .filter({ has: page.getByText(title, { exact: true }) })
+    .first()
+    .click();
+  await expect(page).toHaveURL(/\/seances\/[^/?]+/);
+}

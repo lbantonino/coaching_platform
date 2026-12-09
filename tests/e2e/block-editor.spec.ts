@@ -6,6 +6,7 @@ import {
   goToCoachSection,
   menuEntry,
   openAthleteTab,
+  openProgramSession,
 } from "./helpers";
 
 // Éditeur de séance en blocs (tranche 2, maquette v18) : une ligne par étape façon Garmin, chaque
@@ -25,15 +26,9 @@ async function login(page: Page) {
   await expect(page).toHaveURL(/\/coach$/);
 }
 
-// Depuis la page d'un programme (ou d'un modèle) : la carte de la séance, puis « Modifier la séance ».
+// Depuis l'agenda d'un programme (ou d'un modèle) : la case de la séance (tranche 4).
 async function openFromProgram(page: Page, session: string) {
-  await page
-    .getByRole("button", { name: new RegExp(`^${session}`) })
-    .filter({ visible: true })
-    .first()
-    .click();
-  await page.getByRole("button", { name: "Modifier la séance" }).filter({ visible: true }).click();
-  await expect(page).toHaveURL(/\/seances\/[^/]+$/);
+  await openProgramSession(page, session);
   await expect(page.getByRole("heading", { name: session, level: 2 })).toBeVisible();
 }
 

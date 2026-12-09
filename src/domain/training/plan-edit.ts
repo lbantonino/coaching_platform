@@ -1,4 +1,5 @@
 import { contentFromV2 } from "./blocks/from-v2";
+import { sportLabels, type Sport } from "./blocks/schema";
 import { localId } from "./local-id";
 import {
   weekName,
@@ -20,6 +21,7 @@ import {
   type SessionBody,
   type SessionContent,
   type SessionDraft,
+  type Weekday,
 } from "./session-v2";
 
 export { localId };
@@ -247,6 +249,62 @@ export function addSession<T extends Plan>(
     })),
     key,
   };
+}
+
+// « + Séance » de l'agenda (maquette addorder, addday) : une séance vide, du sport du programme ; le
+// coach l'écrit ensuite (la case dit « Séance vide · Touche pour écrire »).
+export function emptySession(sport: Sport): SessionBody {
+  return {
+    title: BLANK_SESSION_TITLE,
+    sessionType: sportLabels[sport],
+    durationMinutes: 5,
+    content: { format: "blocks", sport, items: [] },
+  };
+}
+
+// Ajouter une séance à une semaine, sur un jour en jours fixes (avec un moment si le jour en a déjà
+// une ; 4 par jour au plus), à la fin sinon. key = null si la semaine ou le jour est plein.
+export function addSessionOnDay<T extends Plan>(
+  plan: T,
+  weekIndex: number,
+  body: SessionBody,
+  day: Weekday | null,
+): { plan: T; key: string | null } {
+  const week = plan.weeks.find((item) => item.index === weekIndex);
+  if (!week || weekIsFull(plan, weekIndex)) return { plan, key: null };
+  const onDay = week.scheduling === "fixed" && day !== null;
+  if (onDay && !dayHasRoom(week, day)) return { plan, key: null };
+  const key = localId("s", sessionKeys(plan));
+  const moment = onDay ? suggestedMoment(week, day) : null;
+  const session: SessionDraft = {
+    ...body,
+    key,
+    athleteCanMove: false,
+    ...(onDay ? { fixedDay: day } : {}),
+    ...(moment ? { moment } : {}),
+  };
+  return {
+    plan: updateWeek(plan, weekIndex, (current) =>
+      fillMoments({ ...current, sessions: [...current.sessions, session] }),
+    ),
+    key,
+  };
+}
+
+// « Annuler » après la croix : la séance revient à sa place, avec son contenu. Déjà là (Annuler deux
+// fois) ou semaine pleine : rien ne change.
+export function restoreSession<T extends Plan>(
+  plan: T,
+  weekIndex: number,
+  session: SessionDraft,
+  position: number,
+): T {
+  if (findSession(plan, session.key) || weekIsFull(plan, weekIndex)) return plan;
+  return updateWeek(plan, weekIndex, (week) => {
+    const sessions = [...week.sessions];
+    sessions.splice(Math.min(Math.max(position, 0), sessions.length), 0, session);
+    return { ...week, sessions };
+  });
 }
 
 export function moveSession<T extends Plan>(

@@ -17,12 +17,15 @@ async function login(page: Page) {
 
 test("une séance de musculation en cartes : « 4 séries · … », pas de RIR, lien vers la Bibliothèque", async ({
   page,
-}, testInfo) => {
-  const phone = testInfo.project.name === "telephone";
+}) => {
   await login(page);
   await page.goto(`/coach/o/${ORG}/programmes/modeles/${FORCE}?semaine=1`);
-  // Téléphone : la séance s'ouvre depuis sa carte ; ordinateur : la première est déjà à droite.
-  if (phone) await page.locator("button[aria-pressed]").filter({ visible: true }).first().click();
+  // Un modèle en lecture seule : la case de la première séance (agenda, tranche 4) l'ouvre à lire.
+  await page
+    .getByRole("region", { name: "Semaine 1", exact: true })
+    .locator("[data-session-key]")
+    .first()
+    .click();
 
   const steps = page.getByRole("list", { name: "Étapes de la séance" }).filter({ visible: true });
   await expect(steps).toBeVisible();

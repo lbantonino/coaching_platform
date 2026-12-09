@@ -1,6 +1,11 @@
 import { expect, test, type Page } from "@playwright/test";
 
-import { fillAthleteName, goToCoachSection, setFirstStepDuration } from "./helpers";
+import {
+  fillAthleteName,
+  goToCoachSection,
+  openProgramSession,
+  setFirstStepDuration,
+} from "./helpers";
 
 // Cas de test des maquettes « Programmes » (handoff 14_QA/TEST_CASES.md), phase 4 du 10/11/2026.
 // Chaque test porte le numéro du cas. Les autres cas : TC-02, TC-10 et TC-11 dans
@@ -39,7 +44,7 @@ async function expectNoChart(page: Page) {
   expect(big).toBe(0);
 }
 
-test("TC-01, TC-14, TC-05, TC-04 : de zéro, publication bloquée, phases, modèle, archives", async ({
+test("TC-01, TC-14, TC-04 : de zéro, publication bloquée, modèle, archives", async ({
   page,
 }, testInfo) => {
   const phone = testInfo.project.name === "telephone";
@@ -71,56 +76,24 @@ test("TC-01, TC-14, TC-05, TC-04 : de zéro, publication bloquée, phases, modè
   ).toBeVisible();
   const programUrl = page.url();
 
-  if (phone) {
-    // Téléphone : l'accueil est la semaine 1 (D-187) ; « Semaine 1 ⌄ » ouvre la liste : 12 semaines
-    // vides, et « + Semaine », « + Phase » sous la liste (phase 4).
-    await page.getByRole("button", { name: /^Choisir une semaine/ }).click();
-    await expect(page.getByRole("button", { name: /^Semaine \d+ / })).toHaveCount(12);
-    await expect(
-      page.getByText("Aucune séance", { exact: true }).filter({ visible: true }).first(),
-    ).toBeVisible();
-    await expect(page.getByRole("button", { name: "Semaine", exact: true })).toBeVisible();
-    await expect(page.getByRole("button", { name: "Phase", exact: true })).toBeVisible();
-    return;
-  }
-
-  const weeks = page.getByRole("navigation", { name: "Semaines" });
-  await expect(weeks.getByRole("button", { name: /^Semaine \d+/ })).toHaveCount(12);
+  // L'agenda (tranche 4) : 12 semaines sans séance, « + Séance » dans chacune, « + Semaine » dessous.
+  // Les phases sont devenues des noms de semaine (option A) : plus de « + Phase » (TC-05 retiré).
+  await expect(page.locator("[data-week]").filter({ visible: true })).toHaveCount(12);
+  await expect(page.locator("[data-session-key]").filter({ visible: true })).toHaveCount(0);
   await expect(
-    page.getByText("Aucune séance cette semaine.").filter({ visible: true }),
+    page
+      .getByRole("button", { name: "Ajouter une séance à la semaine 12" })
+      .filter({ visible: true }),
   ).toBeVisible();
+  await expect(page.getByRole("button", { name: "Semaine", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Phase", exact: true })).toHaveCount(0);
+  if (phone) return;
 
   // TC-14 : sans séance, la publication est bloquée.
   await page.getByRole("button", { name: "Publier" }).first().click();
   const publish = page.getByRole("dialog", { name: /^Publier le programme/ });
   await expect(publish.getByRole("button", { name: "Publier la version 1" })).toBeDisabled();
   await page.keyboard.press("Escape");
-
-  // TC-05 : une phase S5–9, renommée puis retirée ; les 12 semaines restent.
-  await weeks.getByRole("button", { name: "Phase", exact: true }).click();
-  // En-tête d'une phase (carte aérée du 11/11) : son nom, puis sa plage à part.
-  const phaseHeader = (name: string) => weeks.locator("[data-phase-header]", { hasText: name });
-  await expect(phaseHeader("Base")).toContainText("S1–12");
-  await page.getByRole("button", { name: "Plus d'actions sur la phase Base" }).click();
-  await page.getByRole("menuitem", { name: "Modifier les semaines" }).click();
-  const range = page.getByRole("dialog", { name: "Semaines de la phase Base" });
-  await range.getByRole("combobox", { name: "Première semaine" }).selectOption("5");
-  await range.getByRole("combobox", { name: "Dernière semaine" }).selectOption("9");
-  await range.getByRole("button", { name: "Enregistrer" }).click();
-  await expect(phaseHeader("Base")).toContainText("S5–9");
-  await page.getByRole("button", { name: "Plus d'actions sur la phase Base" }).click();
-  await page.getByRole("menuitem", { name: "Renommer la phase" }).click();
-  await page.getByRole("textbox", { name: "Nom de la phase" }).fill("Bloc 2");
-  await page.getByRole("button", { name: "Renommer" }).click();
-  await expect(phaseHeader("Bloc 2")).toContainText("S5–9");
-  await page.getByRole("button", { name: "Plus d'actions sur la phase Bloc 2" }).click();
-  await page.getByRole("menuitem", { name: "Retirer la phase" }).click();
-  await page
-    .getByRole("dialog", { name: "Retirer la phase « Bloc 2 » ?" })
-    .getByRole("button", { name: "Retirer la phase" })
-    .click();
-  await expect(phaseHeader("Bloc 2")).toHaveCount(0);
-  await expect(weeks.getByRole("button", { name: /^Semaine \d+/ })).toHaveCount(12);
 
   // TC-04 : « Enregistrer comme modèle » : il arrive dans Mes modèles, sans sportif ni dates.
   const templateName = `Modèle ${suffix}`;
@@ -169,8 +142,9 @@ test("TC-03, TC-18 : un modèle Coory se lit, se duplique, et ses séances se mo
   await expect(page).not.toHaveURL(new RegExp(COORY_TEMPLATE));
   await expect(page.getByText("Mes modèles", { exact: true }).first()).toBeVisible();
 
-  // EDT-F09 (phase 4) : la séance d'un modèle « Mes modèles » s'ouvre dans l'éditeur de séance.
-  await page.getByRole("button", { name: "Modifier la séance" }).click();
+  // EDT-F09 (phase 4) : la séance d'un modèle « Mes modèles » s'ouvre dans l'éditeur de séance (sa
+  // case dans l'agenda, tranche 4).
+  await openProgramSession(page, "Endurance");
   await expect(page).toHaveURL(/\/modeles\/[0-9a-f-]{36}\/seances\/[^/]+$/);
   await expect(page.getByRole("heading", { name: "Endurance", level: 2 })).toBeVisible();
   await expectNoChart(page);

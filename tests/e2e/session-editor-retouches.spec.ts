@@ -1,6 +1,6 @@
 import { expect, test, type Page, type TestInfo } from "@playwright/test";
 
-import { fillAthleteName, goToCoachSection } from "./helpers";
+import { fillAthleteName, goToCoachSection, openProgramSession } from "./helpers";
 
 // Retouches de l'éditeur de séance demandées par Antonino le 24/11/2026 : renommer la séance en
 // cliquant sur son nom, le bouton qui valide toujours visible, « Terminer » aussi sur téléphone.
@@ -38,10 +38,7 @@ async function openForceA(page: Page, testInfo: TestInfo) {
   }
   await page.getByRole("button", { name: "Créer le brouillon" }).click();
   await expect(page).toHaveURL(/\/programmes\/[0-9a-f-]{36}$/);
-  if (phone) await page.getByRole("button", { name: "Force A", exact: true }).click();
-  await page.getByRole("button", { name: "Modifier la séance" }).click();
-  // Le détail du programme a aussi un titre « Force A » cliquable (24/11) : attendre l'éditeur.
-  await expect(page).toHaveURL(/\/seances\//);
+  await openProgramSession(page, "Force A");
   await expect(title(page, "Force A")).toBeVisible();
   return { phone };
 }
@@ -111,11 +108,9 @@ test("téléphone : « Terminer » revient au programme, sur la semaine de la s�
     .fill("Force du lundi");
   await page.keyboard.press("Enter");
   await page.getByRole("button", { name: "Terminer" }).filter({ visible: true }).click();
-  // Comme « ← Semaine 1 » (le téléphone n'a pas de colonne de droite) : la semaine, avec la séance.
+  // Comme « ← Semaine 1 » : l'agenda du programme (tranche 4), la semaine 1 avec la séance.
   await expect(page).not.toHaveURL(/\/seances\//);
   await expect(page).toHaveURL(/\/programmes\/[0-9a-f-]{36}/);
-  await expect(
-    page.getByRole("heading", { name: "Semaine 1", level: 2 }).filter({ visible: true }),
-  ).toBeVisible();
+  await expect(page.getByRole("region", { name: "Semaine 1", exact: true })).toBeVisible();
   await expect(page.getByText("Force du lundi").filter({ visible: true }).first()).toBeVisible();
 });

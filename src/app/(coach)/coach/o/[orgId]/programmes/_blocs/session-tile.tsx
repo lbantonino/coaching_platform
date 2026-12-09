@@ -1,13 +1,12 @@
 "use client";
 
 import { Ellipsis, Route, Timer, User, X } from "lucide-react";
+import { useId } from "react";
 
 import { asBlocksContent } from "@/domain/training/blocks/from-v2";
 import type { SessionContentV3 } from "@/domain/training/blocks/schema";
 import { tileModel, tileStats, type TileRow, type TileTone } from "@/domain/training/blocks/tile";
 import type { SessionDraft } from "@/domain/training/session-v2";
-
-import { sportText } from "./session-head";
 
 // La case d'une séance dans l'agenda des semaines (maquette v18 : tileIn, tileBody, tileRows ; graisses
 // de la v13 : titre 600, noms 500, valeurs 400). En haut la durée façon Garmin et les km (petits, gris),
@@ -125,12 +124,16 @@ export function SessionTile({
   const { rows, more } = tileModel(content, max);
   const stats = tileStats(content, session.durationMinutes);
   const tone = domain(content);
+  // Le nom du bouton est le titre (« Force A ») ; le reste de la case le décrit.
+  const id = useId();
   return (
-    <div className="group/tile relative flex min-w-0 flex-col" data-session-tile={session.key}>
+    <div className="group/tile relative flex min-w-0 flex-col" data-session-key={session.key}>
       <button
         type="button"
         onClick={onOpen}
         aria-current={current ? "true" : undefined}
+        aria-labelledby={`${id}-t`}
+        aria-describedby={`${id}-k ${id}-s ${id}-r ${id}-c`}
         className={`flex min-w-0 flex-1 flex-col gap-[5px] rounded-[16px] bg-surface pt-3 pr-3 pb-3.5 pl-3 text-left transition-[scale,box-shadow] duration-150 active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet lg:rounded-[13px] ${
           current
             ? "inset-ring-2 inset-ring-violet-ring shadow-lift"
@@ -138,7 +141,10 @@ export function SessionTile({
         }`}
       >
         {stats.clock || stats.km ? (
-          <span className="flex flex-wrap gap-x-2.5 gap-y-0.5 pr-14 text-[11px] leading-[1.3] font-medium text-muted tabular-nums lg:pr-0">
+          <span
+            id={`${id}-s`}
+            className="flex flex-wrap gap-x-2.5 gap-y-0.5 pr-14 text-[11px] leading-[1.3] font-medium text-muted tabular-nums lg:pr-0"
+          >
             {stats.clock ? (
               <span className="inline-flex items-center gap-1 whitespace-nowrap">
                 <Timer aria-hidden size={12} strokeWidth={2} className="text-faint" />
@@ -156,22 +162,25 @@ export function SessionTile({
           </span>
         ) : null}
         <span
+          id={`${id}-k`}
           className={`mt-[3px] text-[10px] leading-[1.3] font-semibold tracking-[0.07em] uppercase ${
             stats.clock || stats.km ? "" : "pr-14 lg:pr-0"
           } ${empty ? "text-faint" : tone.text}`}
         >
           {label}
-          {empty ? null : <span className="sr-only"> · {sportText(content)}</span>}
         </span>
-        <span className="line-clamp-3 text-[14px] leading-[1.25] font-semibold break-words text-text">
+        <span
+          id={`${id}-t`}
+          className="line-clamp-3 text-[14px] leading-[1.25] font-semibold break-words text-text"
+        >
           {name}
         </span>
         {empty ? (
-          <span className="mt-auto pt-1 text-[12px] leading-[1.35] text-muted">
+          <span id={`${id}-r`} className="mt-auto pt-1 text-[12px] leading-[1.35] text-muted">
             Touche pour écrire
           </span>
         ) : (
-          <span className="mt-[7px] flex min-w-0 flex-col gap-[9px]">
+          <span id={`${id}-r`} className="mt-[7px] flex min-w-0 flex-col gap-[9px]">
             <Rows rows={rows} badge={tone.badge} />
             {more > 0 ? (
               <span className="pl-2.5 text-[11.5px] leading-[1.3] font-medium text-muted">
@@ -183,7 +192,9 @@ export function SessionTile({
         {coach ? (
           <span className="mt-1 inline-flex h-6 items-center gap-[5px] self-start rounded-[6px] bg-bg px-2 text-[11.5px] leading-[normal] font-medium text-text-2">
             <User aria-hidden size={12} strokeWidth={2} className="shrink-0" />
-            <span className="truncate">{coach}</span>
+            <span id={`${id}-c`} className="truncate">
+              {coach}
+            </span>
           </span>
         ) : null}
       </button>

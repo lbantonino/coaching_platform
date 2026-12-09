@@ -4,13 +4,8 @@ import { sessionDiscipline } from "@/domain/training/blocks/session";
 import {
   Archive,
   ArchiveRestore,
-  ArrowLeft,
   CalendarClock,
   CalendarDays,
-  CalendarRange,
-  ChevronDown,
-  ChevronLeft,
-  ChevronRight,
   Copy,
   Eye,
   FileDown,
@@ -18,7 +13,6 @@ import {
   Flag,
   History,
   LayoutTemplate,
-  ListFilter,
   Lock,
   Pencil,
   Plus,
@@ -28,55 +22,28 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useRef, useState, useTransition } from "react";
+import { useEffect, useMemo, useState, useTransition } from "react";
 
-import {
-  BackGuardProvider,
-  BackLink,
-  barBackClass,
-  barBackIcon,
-} from "@/components/layout/back-link";
-import { MobileBarTitle, phoneFabClass } from "@/components/layout/mobile-bar";
-import { EditorSessionCard } from "@/components/programs/editor-session-card";
-import { useReorder } from "@/components/programs/use-reorder";
+import { BackGuardProvider, BackLink } from "@/components/layout/back-link";
+import { MobileBarTitle } from "@/components/layout/mobile-bar";
 import { ProgramPdfButton } from "@/components/programs/program-pdf-button";
-import {
-  SessionDetail,
-  titleSize,
-  type SessionDetailEditing,
-} from "@/components/programs/session-detail";
+import { SessionDetail } from "@/components/programs/session-detail";
 import { Avatar } from "@/components/ui/avatar";
-import { dialogDisciplineIcons } from "@/components/ui/kit-icons";
 import { MoreMenu, type MoreMenuItem } from "@/components/ui/more-menu";
-import {
-  ActionMenu,
-  ConfirmDialog,
-  DialogBody,
-  Overlay,
-  type ActionMenuItem,
-} from "@/components/ui/overlay";
-import { SegmentedControl } from "@/components/ui/segmented-control";
-import { SelectField } from "@/components/ui/select-field";
+import { ActionMenu, ConfirmDialog, DialogBody, Overlay } from "@/components/ui/overlay";
 import { useToast } from "@/components/ui/toast";
+import type { Sport } from "@/domain/training/blocks/schema";
 import { disciplineLabels, disciplineStyles, type Discipline } from "@/domain/training/discipline";
-import { withEstimatedDuration } from "@/domain/training/session-duration";
 import {
-  addPhase,
   addSession,
-  addWeek,
-  blankSession,
+  addSessionOnDay,
+  addWeekCopy,
   duplicateSession,
   duplicateWeekTo,
-  findSession,
-  moveSession,
-  moveSessionTo,
-  phaseRangeBounds,
-  removePhase,
+  emptySession,
   removeSession,
   removeWeek,
-  renamePhase,
-  replaceSession,
-  setPhaseRange,
+  restoreSession,
   setWeekLight,
   weekIsFull,
 } from "@/domain/training/plan-edit";
@@ -91,24 +58,23 @@ import {
   applySessionDay,
   applyWeekSchedule,
   dayApplicationReach,
+  dayHasRoom,
   isPastWeek,
   orderedSessions,
-  sessionMoment,
-  sessionDay,
+  sessionsOnDay,
   setWeekFixed,
   setWeekOrdered,
   weekMonday,
   type ScheduleScope,
 } from "@/domain/training/scheduling";
 import {
+  MAX_SESSIONS_PER_DAY,
   MAX_SESSIONS_PER_WEEK,
-  sessionMomentLabels,
+  WEEKDAYS,
   type SessionBody,
-  type SessionDiscipline,
   type SessionDraft,
   type Weekday,
 } from "@/domain/training/session-v2";
-import { sessionHeadline } from "@/domain/training/session-view";
 import {
   archiveProgram,
   archiveTemplate,
@@ -119,82 +85,31 @@ import {
   unarchiveProgram,
 } from "@/features/programs/actions";
 
+import { ProgramAgenda, revealWeek, weekRange } from "../_blocs/program-agenda";
 import { openUseTemplate } from "../modeles/[templateId]/use-template-sheet";
-import { InlineDuration } from "../_session/inline-duration";
-import { InlineTitle, SESSION_TITLE_MAX } from "../_session/inline-title";
 import { rememberEditorDepth, useSafeLeave } from "../_session/safe-leave";
 
-import { DropLine, Handle } from "./drag-parts";
 import { saveStatusLabel, useEditor } from "./editor-provider";
-import {
-  DayPad,
-  DayPicker,
-  DayStrip,
-  MiniDayStrip,
-  ProposeDaysDialog,
-  type DayChoice,
-  type DaysContext,
-} from "./fixed-days";
+import { DayPicker, ProposeDaysDialog, type DayChoice, type DaysContext } from "./fixed-days";
 import {
   DatesSheet,
   DisciplineSheet,
   DuplicateWeekSheet,
   GoalSheet,
-  PhaseRangeSheet,
   PublishSheet,
   SessionTemplateSheet,
   TextSheet,
   type SessionTemplateOption,
 } from "./editor-sheets";
 
-// Éditeur de programme (maquette 03, EDT-01 à 05, D-157). Ordinateur : bandeau du programme, puis
-// trois colonnes (semaines groupées par phase 196 px · la semaine · la séance choisie 304 px).
-// Téléphone : une pile de navigation (Semaines → une semaine → une séance), le retour dans la barre
-// du haut (« ← Programmes », « ← Semaines », « ← Semaine 2 »). Un modèle s'ouvre ici aussi, sans
-// sportif ni dates (« Semaine 1 à N ») ; un modèle Coory en lecture seule.
+// Éditeur de programme (maquette « Programme en blocs » v18, tranche 4). En haut, la carte du
+// programme (ordinateur) ou son en-tête (téléphone) ; dessous, l'agenda des semaines : chaque semaine
+// et ses séances en cases complètes (durée, distance, toute la séance). Toucher une case ouvre la
+// séance ; « × » la supprime avec « Annuler » ; « + Séance » ajoute une séance vide du sport du
+// programme ; « + Semaine » copie la dernière. Les phases sont devenues des noms de semaine (option A).
+// Un modèle s'ouvre ici aussi, sans sportif ni dates ; un modèle Coory en lecture seule.
 
-// Téléphone : chaque niveau ouvert de la pile est aussi une étape de l'historique du navigateur, pour
-// que le geste de retour de l'iPhone (balayage depuis le bord) remonte d'un niveau comme le retour de
-// la barre, au lieu de quitter le programme (test d'Antonino sur iPhone, 15/11/2026). L'adresse garde
-// ?semaine= (et ?seance=), comme au retour d'une séance. L'ordinateur n'a pas de niveaux : rien n'y
-// change.
-type EditorLevel = "weeks" | "week" | "session";
-const LEVEL_STATE = "cooryEditorLevel";
 const isPhone = () => !window.matchMedia("(min-width: 1024px)").matches;
-const here = () => `${window.location.pathname}${window.location.search}`;
-// Les niveaux « séance » ouverts par la pile, gardés aussi HORS de l'historique (relecture du 18/11) :
-// un rechargement des données (router.refresh, au retour de l'éditeur de séance) réécrit l'entrée
-// d'historique sans notre marque (Next ne garde pas un état personnel sur une navigation « soft »).
-// L'adresse d'un niveau « séance » (?seance=…) lui est propre ; la liste vit le temps de l'onglet.
-const stackSessions = new Set<string>();
-const sessionOpenedByStack = () =>
-  window.history.state?.[LEVEL_STATE] === "session" || stackSessions.has(here());
-
-function writeLevel(
-  mode: "push" | "replace",
-  level: EditorLevel,
-  week: number | null,
-  session: string | null,
-) {
-  if (!isPhone()) return;
-  const url = new URL(window.location.href);
-  url.searchParams.delete("semaine");
-  url.searchParams.delete("seance");
-  if (week) url.searchParams.set("semaine", String(week));
-  if (level === "session" && session) url.searchParams.set("seance", session);
-  const href = `${url.pathname}${url.search}`;
-  if (mode === "push") {
-    window.history.pushState({ [LEVEL_STATE]: level }, "", href);
-    if (level === "session") stackSessions.add(href);
-  }
-  // Remplacer garde la marque « ouvert par la pile » : le retour de la barre reste un retour arrière.
-  else
-    window.history.replaceState(
-      window.history.state?.[LEVEL_STATE] ? { [LEVEL_STATE]: level } : null,
-      "",
-      href,
-    );
-}
 
 export type EditorMeta = {
   base: string;
@@ -222,7 +137,6 @@ export type EditorMeta = {
       })
     | null;
 };
-
 const dayMonth = new Intl.DateTimeFormat("fr-BE", {
   day: "numeric",
   month: "short",
@@ -231,16 +145,6 @@ const dayMonth = new Intl.DateTimeFormat("fr-BE", {
 const dayOnly = new Intl.DateTimeFormat("fr-BE", { day: "numeric", timeZone: "UTC" });
 const weekdayShort = new Intl.DateTimeFormat("fr-BE", { weekday: "short", timeZone: "UTC" });
 const asDate = (iso: string) => new Date(`${iso}T00:00:00Z`);
-
-function weekRange(startDate: string, index: number): string {
-  const monday = weekMonday(startDate, index);
-  const sunday = new Date(asDate(monday));
-  sunday.setUTCDate(sunday.getUTCDate() + 6);
-  const sameMonth = asDate(monday).getUTCMonth() === sunday.getUTCMonth();
-  return sameMonth
-    ? `${dayOnly.format(asDate(monday))} – ${dayMonth.format(sunday)}`
-    : `${dayMonth.format(asDate(monday))} – ${dayMonth.format(sunday)}`;
-}
 
 function coachLabel(session: SessionDraft): string | undefined {
   if (!session.withCoach) return undefined;
@@ -252,23 +156,21 @@ function coachLabel(session: SessionDraft): string | undefined {
 
 const PUBLISH_EVENT = "coory:publier";
 
-// Plage d'une phase dans la colonne des semaines : « S5–7 », ou « S4 » pour une seule semaine.
-const phaseRangeShort = (phase: { weekFrom: number; weekTo: number }) =>
-  phase.weekFrom === phase.weekTo ? `S${phase.weekFrom}` : `S${phase.weekFrom}–${phase.weekTo}`;
-
 const isDraft = (plan: ProgramPlan | ProgramDraft): plan is ProgramDraft => "startDate" in plan;
 
-// « Nouvelle séance » : les trois disciplines d'une séance, celle du programme en premier (un
-// programme hybride garde l'ordre Running, Musculation, Hyrox).
-type NewSessionDiscipline = Exclude<SessionDiscipline, "hybrid">;
-const SESSION_DISCIPLINES: NewSessionDiscipline[] = ["running", "strength", "hyrox"];
-const sessionDisciplinesFor = (main: Discipline): NewSessionDiscipline[] =>
-  [...SESSION_DISCIPLINES].sort((a, b) => Number(b === main) - Number(a === main));
-const disciplineHints: Record<NewSessionDiscipline, string> = {
-  running: "Endurance, fractionné, sortie longue",
-  strength: "Renfo, force, gainage",
-  hyrox: "Stations, enchaînements, simulation",
-};
+// « + Séance » : une séance vide du sport du programme (un programme hybride commence en course).
+const sportOf = (discipline: Discipline): Sport =>
+  discipline === "hybrid" ? "running" : discipline;
+
+// « + Séance » d'une semaine en jours fixes, sans jour choisi (vue liste) : le premier jour libre,
+// sinon le premier qui a encore de la place.
+function firstFreeDay(week: Week): Weekday | null {
+  return (
+    WEEKDAYS.find((day) => sessionsOnDay(week, day).length === 0) ??
+    WEEKDAYS.find((day) => dayHasRoom(week, day)) ??
+    null
+  );
+}
 
 const pill =
   // Étiquette : un rectangle aux coins arrondis, jamais une capsule (16/11/2026).
@@ -302,6 +204,7 @@ export function ProgramEditor({ meta }: { meta: EditorMeta }) {
     }
     return 1;
   }, [startDate, meta.today, plan.weeks.length]);
+  // La semaine dont on ouvre une fenêtre (son « ⋯ », le « ⋯ » d'une de ses séances).
   const [weekIndex, setWeekIndex] = useState(() =>
     meta.focus.week && plan.weeks.some((item) => item.index === meta.focus.week)
       ? meta.focus.week
@@ -309,26 +212,15 @@ export function ProgramEditor({ meta }: { meta: EditorMeta }) {
   );
   const week = plan.weeks.find((item) => item.index === weekIndex) ?? plan.weeks[0];
   const ordered = useMemo(() => (week ? orderedSessions(week) : []), [week]);
-  // Glisser une séance par sa poignée (ordinateur, semaine « dans l'ordre ») : EDT-F06.
-  const reorder = useReorder((from, to) => {
-    if (week) update((current) => moveSessionTo(current, week.index, from, to));
-  });
-  const [sessionKey, setSessionKey] = useState<string | null>(
-    ordered.find((item) => item.key === meta.focus.session)?.key ?? ordered[0]?.key ?? null,
-  );
+  // La séance mise en avant : celle d'où l'on revient, puis celle dont on ouvre le « ⋯ ».
+  const [sessionKey, setSessionKey] = useState<string | null>(meta.focus.session);
   const session = ordered.find((item) => item.key === sessionKey) ?? null;
-  // Téléphone : le niveau ouvert de la pile.
-  // Téléphone (D-187, « la même page » que l'ordinateur) : il ouvre sur la semaine, comme la colonne du
-  // milieu de l'ordinateur ; la liste des semaines (sa colonne de gauche) s'ouvre par « Semaine N ⌄ ».
-  const [level, setLevel] = useState<EditorLevel>("week");
-  // Une semaine choisie dans la liste : on revient en arrière jusqu'à la semaine, puis on l'applique.
-  const pendingWeek = useRef<number | null>(null);
 
   const [sheet, setSheet] = useState<
     | null
     | "duplicate"
     | "from-template"
-    | "add-session"
+    | "session-menu"
     | "rename"
     | "discipline"
     | "dates"
@@ -339,18 +231,13 @@ export function ProgramEditor({ meta }: { meta: EditorMeta }) {
     | "delete-session"
     | "remove-week"
     | "ordered"
-    | { renamePhase: string }
-    | { removePhase: string }
-    | { phaseRange: string }
   >(null);
-  const sheetPhase = (key: "renamePhase" | "removePhase" | "phaseRange") =>
-    typeof sheet === "object" && sheet !== null && key in sheet
-      ? (plan.phases.find((phase) => phase.id === (sheet as Record<string, string>)[key]) ?? null)
-      : null;
   const [pending, startTransition] = useTransition();
-  // Jours fixes (03b) : le choix du jour d'une séance (panneau à droite ou feuille du téléphone) et la
-  // proposition en passant une semaine en « Jours fixes ».
-  const [dayPicker, setDayPicker] = useState<{ key: string; sheet: boolean } | null>(null);
+  // Jours fixes (03b) : le jour d'une séance (fenêtre), et la proposition en passant une semaine en
+  // « Jours fixes ».
+  const [dayPicker, setDayPicker] = useState<string | null>(null);
+  // Modèle en lecture seule (Coory) : une case touchée ouvre la séance à lire, dans une fenêtre.
+  const [reading, setReading] = useState<{ key: string; week: number } | null>(null);
   const [proposal, setProposal] = useState(false);
   const [publishError, setPublishError] = useState<string | null>(null);
   const [openedRevision] = useState(editor.revision);
@@ -362,67 +249,6 @@ export function ProgramEditor({ meta }: { meta: EditorMeta }) {
   const nothingToPublish = meta.publication !== null && !unpublished;
   const athleteFirstName = meta.athlete?.firstName ?? "Le sportif";
   const publishedNumber = meta.publication?.number ?? 0;
-  // Téléphone : chaque niveau de la pile s'ouvre en haut de la page.
-  useEffect(() => {
-    window.scrollTo({ top: 0 });
-  }, [level]);
-  // Téléphone : le geste de retour (ou d'avance) du navigateur rouvre le niveau de cette étape.
-  useEffect(() => {
-    const onPop = (event: PopStateEvent) => {
-      const params = new URLSearchParams(window.location.search);
-      const pending = pendingWeek.current;
-      pendingWeek.current = null;
-      const asked = pending ?? (Number(params.get("semaine")) || homeWeek);
-      const target = plan.weeks.find((item) => item.index === asked) ?? plan.weeks[0];
-      const sessions = target ? orderedSessions(target) : [];
-      const key = params.get("seance");
-      const known = sessions.some((item) => item.key === key);
-      const stored = (event.state as Record<string, unknown> | null)?.[LEVEL_STATE];
-      if (target && target.index !== weekIndex) {
-        setWeekIndex(target.index);
-        setSessionKey(known ? key : (sessions[0]?.key ?? null));
-      } else if (known) setSessionKey(key);
-      if (pending !== null) {
-        // Revenu de la liste des semaines : la semaine choisie remplace celle de cette étape.
-        writeLevel("replace", "week", target?.index ?? null, null);
-        setLevel("week");
-        return;
-      }
-      setLevel(stored === "weeks" ? "weeks" : stored === "session" && known ? "session" : "week");
-    };
-    window.addEventListener("popstate", onPop);
-    return () => window.removeEventListener("popstate", onPop);
-  }, [plan.weeks, weekIndex, homeWeek]);
-  // Page rechargée sur une étape de la pile (Safari recharge souvent un onglet), ou page qui redevient
-  // visible au retour de l'éditeur de séance (Next 16 garde l'état de la page quittée, et le geste de
-  // retour arrive pendant qu'elle est cachée) : le niveau suit TOUJOURS l'entrée d'historique en cours
-  // (relecture du 18/11 : elle restait sur le détail de la séance quand rien n'avait changé).
-  useEffect(() => {
-    if (!isPhone()) return;
-    const stored = window.history.state?.[LEVEL_STATE];
-    const key = new URLSearchParams(window.location.search).get("seance");
-    const known = plan.weeks.some((item) => item.sessions.some((one) => one.key === key));
-    if (stored === "weeks") setLevel("weeks");
-    else if (key && known && (stored === "session" || stackSessions.has(here()))) {
-      setSessionKey(key);
-      setLevel("session");
-    } else setLevel("week");
-    // Au montage (et quand la page redevient visible) seulement.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-  // Remonter d'un niveau (retour de la barre, semaine retirée, séance supprimée) : un retour arrière
-  // si ce niveau a été ouvert par la pile, sinon l'étape actuelle devient le niveau du dessus.
-  const closeLevel = (parent: EditorLevel) => {
-    if (
-      isPhone() &&
-      (window.history.state?.[LEVEL_STATE] || (level === "session" && sessionOpenedByStack()))
-    ) {
-      window.history.back();
-      return;
-    }
-    setLevel(parent);
-    writeLevel("replace", parent, week?.index ?? null, sessionKey);
-  };
   useEffect(() => {
     const open = () => {
       if (nothingToPublish)
@@ -461,59 +287,48 @@ export function ProgramEditor({ meta }: { meta: EditorMeta }) {
       toast("Le brouillon n'est pas enregistré : recharge la page, puis réessaie.");
       return;
     }
-    // Téléphone : ouvert depuis le détail de la séance (une étape au-dessus de la semaine), son retour
-    // remontera les deux étapes (safe-leave).
-    if (isPhone()) {
-      rememberEditorDepth(level === "session" && sessionOpenedByStack() ? 1 : 0);
-    }
+    // Téléphone : le retour de la séance revient à l'agenda, une seule étape (safe-leave).
+    if (isPhone()) rememberEditorDepth(0);
     router.push(href);
   };
 
-  const chooseWeek = (index: number) => {
-    setWeekIndex(index);
-    const next = plan.weeks.find((item) => item.index === index);
-    setSessionKey(next ? (orderedSessions(next)[0]?.key ?? null) : null);
-    if (!isPhone()) return;
-    // Depuis la liste ouverte par « Semaine N ⌄ » : retour à la semaine, sans étape en trop.
-    if (level === "weeks" && window.history.state?.[LEVEL_STATE] === "weeks") {
-      pendingWeek.current = index;
-      window.history.back();
-      return;
-    }
-    setLevel("week");
-    writeLevel("replace", "week", index, null);
-  };
-  // Téléphone : « Semaine N ⌄ » ouvre la liste des semaines (une étape de l'historique) ; ‹ › change
-  // de semaine sur place.
-  const openWeeks = () => {
-    setLevel("weeks");
-    writeLevel("push", "weeks", week?.index ?? null, null);
-  };
-  const stepWeek = (delta: number) => {
-    if (!week) return;
-    const index = Math.min(Math.max(week.index + delta, 1), plan.weeks.length);
-    if (index !== week.index) chooseWeek(index);
-  };
-
-  // « Ajouter une séance » : toutes les disciplines, quel que soit le programme (demande d'Antonino du
-  // 11/11 : un programme running a aussi besoin de renfo jambes). La discipline du programme est
-  // proposée en premier.
-  // Une semaine a 14 séances au plus (D-164) : au-delà, le brouillon serait refusé (revue MVP, C12).
+  // Une semaine a 14 séances au plus (D-164), un jour 4 (jours fixes).
   const full = week ? weekIsFull(plan, week.index) : false;
   const tooMany = () => toast(`${MAX_SESSIONS_PER_WEEK} séances au plus par semaine.`);
-  const addBlank = (discipline: NewSessionDiscipline) => {
-    if (!week) return;
-    if (full) return tooMany();
+  // « + Séance » : une séance vide, à écrire en la touchant (« Séance vide · Touche pour écrire »).
+  const addOnDay = (index: number, day: Weekday | null) => {
+    const target = plan.weeks.find((item) => item.index === index);
+    if (!target) return;
+    if (weekIsFull(plan, index)) return tooMany();
+    const chosen = target.scheduling === "fixed" ? (day ?? firstFreeDay(target)) : null;
+    if (target.scheduling === "fixed" && (!chosen || !dayHasRoom(target, chosen)))
+      return toast(`${MAX_SESSIONS_PER_DAY} séances au plus par jour.`);
     let created: string | null = null;
     update((current) => {
-      const result = addSession(current, week.index, blankSession(discipline, current.aimDefaults));
+      const result = addSessionOnDay(
+        current,
+        index,
+        emptySession(sportOf(current.discipline)),
+        chosen,
+      );
       created = result.key;
       return result.plan;
     });
-    if (created) {
-      setSessionKey(created);
-      void openSession(created);
-    }
+    if (created) setSessionKey(created);
+  };
+  // « × » : la séance sort tout de suite, « Annuler » la remet à sa place.
+  const removeWithUndo = (key: string, index: number) => {
+    const target = plan.weeks.find((item) => item.index === index);
+    const position = target ? target.sessions.findIndex((item) => item.key === key) : -1;
+    const removed = target?.sessions[position];
+    if (!removed) return;
+    update((current) => removeSession(current, index, key));
+    toast("Séance supprimée.", {
+      action: {
+        label: "Annuler",
+        onClick: () => update((current) => restoreSession(current, index, removed, position)),
+      },
+    });
   };
 
   // Publier (08) : vérifications côté navigateur, puis l'action (qui revérifie tout).
@@ -744,108 +559,19 @@ export function ProgramEditor({ meta }: { meta: EditorMeta }) {
         ) : null}
       </span>
     );
-
-  const phaseGroups = (() => {
-    const groups: { phase: (typeof plan.phases)[number] | null; weeks: Week[] }[] = [];
-    for (const item of plan.weeks) {
-      const phase = phaseOfWeek(plan.phases, item.index);
-      const last = groups[groups.length - 1];
-      if (last && last.phase?.id === phase?.id) last.weeks.push(item);
-      else groups.push({ phase, weeks: [item] });
-    }
-    return groups;
-  })();
-  // Téléphone (demande d'Antonino du 10/11) : n'afficher qu'une semaine de la liste, ou toutes.
-  const [phoneWeek, setPhoneWeek] = useState<number | null>(null);
-  const phoneGroups =
-    phoneWeek === null
-      ? phaseGroups
-      : phaseGroups
-          .map((group) => ({ ...group, weeks: group.weeks.filter((w) => w.index === phoneWeek) }))
-          .filter((group) => group.weeks.length > 0);
-  const nextPhaseName =
-    ["Base", "Spécifique", "Affûtage"][plan.phases.length] ?? `Phase ${plan.phases.length + 1}`;
-  const canAddPhase =
-    !readOnly &&
-    (plan.phases.length === 0 || Math.max(...plan.phases.map((p) => p.weekTo)) < plan.weeks.length);
-
-  const phaseMenu = (phase: (typeof plan.phases)[number], size: "md" | "lg" = "md") =>
-    readOnly ? null : (
-      <MoreMenu
-        label={`Plus d'actions sur la phase ${phase.name}`}
-        title={phase.name}
-        phoneSize={size}
-        width={220}
-        items={[
-          {
-            label: "Renommer la phase",
-            icon: Pencil,
-            onSelect: () => setSheet({ renamePhase: phase.id }),
-          },
-          {
-            label: "Modifier les semaines",
-            icon: CalendarRange,
-            onSelect: () => setSheet({ phaseRange: phase.id }),
-          },
-          {
-            label: "Retirer la phase",
-            icon: Trash2,
-            destructive: true,
-            onSelect: () => setSheet({ removePhase: phase.id }),
-          },
-        ]}
-        className="-my-2.5 -mr-2.5 [&>button]:bg-transparent! [&>button]:text-muted! [&>button]:inset-ring-0! lg:my-0 lg:mr-0 lg:[&>button]:size-7! lg:[&>button]:rounded-[8px]! lg:[&>button]:text-[12px]!"
-      />
-    );
-
-  const weekMenu = week
-    ? [
-        {
-          label: week.light ? "Ne plus marquer « allégée »" : "Marquer la semaine « allégée »",
-          icon: Pencil,
-          onSelect: () => update((current) => setWeekLight(current, week.index, !week.light)),
-        },
-        ...(plan.weeks.length > 1
-          ? [
-              {
-                label: "Retirer la semaine",
-                icon: Trash2,
-                destructive: true,
-                onSelect: () => setSheet("remove-week"),
-              },
-            ]
-          : []),
-      ]
-    : [];
-
-  // Modèle (EDT-02) : « Base · 4 séances · dans l'ordre » (pas de dates).
-  const weekMeta = week
-    ? [
-        draft ? weekRange(draft.startDate, week.index) : phaseOfWeek(plan.phases, week.index)?.name,
-        `${week.sessions.length} séance${week.sessions.length > 1 ? "s" : ""}`,
-        // Le sélecteur « Dans l'ordre | Jours fixes » le dit déjà ; en lecture seule, on l'écrit.
-        readOnly
-          ? week.scheduling === "fixed"
-            ? "jours fixes"
-            : draft
-              ? "dans l'ordre, sans jour fixe"
-              : "dans l'ordre"
-          : null,
-      ]
-        .filter(Boolean)
-        .join(" · ")
-    : "";
+  // ---------------------------------------------------------------------------
+  // Semaines et séances
+  // ---------------------------------------------------------------------------
   const weekPhase = week ? phaseOfWeek(plan.phases, week.index) : null;
-
   const daysContext: DaysContext = {
     firstName: meta.athlete?.firstName ?? "ton sportif",
     availableDays: meta.publishContext?.availableDays ?? [],
     startDate: draft?.startDate ?? null,
   };
   const dates = draft ? { startDate: draft.startDate, today: meta.today } : undefined;
-  const switchMode = (mode: "ordered" | "fixed") => {
-    if (!week || mode === week.scheduling) return;
-    if (mode === "fixed") return setProposal(true);
+  const switchMode = (item: Week) => {
+    setWeekIndex(item.index);
+    if (item.scheduling === "ordered") return setProposal(true);
     setSheet("ordered");
   };
   const toOrdered = () => {
@@ -927,40 +653,19 @@ export function ProgramEditor({ meta }: { meta: EditorMeta }) {
       program: count(() => true),
     };
   };
-  const openDayPicker = (key: string) => {
-    if (readOnly) return;
-    setSessionKey(key);
-    setDayPicker({ key, sheet: !window.matchMedia("(min-width: 1024px)").matches });
-  };
-  const pickerSession = dayPicker ? ordered.find((item) => item.key === dayPicker.key) : undefined;
-  const dayPickerView = (compact: boolean) =>
-    pickerSession && week ? (
-      <DayPicker
-        key={pickerSession.key}
-        session={pickerSession}
-        week={week}
-        phase={weekPhase}
-        weeksCount={plan.weeks.length}
-        context={daysContext}
-        compact={compact}
-        reachable={reachable()}
-        onValidate={(choice, scope) => applyDay(pickerSession.key, choice, scope)}
-        onCancel={() => setDayPicker(null)}
-      />
-    ) : null;
-  const fixedWeek = week?.scheduling === "fixed";
-  // Plusieurs séances le même jour (D-164) : chaque carte dit son moment (« Matin », « Soir »…).
-  const dayMoment = (item: SessionDraft): string | undefined => {
-    if (!week || !fixedWeek) return undefined;
-    const day = sessionDay(item);
-    if (!day || week.sessions.filter((other) => sessionDay(other) === day).length < 2)
-      return undefined;
-    const moment = sessionMoment(item);
-    return moment ? sessionMomentLabels[moment] : "Moment ?";
-  };
-  const pastWeekNote =
-    week && !readOnly && meta.publication && locked(week.index) ? (
-      <p className="mt-3 flex items-start gap-2.5 rounded-[12px] bg-warn-soft px-3 py-2.5 text-[12.5px] leading-[1.45] text-text-2 lg:mt-3">
+  const readingSession = (() => {
+    const target = reading ? plan.weeks.find((item) => item.index === reading.week) : undefined;
+    const list = target ? orderedSessions(target) : [];
+    const position = list.findIndex((item) => item.key === reading?.key);
+    return target && position >= 0
+      ? { session: list[position], position: position + 1, week: target.index }
+      : null;
+  })();
+  const pickerSession = dayPicker ? ordered.find((item) => item.key === dayPicker) : undefined;
+
+  const pastWeekNote = (item: Week) =>
+    !readOnly && meta.publication && locked(item.index) ? (
+      <p className="flex items-start gap-2.5 rounded-[12px] bg-warn-soft px-3 py-2.5 text-[12.5px] leading-[1.45] text-text-2">
         <History aria-hidden size={15} strokeWidth={2} className="mt-px shrink-0 text-warn" />
         <span>
           Semaine passée : {athleteFirstName} l&apos;a déjà vécue. Ce que tu changes ici remplacera
@@ -968,162 +673,57 @@ export function ProgramEditor({ meta }: { meta: EditorMeta }) {
         </span>
       </p>
     ) : null;
-  const modeSwitch = (size: "card" | "tall") =>
-    readOnly || !week ? null : (
-      <SegmentedControl
-        label={`Organisation de la semaine ${week.index}`}
-        size={size}
-        value={week.scheduling}
-        onChange={switchMode}
-        options={[
-          { value: "ordered", label: "Dans l'ordre" },
-          { value: "fixed", label: "Jours fixes" },
-        ]}
-      />
-    );
 
-  const draggable = !readOnly && week?.scheduling === "ordered" && ordered.length > 1;
-  const sessionCards = (mobile: boolean) =>
-    ordered.map((item, i) => {
-      const card = (
-        <EditorSessionCard
-          key={item.key}
-          index={i + 1}
-          title={item.title}
-          discipline={sessionDiscipline(item.content)}
-          sessionType={item.sessionType}
-          summary={[sessionHeadline(item)]}
-          coach={coachLabel(item)}
-          moment={dayMoment(item)}
-          selected={item.key === session?.key}
-          readOnly={readOnly}
-          onSelect={() => {
-            setSessionKey(item.key);
-            if (mobile) {
-              setLevel("session");
-              if (week) writeLevel("push", "session", week.index, item.key);
-            }
-          }}
-          onMoveUp={
-            !readOnly && week?.scheduling === "ordered" && i > 0
-              ? () => update((current) => moveSession(current, week.index, item.key, -1))
-              : undefined
-          }
-          onMoveDown={
-            !readOnly && week?.scheduling === "ordered" && i < ordered.length - 1
-              ? () => update((current) => moveSession(current, week.index, item.key, 1))
-              : undefined
-          }
-          dayPad={
-            fixedWeek && week ? (
-              <DayPad
-                session={item}
-                weekIndex={week.index}
-                context={daysContext}
-                selected={!mobile && item.key === session?.key}
-                onOpen={() => openDayPicker(item.key)}
-              />
-            ) : undefined
-          }
-          handle={
-            !mobile && draggable ? (
-              <Handle
-                label={`Déplacer « ${item.title} » (flèches haut et bas)`}
-                props={reorder.handleProps(i, ordered.length)}
-              />
-            ) : undefined
-          }
-          dragging={!mobile && reorder.drag?.from === i}
-        />
-      );
-      return mobile || !draggable ? (
-        card
-      ) : (
-        <div key={item.key} data-reorder-row="" className="relative">
-          {card}
-          <DropLine at={reorder.dropMark(i)} />
-        </div>
-      );
-    });
-
-  const addButtons = readOnly ? null : (
-    <div className="flex gap-2">
-      <button
-        type="button"
-        onClick={() => (full ? tooMany() : setSheet("add-session"))}
-        aria-disabled={full}
-        className="inline-flex min-h-12 flex-1 items-center justify-center gap-2 rounded-[15px] text-[13.5px] font-medium text-text-2 inset-ring-[1.5px] inset-ring-line transition-[scale,background-color] duration-150 hover:bg-surface-2 active:scale-[0.98]"
-      >
-        <Plus aria-hidden size={15} strokeWidth={2} />
-        Ajouter une séance
-      </button>
-      <button
-        type="button"
-        onClick={() => (full ? tooMany() : setSheet("from-template"))}
-        aria-disabled={full}
-        className="inline-flex min-h-12 flex-1 items-center justify-center gap-2 rounded-[15px] text-[13.5px] font-medium text-text-2 inset-ring-[1.5px] inset-ring-line transition-[scale,background-color] duration-150 hover:bg-surface-2 active:scale-[0.98]"
-      >
-        <LayoutTemplate aria-hidden size={15} strokeWidth={1.8} />
-        Depuis un modèle
-      </button>
-    </div>
-  );
-
-  const sessionPosition = session ? ordered.findIndex((item) => item.key === session.key) + 1 : 0;
-  // Le nom et la durée d'une séance changent sur place (24/11/2026), avec les règles de l'éditeur de
-  // séance : la durée estimée suit le contenu, sauf si le coach l'a écrite. Le contenu, lui, se règle
-  // dans l'éditeur en blocs (« Modifier la séance ») ; les cartes de la séance choisie se lisent.
-  const editSession = (key: string, change: (current: SessionDraft) => SessionDraft) =>
-    update((current) => {
-      const found = findSession(current, key);
-      return found
-        ? replaceSession(current, withEstimatedDuration(change(found.session)))
-        : current;
-    });
-  // Le détail modifiable : seulement un brouillon (un modèle Coory reste en lecture).
-  const detailEditing = (variant: "panel" | "page"): SessionDetailEditing | undefined =>
-    readOnly || !session
-      ? undefined
-      : {
-          title: (
-            <InlineTitle
-              title={session.title}
-              onRename={(title) =>
-                editSession(session.key, (current) => ({
-                  ...current,
-                  title: title.slice(0, SESSION_TITLE_MAX),
-                }))
-              }
-              className={`font-bold tracking-[-0.02em] text-text ${titleSize[variant]}`}
-            />
-          ),
-          duration: (
-            <InlineDuration
-              minutes={session.durationMinutes}
-              display={`${session.durationManual ? "" : "≈ "}${session.durationMinutes} min`}
-              manual={session.durationManual === true}
-              onChange={(minutes) =>
-                editSession(session.key, (current) => ({
-                  ...current,
-                  durationMinutes: minutes,
-                  durationManual: true,
-                }))
-              }
-              onRecompute={() =>
-                editSession(session.key, (current) => ({ ...current, durationManual: undefined }))
-              }
-            />
-          ),
-        };
-  const sessionDetail = session ? (
-    <SessionDetail
-      session={session}
-      position={sessionPosition}
-      week={`Semaine ${week?.index}`}
-      editing={detailEditing("panel")}
+  // Le « ⋯ » d'une semaine (la tâche 6 le complète : Faire évoluer, Renommer…).
+  const weekMenu = (item: Week) => (
+    <MoreMenu
+      label={`Plus d'actions sur la semaine ${item.index}`}
+      title={`Semaine ${item.index}`}
+      width={250}
+      className="[&>button]:bg-transparent! [&>button]:text-muted! [&>button]:inset-ring-0! lg:[&>button]:size-8!"
+      items={[
+        {
+          label: "Dupliquer vers…",
+          icon: Copy,
+          onSelect: () => {
+            setWeekIndex(item.index);
+            setSheet("duplicate");
+          },
+        },
+        {
+          label: "Ajouter depuis un modèle",
+          icon: LayoutTemplate,
+          onSelect: () => {
+            if (weekIsFull(plan, item.index)) return tooMany();
+            setWeekIndex(item.index);
+            setSheet("from-template");
+          },
+        },
+        {
+          label: item.scheduling === "fixed" ? "Passer dans l'ordre" : "Passer en jours fixes",
+          icon: CalendarDays,
+          onSelect: () => switchMode(item),
+        },
+        {
+          label: item.light ? "Ne plus marquer « allégée »" : "Marquer la semaine « allégée »",
+          icon: Pencil,
+          onSelect: () => update((current) => setWeekLight(current, item.index, !item.light)),
+        },
+        ...(plan.weeks.length > 1
+          ? [
+              {
+                label: "Retirer la semaine",
+                icon: Trash2,
+                destructive: true,
+                onSelect: () => {
+                  setWeekIndex(item.index);
+                  setSheet("remove-week");
+                },
+              },
+            ]
+          : []),
+      ]}
     />
-  ) : (
-    <p className="text-[14px] text-muted">Choisis une séance pour voir son détail.</p>
   );
 
   const duplicateCurrent = () => {
@@ -1140,43 +740,6 @@ export function ProgramEditor({ meta }: { meta: EditorMeta }) {
       toast("Séance dupliquée.");
     }
   };
-
-  // Ordinateur : « Modifier la séance » 40 px + copier + supprimer (maquette EDT-01).
-  const sessionActions = session ? (
-    readOnly ? (
-      <p className="flex h-10 items-center justify-center gap-[7px] rounded-[11px] bg-surface-2 px-3 text-[13px] font-medium text-text-2">
-        <Lock aria-hidden size={13} strokeWidth={2} />
-        Duplique le modèle pour le modifier
-      </p>
-    ) : (
-      <div className="flex gap-2">
-        {/* Depuis la phase 4, les séances de Mes modèles se modifient aussi (revue MVP, C19). */}
-        <button
-          type="button"
-          onClick={() => void openSession(session.key)}
-          className="inline-flex h-10 flex-1 items-center justify-center rounded-[11px] bg-cta px-4 text-[13.5px] font-semibold text-on-cta transition-[scale,background-color] duration-150 hover:bg-cta-hover active:scale-[0.98]"
-        >
-          Modifier la séance
-        </button>
-        <button
-          type="button"
-          aria-label="Dupliquer la séance"
-          onClick={duplicateCurrent}
-          className="grid size-10 shrink-0 place-items-center rounded-[11px] text-text inset-ring inset-ring-field-ring transition-[scale,background-color] duration-150 hover:bg-surface-2 active:scale-95"
-        >
-          <Copy aria-hidden size={15} strokeWidth={1.8} />
-        </button>
-        <button
-          type="button"
-          aria-label="Supprimer la séance"
-          onClick={() => setSheet("delete-session")}
-          className="grid size-10 shrink-0 place-items-center rounded-[11px] text-alert inset-ring inset-ring-field-ring transition-[scale,background-color] duration-150 hover:bg-surface-2 active:scale-95"
-        >
-          <Trash2 aria-hidden size={15} strokeWidth={1.8} />
-        </button>
-      </div>
-    )
-  ) : null;
 
   const programActions = (phone: boolean) =>
     readOnly && target.kind === "program" ? null : readOnly ? (
@@ -1235,7 +798,6 @@ export function ProgramEditor({ meta }: { meta: EditorMeta }) {
         />
       </>
     );
-
   const sheets = (
     <>
       {week ? (
@@ -1259,17 +821,38 @@ export function ProgramEditor({ meta }: { meta: EditorMeta }) {
         />
       ) : null}
       <ActionMenu
-        open={sheet === "add-session"}
+        open={sheet === "session-menu" && session !== null}
         onClose={() => setSheet(null)}
-        title="Nouvelle séance"
-        subtitle={week ? `Semaine ${week.index} · choisis la discipline` : undefined}
-        items={sessionDisciplinesFor(plan.discipline).map((discipline): ActionMenuItem => ({
-          label: disciplineLabels[discipline],
-          description: disciplineHints[discipline],
-          icon: dialogDisciplineIcons[discipline],
-          tone: discipline,
-          onSelect: () => addBlank(discipline),
-        }))}
+        title={session?.title ?? ""}
+        subtitle={week ? `Semaine ${week.index}` : undefined}
+        items={[
+          ...(week?.scheduling === "fixed" && session && !session.withCoach
+            ? [
+                {
+                  label: "Changer le jour",
+                  icon: CalendarDays,
+                  onSelect: () => {
+                    setSheet(null);
+                    setDayPicker(session.key);
+                  },
+                },
+              ]
+            : []),
+          {
+            label: "Dupliquer la séance",
+            icon: Copy,
+            onSelect: () => {
+              setSheet(null);
+              duplicateCurrent();
+            },
+          },
+          {
+            label: "Supprimer la séance",
+            icon: Trash2,
+            destructive: true,
+            onSelect: () => setSheet("delete-session"),
+          },
+        ]}
       />
       <SessionTemplateSheet
         open={sheet === "from-template"}
@@ -1360,54 +943,6 @@ export function ProgramEditor({ meta }: { meta: EditorMeta }) {
           }}
         />
       ) : null}
-      <TextSheet
-        open={sheetPhase("renamePhase") !== null}
-        onClose={() => setSheet(null)}
-        title="Renommer la phase"
-        label="Nom de la phase"
-        initial={sheetPhase("renamePhase")?.name ?? ""}
-        confirmLabel="Renommer"
-        onConfirm={(name) => {
-          const phase = sheetPhase("renamePhase");
-          if (phase) update((current) => renamePhase(current, phase.id, name.slice(0, 40)));
-          setSheet(null);
-        }}
-      />
-      <PhaseRangeSheet
-        open={sheetPhase("phaseRange") !== null}
-        onClose={() => setSheet(null)}
-        phase={sheetPhase("phaseRange")}
-        bounds={(() => {
-          const phase = sheetPhase("phaseRange");
-          return phase ? phaseRangeBounds(plan, phase.id) : { minFrom: 1, maxTo: 1 };
-        })()}
-        label={(index) =>
-          draft ? `Semaine ${index} · ${weekRange(draft.startDate, index)}` : `Semaine ${index}`
-        }
-        onConfirm={(from, to) => {
-          const phase = sheetPhase("phaseRange");
-          if (phase) {
-            update((current) => setPhaseRange(current, phase.id, from, to));
-            toast(`${phase.name} : semaines ${from} à ${to}.`);
-          }
-          setSheet(null);
-        }}
-      />
-      <ConfirmDialog
-        open={sheetPhase("removePhase") !== null}
-        onClose={() => setSheet(null)}
-        title={`Retirer la phase « ${sheetPhase("removePhase")?.name ?? ""} » ?`}
-        confirmLabel="Retirer la phase"
-        icon={Trash2}
-        onConfirm={() => {
-          const phase = sheetPhase("removePhase");
-          if (phase) update((current) => removePhase(current, phase.id));
-          setSheet(null);
-        }}
-      >
-        Ses semaines et leurs séances restent dans le programme ; seule l&apos;étiquette de la phase
-        disparaît.
-      </ConfirmDialog>
       <ConfirmDialog
         open={sheet === "remove-week"}
         onClose={() => setSheet(null)}
@@ -1417,9 +952,7 @@ export function ProgramEditor({ meta }: { meta: EditorMeta }) {
         onConfirm={() => {
           if (week) {
             update((current) => removeWeek(current, week.index));
-            const previous = Math.max(1, week.index - 1);
-            setWeekIndex(previous);
-            writeLevel("replace", "week", previous, null);
+            setWeekIndex(Math.max(1, week.index - 1));
           }
           setSheet(null);
         }}
@@ -1494,9 +1027,8 @@ export function ProgramEditor({ meta }: { meta: EditorMeta }) {
         onConfirm={() => {
           if (!week || !session) return;
           update((current) => removeSession(current, week.index, session.key));
-          setSessionKey(ordered.find((item) => item.key !== session.key)?.key ?? null);
+          setSessionKey(null);
           setSheet(null);
-          closeLevel("week");
         }}
       >
         {session ? `« ${session.title} » sort du brouillon de la semaine ${week?.index}.` : null}
@@ -1514,7 +1046,7 @@ export function ProgramEditor({ meta }: { meta: EditorMeta }) {
           onConfirm={publish}
           onSee={(index) => {
             setSheet(null);
-            chooseWeek(index);
+            revealWeek(index);
           }}
         />
       ) : null}
@@ -1599,581 +1131,121 @@ export function ProgramEditor({ meta }: { meta: EditorMeta }) {
       </div>
     </>
   );
-  // « ‹ Semaine 3 / 12 ⌄ › » : changer de semaine, ou ouvrir la liste des semaines par phase.
-  const weekPicker = week ? (
-    <div className="flex gap-2">
-      <button
-        type="button"
-        aria-label="Semaine précédente"
-        disabled={week.index <= 1}
-        onClick={() => stepWeek(-1)}
-        className="grid size-12 shrink-0 place-items-center rounded-[13px] text-text-2 inset-ring inset-ring-field-ring transition-[scale] duration-150 active:scale-[0.97] disabled:text-faint"
-      >
-        <ChevronLeft aria-hidden size={18} strokeWidth={2} />
-      </button>
-      <button
-        type="button"
-        aria-label={`Choisir une semaine (semaine ${week.index} sur ${plan.weeks.length})`}
-        onClick={openWeeks}
-        className="flex h-12 min-w-0 flex-1 items-center justify-center gap-2 rounded-[13px] text-[16px] font-semibold text-text inset-ring inset-ring-field-ring transition-[scale] duration-150 active:scale-[0.99]"
-      >
-        Semaine {week.index}
-        <span className="text-[14px] font-medium text-muted">/ {plan.weeks.length}</span>
-        <ChevronDown aria-hidden size={16} strokeWidth={2} className="text-muted" />
-      </button>
-      <button
-        type="button"
-        aria-label="Semaine suivante"
-        disabled={week.index >= plan.weeks.length}
-        onClick={() => stepWeek(1)}
-        className="grid size-12 shrink-0 place-items-center rounded-[13px] text-text-2 inset-ring inset-ring-field-ring transition-[scale] duration-150 active:scale-[0.97] disabled:text-faint"
-      >
-        <ChevronRight aria-hidden size={18} strokeWidth={2} />
-      </button>
-    </div>
-  ) : null;
 
   // ---------------------------------------------------------------------------
   // Rendu
   // ---------------------------------------------------------------------------
   return (
     <>
-      {/* Téléphone : le retour de la barre suit le niveau ouvert. */}
+      {/* Téléphone : le même retour que l'ordinateur (revue MVP du 13/11, C8) : la page d'où l'on
+          vient, en enregistrant d'abord ce qui attend (C7) ; venu de la fiche du sportif, elle (B15). */}
       <MobileBarTitle>
-        {level === "week" ? (
-          // Le même retour que l'ordinateur (revue MVP du 13/11, C8) : la page d'où l'on vient, en
-          // enregistrant d'abord ce qui attend (C7) ; venu de la fiche du sportif, elle (B15).
-          <BackGuardProvider value={leave}>
-            <BackLink href={backHref} label={backLabel} variant="bar" />
-          </BackGuardProvider>
-        ) : (
-          // Liste des semaines ou une séance : retour à la semaine.
-          <button type="button" onClick={() => closeLevel("week")} className={barBackClass}>
-            <ArrowLeft aria-hidden {...barBackIcon} className="shrink-0" />
-            <span className="truncate">Semaine {week?.index}</span>
-          </button>
-        )}
+        <BackGuardProvider value={leave}>
+          <BackLink href={backHref} label={backLabel} variant="bar" />
+        </BackGuardProvider>
       </MobileBarTitle>
 
-      {/* ---------------- Ordinateur ---------------- */}
-      <div className="hidden min-h-0 flex-1 flex-col gap-3 lg:flex">
-        <section className={`${card} flex items-center gap-3.5 py-4 pr-[18px] pl-5`}>
-          {meta.athlete ? (
-            <Avatar name={meta.athlete.name} photoPath={meta.athlete.photoPath} size="menu" />
-          ) : (
-            <span className="grid size-[46px] shrink-0 place-items-center rounded-[14px] bg-lib-lavender text-violet-text">
-              <FileText aria-hidden size={20} strokeWidth={1.7} />
-            </span>
-          )}
-          <div className="flex min-w-0 flex-1 flex-col gap-1">
-            <div className="flex min-w-0 items-center gap-2.5">
-              <h2 className="truncate text-[19px] leading-[1.2] font-semibold tracking-[-0.015em] text-text">
-                {plan.title}
-              </h2>
-              {disciplinePill(plan.discipline)}
-            </div>
-            <p className="text-[13px] leading-[1.4] text-muted">{metaLine}</p>
-          </div>
-          {saveLabel}
-          {statePill}
-          {readOnly ? null : programActions(false)}
-        </section>
-
-        <div className="grid min-h-0 flex-1 grid-cols-[212px_minmax(0,1fr)_304px] gap-3">
-          {/* Semaines */}
-          <nav aria-label="Semaines" className={`${card} flex min-h-0 flex-col px-2.5 py-3.5`}>
-            <p className="mb-2 flex items-baseline justify-between px-2 text-[15px] font-semibold text-text">
-              Semaines{" "}
-              <span className="text-[12.5px] font-medium text-faint tabular">
-                {plan.weeks.length}
-              </span>
-            </p>
-            {/* Carte aérée (demande d'Antonino du 11/11 : « tout est l'un sur l'autre ») : chaque phase
-                est une section séparée par un filet, son nom en clair (plus de majuscules coupées) et
-                sa plage à part ; des lignes de semaine de 44 px, la date en gris lisible. */}
-            <div className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain">
-              {phaseGroups.map((group, g) => (
-                <div
-                  key={group.phase?.id ?? `none-${g}`}
-                  className={`flex flex-col gap-1 ${g > 0 ? "mt-3 border-t border-line pt-3" : ""}`}
-                >
-                  {group.phase ? (
-                    <div
-                      data-phase-header=""
-                      className="mb-0.5 flex min-h-7 items-center gap-1.5 pr-0.5 pl-2"
-                    >
-                      <span className="min-w-0 flex-1 truncate text-[12.5px] font-semibold text-text-2">
-                        {group.phase.name}
-                      </span>
-                      <span className="shrink-0 text-[12px] font-medium text-faint tabular">
-                        {phaseRangeShort(group.phase)}
-                      </span>
-                      {phaseMenu(group.phase)}
-                    </div>
-                  ) : null}
-                  {group.weeks.map((item) => {
-                    const active = item.index === week?.index;
-                    return (
-                      <button
-                        key={item.index}
-                        type="button"
-                        onClick={() => chooseWeek(item.index)}
-                        aria-current={active ? "true" : undefined}
-                        className={`flex min-h-11 w-full items-center gap-2 rounded-[11px] px-2.5 py-1.5 text-left transition-colors duration-150 ${
-                          active ? "bg-lib-lavender" : "hover:bg-surface-2"
-                        }`}
-                      >
-                        <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-                          <span
-                            className={`flex items-center gap-1.5 text-[13.5px] leading-[1.3] text-text ${active ? "font-semibold" : "font-medium"}`}
-                          >
-                            Semaine {item.index}
-                            {currentWeek === item.index ? (
-                              <span className="rounded-[5px] bg-violet-soft px-1.5 py-px text-[10.5px] font-semibold text-violet-text">
-                                en cours
-                              </span>
-                            ) : null}
-                          </span>
-                          {draft ? (
-                            <span className="truncate text-[12px] leading-[1.3] text-muted">
-                              {weekRange(draft.startDate, item.index)}
-                            </span>
-                          ) : (
-                            <span className="text-[12px] leading-[1.3] text-muted">
-                              {item.sessions.length} séance{item.sessions.length > 1 ? "s" : ""}
-                            </span>
-                          )}
-                        </span>
-                        {item.light ? (
-                          <span className={`${pill} h-5 bg-bg text-[10.5px] text-muted`}>
-                            allégée
-                          </span>
-                        ) : null}
-                        {item.scheduling === "fixed" ? (
-                          <CalendarDays
-                            aria-label="jours fixes"
-                            size={14}
-                            strokeWidth={1.8}
-                            className="shrink-0 text-violet"
-                          />
-                        ) : null}
-                      </button>
-                    );
-                  })}
-                </div>
-              ))}
-              {plan.weeks.some((item) => item.scheduling === "fixed") ? (
-                <span className="mt-1.5 px-2 text-[11.5px] leading-[1.45] text-faint">
-                  Violet = jours fixes.
-                </span>
-              ) : null}
-            </div>
-            {readOnly ? null : (
-              <div className="mt-2.5 flex gap-1 border-t border-line pt-2.5">
-                <button
-                  type="button"
-                  disabled={plan.weeks.length >= 52}
-                  onClick={() => update((current) => addWeek(current))}
-                  className="inline-flex h-[30px] items-center gap-1 rounded-[8px] px-2 text-[13px] font-medium text-violet-text hover:bg-surface-2 disabled:text-faint"
-                >
-                  <Plus aria-hidden size={13} strokeWidth={2.2} /> Semaine
-                </button>
-                <button
-                  type="button"
-                  disabled={!canAddPhase}
-                  onClick={() => update((current) => addPhase(current, nextPhaseName))}
-                  className="inline-flex h-[30px] items-center gap-1 rounded-[8px] px-2 text-[13px] font-medium text-violet-text hover:bg-surface-2 disabled:text-faint"
-                >
-                  <Plus aria-hidden size={13} strokeWidth={2.2} /> Phase
-                </button>
-              </div>
-            )}
-          </nav>
-
-          {/* La semaine */}
-          <section
-            aria-label={`Semaine ${week?.index}`}
-            className={`${card} @container flex min-h-0 flex-col p-[18px]`}
-          >
-            {week ? (
-              <>
-                {/* Colonne étroite (1280 px, menu déplié) : les boutons passent sous le titre au lieu
-                    de le recouvrir (recette du 11/11, après l'élargissement de la colonne des
-                    semaines). La place se mesure sur la colonne (requête de conteneur). */}
-                <div className="flex flex-col gap-3 @min-[560px]:flex-row @min-[560px]:items-start @min-[560px]:justify-between">
-                  <div className="flex min-w-0 flex-col gap-1">
-                    <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-                      <h3 className="text-[17px] leading-[1.25] font-semibold whitespace-nowrap text-text">
-                        Semaine {week.index}
-                      </h3>
-                      {currentWeek === week.index ? (
-                        <span
-                          className={`${pill} h-[22px] bg-violet-soft font-medium text-violet-text`}
-                        >
-                          En cours
-                        </span>
-                      ) : null}
-                      {weekPhase ? (
-                        <span className={`${pill} h-[22px] bg-bg font-medium text-text-2`}>
-                          {weekPhase.name}
-                        </span>
-                      ) : null}
-                    </div>
-                    <p className="truncate text-[13px] text-muted">{weekMeta}</p>
-                  </div>
-                  {readOnly ? null : (
-                    // Sélecteur des jours, Dupliquer et « ··· » sur une seule ligne (demande
-                    // d'Antonino du 10/11 : gagner de la place sur ordinateur).
-                    <div className="flex shrink-0 items-center gap-2">
-                      {modeSwitch("card")}
-                      <button
-                        type="button"
-                        onClick={() => setSheet("duplicate")}
-                        className={smallButton}
-                      >
-                        <Copy aria-hidden size={13} strokeWidth={2} />
-                        Dupliquer
-                      </button>
-                      <MoreMenu
-                        label={`Plus d'actions sur la semaine ${week.index}`}
-                        title={`Semaine ${week.index}`}
-                        items={weekMenu}
-                      />
-                    </div>
-                  )}
-                </div>
-                {fixedWeek ? (
-                  <div className="mt-3 flex flex-col gap-2">
-                    <DayStrip
-                      week={week}
-                      context={daysContext}
-                      selectedKey={session?.key ?? null}
-                      onPick={(key) => setSessionKey(key)}
-                    />
-                    {readOnly ? null : (
-                      <p className="text-[12.5px] leading-[1.45] text-muted">
-                        Clique sur le jour d&apos;une séance pour le changer. Les numéros suivent
-                        l&apos;ordre des jours.
-                      </p>
-                    )}
-                  </div>
-                ) : null}
-                {pastWeekNote}
-                <div
-                  {...reorder.listProps}
-                  className="mt-4 flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto overscroll-contain pb-1"
-                >
-                  {ordered.length === 0 ? (
-                    <p className="rounded-[15px] bg-surface-2 px-4 py-6 text-center text-[13.5px] text-muted">
-                      Aucune séance cette semaine.
-                    </p>
-                  ) : (
-                    sessionCards(false)
-                  )}
-                </div>
-                <div className="mt-3">{addButtons}</div>
-              </>
-            ) : null}
-          </section>
-
-          {/* La séance choisie */}
-          <aside
-            aria-label={dayPicker && !dayPicker.sheet ? "Jour de la séance" : "Séance choisie"}
-            className={`${card} flex min-h-0 flex-col p-[18px] ${dayPicker && !dayPicker.sheet ? "inset-ring-[1.5px] inset-ring-violet/35" : ""}`}
-          >
-            {dayPicker && !dayPicker.sheet && pickerSession ? (
-              <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
-                {dayPickerView(true)}
-              </div>
-            ) : (
-              <>
-                <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
-                  {sessionDetail}
-                </div>
-                {sessionActions ? <div className="mt-4">{sessionActions}</div> : null}
-              </>
-            )}
-          </aside>
-        </div>
-      </div>
-
-      {/* ---------------- Téléphone (EDT-03 à 05) ---------------- */}
-      <div className="flex flex-col gap-3 lg:hidden">
-        {level === "weeks" ? (
-          <>
-            <h2 className="px-1 text-[24px] leading-[1.15] font-bold tracking-[-0.02em] text-text">
-              Semaines
+      {/* Ordinateur : la carte du programme. */}
+      <section className={`${card} hidden items-center gap-3.5 py-4 pr-[18px] pl-5 lg:flex`}>
+        {meta.athlete ? (
+          <Avatar name={meta.athlete.name} photoPath={meta.athlete.photoPath} size="menu" />
+        ) : (
+          <span className="grid size-[46px] shrink-0 place-items-center rounded-[14px] bg-lib-lavender text-violet-text">
+            <FileText aria-hidden size={20} strokeWidth={1.7} />
+          </span>
+        )}
+        <div className="flex min-w-0 flex-1 flex-col gap-1">
+          <div className="flex min-w-0 items-center gap-2.5">
+            <h2 className="truncate text-[19px] leading-[1.2] font-semibold tracking-[-0.015em] text-text">
+              {plan.title}
             </h2>
-            <label className="flex items-center gap-2.5 px-1">
-              <ListFilter aria-hidden size={18} strokeWidth={2} className="shrink-0 text-muted" />
-              <span className="sr-only">Semaine à afficher</span>
-              <SelectField
-                size="sm"
-                className="flex-1"
-                value={phoneWeek ?? ""}
-                onChange={(event) =>
-                  setPhoneWeek(event.target.value ? Number(event.target.value) : null)
-                }
-              >
-                <option value="">Toutes les semaines</option>
-                {plan.weeks.map((item) => (
-                  <option key={item.index} value={item.index}>
-                    {draft
-                      ? `Semaine ${item.index} · ${weekRange(draft.startDate, item.index)}`
-                      : `Semaine ${item.index}`}
-                  </option>
-                ))}
-              </SelectField>
-            </label>
-            {phoneGroups.map((group, g) => (
-              <div key={group.phase?.id ?? `none-${g}`} className="flex flex-col gap-3">
-                {group.phase ? (
-                  <div className="flex items-center justify-between px-1.5 pt-1">
-                    <span className="text-[11.5px] font-semibold tracking-[0.06em] text-faint uppercase">
-                      {group.phase.name} ·{" "}
-                      {group.phase.weekFrom === group.phase.weekTo
-                        ? `semaine ${group.phase.weekFrom}`
-                        : `semaines ${group.phase.weekFrom} à ${group.phase.weekTo}`}
-                    </span>
-                    {phaseMenu(group.phase)}
-                  </div>
-                ) : null}
-                {group.weeks.map((item) => {
-                  const itemPhase = phaseOfWeek(plan.phases, item.index);
-                  return (
-                    <button
-                      key={item.index}
-                      type="button"
-                      onClick={() => chooseWeek(item.index)}
-                      className={`flex flex-col gap-2.5 rounded-[20px] bg-surface px-4 pt-4 pb-3 text-left transition-[scale] duration-150 active:scale-[0.99] ${
-                        currentWeek === item.index ? "inset-ring-[1.5px] inset-ring-violet/55" : ""
-                      }`}
-                    >
-                      <span className="flex items-center justify-between gap-2">
-                        <span className="flex min-w-0 flex-col gap-0.5">
-                          <span className="text-[16px] font-semibold text-text">
-                            Semaine {item.index}
-                          </span>
-                          <span className="text-[12.5px] text-muted">
-                            {[
-                              draft ? weekRange(draft.startDate, item.index) : null,
-                              itemPhase?.name,
-                            ]
-                              .filter(Boolean)
-                              .join(" · ") ||
-                              `${item.sessions.length} séance${item.sessions.length > 1 ? "s" : ""}`}
-                          </span>
-                        </span>
-                        <span className="flex shrink-0 items-center gap-1.5">
-                          {currentWeek === item.index ? (
-                            <span
-                              className={`${pill} bg-violet-soft text-[12px] font-medium text-violet-text`}
-                            >
-                              En cours
-                            </span>
-                          ) : null}
-                          {item.light ? (
-                            <span className={`${pill} bg-bg text-[12px] font-medium text-text`}>
-                              allégée
-                            </span>
-                          ) : null}
-                          <ChevronRight
-                            aria-hidden
-                            size={16}
-                            strokeWidth={2}
-                            className="text-faint"
-                          />
-                        </span>
-                      </span>
-                      {item.sessions.length > 0 ? (
-                        <span className="flex flex-col border-t border-dlg-divider">
-                          {orderedSessions(item).map((s, i) => (
-                            <span
-                              key={s.key}
-                              className="flex min-h-[34px] min-w-0 items-center gap-2.5 border-b border-line text-[13.5px] font-medium text-text last:border-b-0"
-                            >
-                              <span className="w-[18px] shrink-0 text-[12px] font-semibold text-faint tabular">
-                                {i + 1}
-                              </span>
-                              {/* La discipline : une barre fine, comme les cartes (16/11/2026). */}
-                              <span
-                                aria-hidden
-                                className={`h-4 w-[3px] shrink-0 rounded-[2px] ${disciplineStyles[sessionDiscipline(s.content)].dot}`}
-                              />
-                              <span className="min-w-0 flex-1 truncate">{s.title}</span>
-                              <span className="shrink-0 text-[12.5px] font-normal text-muted">
-                                {sessionHeadline(s).split(" · ")[0]}
-                              </span>
-                            </span>
-                          ))}
-                        </span>
-                      ) : (
-                        <span className="text-[13px] text-faint">Aucune séance</span>
-                      )}
-                    </button>
-                  );
-                })}
-              </div>
-            ))}
-            {readOnly ? null : (
-              <div className="flex gap-2">
-                <button
-                  type="button"
-                  disabled={plan.weeks.length >= 52}
-                  onClick={() => {
-                    update((current) => addWeek(current));
-                    toast(`Semaine ${plan.weeks.length + 1} ajoutée.`);
-                  }}
-                  className={`${phoneButton} gap-[7px] bg-surface text-violet-text inset-ring inset-ring-field-ring disabled:text-faint`}
-                >
-                  <Plus aria-hidden size={16} strokeWidth={2.2} />
-                  Semaine
-                </button>
-                <button
-                  type="button"
-                  disabled={!canAddPhase}
-                  onClick={() => {
-                    update((current) => addPhase(current, nextPhaseName));
-                    toast(`Phase « ${nextPhaseName} » ajoutée.`);
-                  }}
-                  className={`${phoneButton} gap-[7px] bg-surface text-violet-text inset-ring inset-ring-field-ring disabled:text-faint`}
-                >
-                  <Plus aria-hidden size={16} strokeWidth={2.2} />
-                  Phase
-                </button>
-              </div>
-            )}
-          </>
-        ) : null}
+            {disciplinePill(plan.discipline)}
+          </div>
+          <p className="text-[13px] leading-[1.4] text-muted">{metaLine}</p>
+        </div>
+        {saveLabel}
+        {statePill}
+        {readOnly ? null : programActions(false)}
+      </section>
 
-        {level === "week" && week ? (
-          <>
-            {phoneHead}
-            {weekPicker}
-            <div className="flex flex-col gap-1.5 px-1">
-              <h2 className="flex items-center gap-2 text-[24px] leading-[1.15] font-bold tracking-[-0.02em] text-text">
-                Semaine {week.index}
-                {currentWeek === week.index ? (
-                  <span
-                    className={`${pill} bg-violet-soft text-[12px] font-medium tracking-normal text-violet-text`}
-                  >
-                    En cours
-                  </span>
-                ) : null}
-              </h2>
-              <p className="text-[13.5px] text-muted">
-                {[
-                  draft ? weekRange(draft.startDate, week.index) : null,
-                  weekPhase?.name,
-                  readOnly
-                    ? week.scheduling === "fixed"
-                      ? "jours fixes"
-                      : "dans l'ordre, sans jour fixe"
-                    : null,
-                ]
-                  .filter(Boolean)
-                  .join(" · ")}
-              </p>
-            </div>
-            {modeSwitch("tall")}
-            {fixedWeek ? <MiniDayStrip week={week} context={daysContext} /> : null}
-            {pastWeekNote}
-            {readOnly ? null : (
-              <div className="flex gap-2">
-                <button
-                  type="button"
-                  onClick={() => setSheet("duplicate")}
-                  className={`${phoneButton} gap-[7px] bg-surface text-text inset-ring inset-ring-field-ring`}
-                >
-                  <Copy aria-hidden size={15} strokeWidth={1.8} />
-                  Dupliquer vers…
-                </button>
-                <MoreMenu
-                  label={`Plus d'actions sur la semaine ${week.index}`}
-                  title={`Semaine ${week.index}`}
-                  items={[
-                    {
-                      label: "Ajouter depuis un modèle",
-                      icon: LayoutTemplate,
-                      onSelect: () => (full ? tooMany() : setSheet("from-template")),
-                    },
-                    ...weekMenu,
-                  ]}
-                />
-              </div>
-            )}
-            <div className="flex flex-col gap-2">
-              {ordered.length === 0 ? (
-                <p className="rounded-[18px] bg-surface px-4 py-6 text-center text-[14px] text-muted">
-                  Aucune séance cette semaine.
-                </p>
-              ) : (
-                sessionCards(true)
-              )}
-            </div>
-            {readOnly ? null : (
-              <button
-                type="button"
-                aria-label="Ajouter une séance"
-                onClick={() => (full ? tooMany() : setSheet("add-session"))}
-                data-phone-fab=""
-                className={phoneFabClass}
-              >
-                <Plus aria-hidden size={24} strokeWidth={2.2} />
-              </button>
-            )}
-          </>
-        ) : null}
+      {/* Téléphone : l'en-tête du programme. */}
+      <div className="flex flex-col gap-3 lg:hidden">{phoneHead}</div>
 
-        {level === "session" && session ? (
-          <>
-            <SessionDetail
-              session={session}
-              variant="page"
-              position={sessionPosition}
-              week={`Semaine ${week?.index}`}
-              editing={detailEditing("page")}
-            />
-            {readOnly ? (
-              sessionActions
-            ) : (
-              <div className="flex gap-2">
-                <button
-                  type="button"
-                  onClick={() => void openSession(session.key)}
-                  className="inline-flex h-12 flex-1 items-center justify-center rounded-[13px] bg-cta px-4 text-[15px] font-semibold text-on-cta transition-[scale] duration-150 active:scale-[0.98]"
-                >
-                  Modifier la séance
-                </button>
-                <MoreMenu
-                  label="Plus d'actions sur la séance"
-                  title={session.title}
-                  phoneSize="lg"
-                  items={[
-                    { label: "Dupliquer la séance", icon: Copy, onSelect: duplicateCurrent },
-                    {
-                      label: "Supprimer la séance",
-                      icon: Trash2,
-                      destructive: true,
-                      onSelect: () => setSheet("delete-session"),
-                    },
-                  ]}
-                />
-              </div>
-            )}
-          </>
-        ) : null}
-      </div>
+      <ProgramAgenda
+        plan={plan}
+        readOnly={readOnly}
+        startDate={startDate}
+        currentWeek={currentWeek}
+        selected={sessionKey}
+        coachLabel={coachLabel}
+        weekNote={pastWeekNote}
+        weekMenu={readOnly ? undefined : weekMenu}
+        onOpen={(key, index) =>
+          readOnly ? setReading({ key, week: index }) : void openSession(key)
+        }
+        onDelete={readOnly ? undefined : removeWithUndo}
+        onSessionMenu={
+          readOnly
+            ? undefined
+            : (key, index) => {
+                setWeekIndex(index);
+                setSessionKey(key);
+                setSheet("session-menu");
+              }
+        }
+        onAdd={readOnly ? undefined : addOnDay}
+        onAddWeek={
+          readOnly
+            ? undefined
+            : () => {
+                update((current) => addWeekCopy(current));
+                toast(`Semaine ${plan.weeks.length + 1} ajoutée.`);
+              }
+        }
+        focusWeek={meta.focus.week}
+      />
 
       {sheets}
       {leaveDialog}
       <Overlay
-        open={Boolean(dayPicker?.sheet && pickerSession)}
+        open={Boolean(pickerSession)}
         onClose={() => setDayPicker(null)}
         label="Jour de la séance"
         size="form"
       >
-        <DialogBody>{dayPicker?.sheet ? dayPickerView(false) : null}</DialogBody>
+        <DialogBody>
+          {pickerSession && week ? (
+            <DayPicker
+              key={pickerSession.key}
+              session={pickerSession}
+              week={week}
+              phase={weekPhase}
+              weeksCount={plan.weeks.length}
+              context={daysContext}
+              compact={false}
+              reachable={reachable()}
+              onValidate={(choice, scope) => applyDay(pickerSession.key, choice, scope)}
+              onCancel={() => setDayPicker(null)}
+            />
+          ) : null}
+        </DialogBody>
+      </Overlay>
+      <Overlay
+        open={readingSession !== null}
+        onClose={() => setReading(null)}
+        label={readingSession?.session.title ?? "Séance"}
+        size="form"
+      >
+        <DialogBody>
+          {readingSession ? (
+            <SessionDetail
+              session={readingSession.session}
+              variant="page"
+              position={readingSession.position}
+              week={`Semaine ${readingSession.week}`}
+            />
+          ) : null}
+        </DialogBody>
       </Overlay>
       {week ? (
         <ProposeDaysDialog

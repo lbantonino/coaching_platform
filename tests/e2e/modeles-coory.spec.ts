@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 
-import { fillAthleteName, goToCoachSection } from "./helpers";
+import { fillAthleteName, goToCoachSection, openProgramSession } from "./helpers";
 
 // Modèles Coory (D-177, liste validée par Antonino le 14/11/2026) : les 11 modèles de programme
 // s'affichent dans l'onglet Modèles dans l'ordre de la liste ; un modèle s'ouvre pour voir son
@@ -87,18 +87,9 @@ test("D-177, D-178 : modèles dans l'ordre, « Utiliser » en direct pour un spo
   await sheet.getByRole("button", { name: "Créer le programme" }).click();
   await expect(page).toHaveURL(/\/programmes\/[0-9a-f-]{36}$/);
 
-  // Le brouillon a les 8 semaines du modèle (téléphone : la liste des semaines, ouverte par
-  // « Semaine 1 ⌄ », D-187 ; ordinateur : la colonne des semaines) et ses séances de course et de
-  // musculation.
-  if (testInfo.project.name === "telephone")
-    await page.getByRole("button", { name: /^Choisir une semaine/ }).click();
-  const weeks =
-    testInfo.project.name === "telephone"
-      ? page.getByRole("option", { name: /^Semaine \d+ ·/ })
-      : page
-          .getByRole("navigation", { name: "Semaines" })
-          .getByRole("button", { name: /^Semaine \d+/ });
-  await expect(weeks).toHaveCount(8);
+  // Le brouillon a les 8 semaines du modèle (l'agenda des semaines, tranche 4) et ses séances de
+  // course et de musculation.
+  await expect(page.locator("[data-week]").filter({ visible: true })).toHaveCount(8);
   await expect(
     page.getByText("Force · Full body B").filter({ visible: true }).first(),
   ).toBeVisible();
@@ -191,16 +182,8 @@ test("D-179 : renommer une étape de course et un exercice", async ({ page }, te
   const programUrl = page.url();
 
   const openSession = async (title: string) => {
-    // Téléphone : la page ouvre sur la semaine 1 (D-187), comme au retour de « Terminer ».
-    await page
-      .getByRole("button", { name: new RegExp(`^${title}`) })
-      .filter({ visible: true })
-      .first()
-      .click();
-    await page
-      .getByRole("button", { name: "Modifier la séance" })
-      .filter({ visible: true })
-      .click();
+    // La case de la séance dans l'agenda (tranche 4).
+    await openProgramSession(page, title);
     await expect(page.getByRole("heading", { name: title, level: 2 })).toBeVisible();
   };
   const finish = async () => {
