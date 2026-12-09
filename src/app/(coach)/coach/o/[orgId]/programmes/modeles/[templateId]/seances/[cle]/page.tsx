@@ -6,6 +6,7 @@ import { PageBody, PageHeader, PageLoading, pageMainClass } from "@/components/l
 import { findSession } from "@/domain/training/plan-edit";
 import { orderedSessions } from "@/domain/training/scheduling";
 import { requireOrgAccess } from "@/features/auth/guards";
+import { listLearnedWords } from "@/features/programs/learned-words";
 import { listLibraryChoices } from "@/features/programs/library-choices";
 import { getProgramTemplate } from "@/features/programs/templates";
 
@@ -56,7 +57,10 @@ async function TemplateSession({
   if (!template?.plan || template.source !== "mine") notFound();
   const found = findSession(template.plan, sessionKey);
   if (!found) notFound();
-  const library = await listLibraryChoices(user.id, organizationId);
+  const [library, learned] = await Promise.all([
+    listLibraryChoices(user.id, organizationId),
+    listLearnedWords(organizationId),
+  ]);
 
   const position =
     orderedSessions(found.week).findIndex((session) => session.key === sessionKey) + 1;
@@ -68,6 +72,7 @@ async function TemplateSession({
     weekIndex: found.week.index,
     athlete: null,
     library,
+    learned,
     returnTo: null,
   };
   const back = programHref(meta);

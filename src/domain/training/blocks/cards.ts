@@ -14,7 +14,9 @@ import {
   exerciseText,
   groupText,
   shortParts,
+  partsText,
   stepLoadText,
+  stepName,
   stepText,
   targetShort,
   targetText,
@@ -343,4 +345,61 @@ export function detailLines(content: SessionContentV3): CardLine[] {
       ? [{ kind: "repeat", times: block.times ?? 1, lines }]
       : [{ kind: "group", label: groupLabel(block), lines }];
   });
+}
+
+// --- Aperçu de la barre d'écriture (tranche 3) -----------------------------------------------------
+// « Voici ce que j'ai compris » (maquette v18, writePreview) : une ligne par bloc, en retrait dans un
+// groupe ; une répétition simple tient sur une ligne (« 6 × 1000 m à 4:10 /km · récup 2 min ») ; un
+// texte non compris est « gardé tel quel ». La charge et le repos se lisent (lignes détaillées).
+export type PreviewRow =
+  { kind: "line"; depth: number; strong: boolean; text: string } | { kind: "free"; text: string };
+
+const NAMED_ROLES = new Set(["Échauffement", "Retour au calme"]);
+
+function previewLine(block: Step | Exercise, ctx: TextContext): string {
+  const text = partsText(detailLine(block, ctx).parts);
+  if (block.t !== "step" || block.station) return text;
+  const name = stepName(block, ctx.sport);
+  return NAMED_ROLES.has(name) && !text.startsWith(name) ? `${name} ${text}` : text;
+}
+
+function previewOf(items: Block[], ctx: TextContext, depth: number, out: PreviewRow[]) {
+  for (const block of items) {
+    if (block.t === "text") {
+      const text = [block.title, ...block.lines].filter(Boolean).join(" ");
+      if (!text) continue;
+      out.push(depth === 0 ? { kind: "free", text } : { kind: "line", depth, strong: false, text });
+      continue;
+    }
+    if (block.t !== "group") {
+      out.push({ kind: "line", depth, strong: false, text: previewLine(block, ctx) });
+      continue;
+    }
+    const inner = innerContext(ctx, block);
+    const skip = block.skipLastRest ? " (sans la dernière récup)" : "";
+    const simple =
+      block.format === "repeat" &&
+      block.items.length <= 2 &&
+      block.items.every((item) => item.t === "step" || item.t === "exercise");
+    if (simple) {
+      const parts = block.items.map((item) => previewLine(item as Step | Exercise, inner));
+      const text = `${block.times ?? 1} × ${parts.join(" · ")}${skip}`;
+      out.push({ kind: "line", depth, strong: false, text });
+      continue;
+    }
+    const head = block.format === "repeat" ? `${block.times ?? 1} fois` : groupLabel(block);
+    out.push({ kind: "line", depth, strong: true, text: `${head}${skip} :` });
+    previewOf(block.items, inner, depth + 1, out);
+    const text = groupText(block);
+    if (text.sub) out.push({ kind: "line", depth: depth + 1, strong: false, text: text.sub });
+    if (text.rest) {
+      out.push({ kind: "line", depth: depth + 1, strong: false, text: `Repos ${text.rest}` });
+    }
+  }
+}
+
+export function previewRows(content: SessionContentV3): PreviewRow[] {
+  const out: PreviewRow[] = [];
+  previewOf(content.items, baseContext(content, {}), 0, out);
+  return out;
 }

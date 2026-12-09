@@ -268,6 +268,16 @@ export function toggleSkipLastRest(items: Block[], id: string): EditResult {
   return { items: next, changed: true, focusId: id };
 }
 
+// « Ranger en blocs » : les blocs lus prennent la place du texte, au même endroit.
+export function replaceBlock(items: Block[], id: string, blocks: Block[]): EditResult {
+  const found = locate(items, id);
+  if (!found || blocks.length === 0) return unchanged(items);
+  const next = editList(items, ownerOf(found), (list) =>
+    list.flatMap((item) => (item.id === id ? blocks : [item])),
+  );
+  return commit(items, next, blocks[0]!.id);
+}
+
 export function removeBlock(items: Block[], id: string): EditResult {
   const found = locate(items, id);
   if (!found) return unchanged(items);

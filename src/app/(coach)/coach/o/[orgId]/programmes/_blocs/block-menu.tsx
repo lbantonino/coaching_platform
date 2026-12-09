@@ -12,6 +12,7 @@ import {
   Timer,
   Trash2,
   Ungroup,
+  WandSparkles,
   type LucideIcon,
 } from "lucide-react";
 
@@ -24,6 +25,7 @@ import { groupText, stepName } from "@/domain/training/blocks/text";
 // place ; « Supprimer » en dernier, en rouge.
 
 export type BlockAction =
+  | "refix"
   | "duplicate"
   | "repeat"
   | "superset"
@@ -69,7 +71,17 @@ export function blockMenuEntries(items: Block[], id: string): BlockMenuEntry[] {
   if (!found) return [];
   const block = found.list[found.index]!;
   const next = found.list[found.index + 1];
-  const entries: BlockMenuEntry[] = [
+  const entries: BlockMenuEntry[] = [];
+  // Un texte libre : Coory le relit dans la barre d'écriture (maquette v18, « refix »).
+  if (block.t === "text" && block.lines.some((line) => line.trim() !== "")) {
+    entries.push({
+      action: "refix",
+      label: "Ranger en blocs",
+      description: "Coory lit le texte et en fait des blocs",
+      icon: WandSparkles,
+    });
+  }
+  entries.push(
     { action: "duplicate", label: "Dupliquer", icon: Copy },
     {
       action: "repeat",
@@ -77,7 +89,7 @@ export function blockMenuEntries(items: Block[], id: string): BlockMenuEntry[] {
       description: "dans une répétition",
       icon: Repeat,
     },
-  ];
+  );
   if (
     block.t === "exercise" &&
     next &&

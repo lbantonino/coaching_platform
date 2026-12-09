@@ -72,6 +72,25 @@ describe("blockMenuEntries", () => {
     expect(actions([repeat], run.id)).toContain("down");
   });
 
+  it("un texte libre : « Ranger en blocs » en premier", () => {
+    const note: Block = { id: "bnote000001", t: "text", lines: ["6x1000 r2'"] };
+    const entries = blockMenuEntries([note, run], note.id);
+    expect(entries[0]).toMatchObject({
+      action: "refix",
+      label: "Ranger en blocs",
+      description: "Coory lit le texte et en fait des blocs",
+    });
+    expect(entries.map((e) => e.action)).toEqual([
+      "refix",
+      "duplicate",
+      "repeat",
+      "down",
+      "remove",
+    ]);
+    const empty: Block = { id: "bnote000002", t: "text", lines: [] };
+    expect(blockMenuEntries([empty], empty.id)[0]?.action).toBe("duplicate");
+  });
+
   it("un bloc inconnu : rien", () => {
     expect(blockMenuEntries([squat], "binconnu001")).toEqual([]);
   });

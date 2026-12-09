@@ -11,6 +11,7 @@ import { useToast } from "@/components/ui/toast";
 import { SPORT_CHOICES } from "@/domain/training/blocks/factory";
 import { parseDurationInput, type FieldSpec } from "@/domain/training/blocks/fields";
 import type { AthleteValues } from "@/domain/training/blocks/hints";
+import { wordKey, type LearnedWord } from "@/domain/training/blocks/parse";
 import type { SessionContentV3 } from "@/domain/training/blocks/schema";
 import {
   isBlocksContent,
@@ -30,7 +31,7 @@ import type { ProgramDraft } from "@/domain/training/program-plan";
 import { withEstimatedDuration } from "@/domain/training/session-duration";
 import { HYROX_DIVISIONS, type HyroxDivision } from "@/domain/training/session-ids";
 import type { SessionDraft } from "@/domain/training/session-v2";
-import { saveSessionAsTemplate } from "@/features/programs/actions";
+import { learnWord, saveSessionAsTemplate } from "@/features/programs/actions";
 import type { LibraryChoice } from "@/features/programs/library-choices";
 
 import { useEditor } from "../_editor/editor-provider";
@@ -57,6 +58,8 @@ export type BlocksSessionMeta = {
   // Les repères du sportif (allures, bpm, kilos calculés) ; null dans un modèle de programme.
   athlete: AthleteValues | null;
   library: LibraryChoice[];
+  // « Coory le retient » : les mots appris de l'organisation.
+  learned: LearnedWord[];
   // Venu de la fiche du sportif : « Terminer » et le retour y ramènent.
   returnTo: { href: string; label: string } | null;
   // Venu de l'éditeur du programme, lui-même ouvert depuis la fiche (B15) : son retour vers la fiche.
@@ -70,7 +73,11 @@ const DURATION_MIN = 5;
 const DURATION_MAX = 600;
 
 // La fiche d'une valeur de la séance (maquette editSpec : title, disc, hcat ; et la durée).
-function headSpec(field: HeadSheet["field"], session: BlocksSession): FieldSpec {
+function headSpec(
+  field: HeadSheet["field"],
+  session: BlocksSession,
+  learnedSports: string[],
+): FieldSpec {
   const content = session.content;
   switch (field) {
     case "title":
@@ -94,6 +101,10 @@ function headSpec(field: HeadSheet["field"], session: BlocksSession): FieldSpec 
           ...(content.sport === "other" && content.sportName
             ? [{ value: `other:${content.sportName}`, label: content.sportName }]
             : []),
+          // Les sports écrits à la main avant, et les réponses « Un sport » : Coory les retient.
+          ...learnedSports
+            .filter((name) => !(content.sport === "other" && content.sportName === name))
+            .map((name) => ({ value: `other:${name}`, label: name })),
         ],
       };
     case "division":
@@ -137,6 +148,7 @@ export function BlocksSessionEditor({ meta }: { meta: BlocksSessionMeta }) {
   const [sheet, setSheet] = useState<HeadSheet | null>(null);
   const [sheetError, setSheetError] = useState<string | null>(null);
   const [dialog, setDialog] = useState<null | "template" | "delete">(null);
+  const [learned, setLearned] = useState(meta.learned);
 
   const source = findSession(plan, meta.sessionKey)?.session ?? null;
   // Une séance encore en v2 : sa forme en blocs, la même tant qu'elle ne change pas (les identifiants
@@ -172,6 +184,22 @@ export function BlocksSessionEditor({ meta }: { meta: BlocksSessionMeta }) {
   const rename = (title: string) =>
     setSession((current) => ({ ...current, title: title.slice(0, SESSION_TITLE_MAX) }));
 
+  // « Coory le retient » : la réponse vaut tout de suite, et s'enregistre pour l'organisation.
+  const learn = (name: string, kind: LearnedWord["kind"], quiet = false) => {
+    const key = wordKey(name);
+    if (learned.some((word) => word.key === key && word.kind === kind)) return;
+    setLearned((list) => [...list.filter((word) => word.key !== key), { key, kind, name }]);
+    void learnWord(organizationId, { name, kind }).then((result) => {
+      if (!result.ok) toast(result.message);
+      else if (!quiet) {
+        toast(
+          `Retenu : « ${name} » est ${kind === "sport" ? "un sport" : "un exercice"}. Coory ne redemandera plus.`,
+        );
+      }
+    });
+  };
+  const learnedSports = learned.filter((word) => word.kind === "sport").map((word) => word.name);
+
   // --- Fiches de la tête -----------------------------------------------------------------------
   const openSheet = (field: HeadSheet["field"]) => {
     setSheetError(null);
@@ -195,6 +223,8 @@ export function BlocksSessionEditor({ meta }: { meta: BlocksSessionMeta }) {
         if (choice.sport !== content.sport || choice.sportName !== content.sportName) {
           setContent((current) => withSport(current, choice.sport, choice.sportName));
         }
+        // Un sport écrit à la main : Coory le proposera la prochaine fois.
+        if (choice.sport === "other" && choice.sportName) learn(choice.sportName, "sport", true);
         break;
       }
       case "division": {
@@ -277,6 +307,8 @@ export function BlocksSessionEditor({ meta }: { meta: BlocksSessionMeta }) {
       readOnly={readOnly}
       library={meta.library}
       sessionTitle={session.title}
+      learned={learned}
+      onLearn={learn}
     />
   );
   // Une seule tête pour les deux écrans : sur téléphone, « Terminer » et le menu (avec « Renommer »)
@@ -334,7 +366,7 @@ export function BlocksSessionEditor({ meta }: { meta: BlocksSessionMeta }) {
 
       <FieldSheet
         open={sheet?.open ?? false}
-        spec={sheet ? headSpec(sheet.field, session) : null}
+        spec={sheet ? headSpec(sheet.field, session, learnedSports) : null}
         formKey={sheet ? String(sheet.seq) : ""}
         error={sheetError}
         onMode={() => undefined}

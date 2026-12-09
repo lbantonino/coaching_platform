@@ -199,7 +199,7 @@ test("autre sport : Padel", async ({ page }) => {
   await openSession(page, RUNNING_TEMPLATE, "Endurance");
   await page.getByRole("button", { name: "Plus de blocs" }).click();
   await page.getByPlaceholder("Un autre sport, ex. Padel").fill("Padel");
-  await page.getByRole("button", { name: "Ajouter", exact: true }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Ajouter", exact: true }).click();
   const padel = blocks(page).last();
   await expect(padel).toContainText("Padel");
   await expect(padel).toContainText("Autre sport");
@@ -415,4 +415,86 @@ test("lâcher un bloc sur lui-même ne le déplace pas", async ({ page }, testIn
   // « Rien ne bouge » : on laisse au déplacement le temps de se faire, s'il devait se faire.
   await page.waitForTimeout(400);
   expect(await grips.evaluateAll((nodes) => nodes.map((node) => node.dataset.grip))).toEqual(order);
+});
+
+// --- La barre d'écriture (tranche 3) ----------------------------------------------------------------
+const writer = (page: Page) =>
+  page.getByRole("textbox", { name: "Écrire un bloc ou toute la séance" });
+
+test("barre : « 3x(4x400 r200) R3' » + Entrée donne deux groupes", async ({ page }) => {
+  await openSession(page, RUNNING_TEMPLATE, "Endurance");
+  const before = await blocks(page).count();
+  await writer(page).fill("3x(4x400 r200) R3'");
+  const preview = page.locator("[data-writer]");
+  await expect(preview).toContainText("Voici ce que j'ai compris");
+  await expect(preview).toContainText("3 fois :");
+  await expect(preview).toContainText("4 × 400 m · récup 200 m");
+  await writer(page).press("Enter");
+  await expect(page.getByText("Répéter × 3 ajouté.")).toBeVisible();
+  // Répéter × 3 [Répéter × 4 [400 m, récup 200 m], récup 3 min] : 5 blocs, dont 2 groupes.
+  await expect(blocks(page)).toHaveCount(before + 5);
+  await expect(writer(page)).toHaveValue("");
+});
+
+test("barre : Maj + Entrée passe à la ligne ; la séance collée donne 5 blocs", async ({ page }) => {
+  await openSession(page, RUNNING_TEMPLATE, "Endurance");
+  await writer(page).fill("Échauffement 20 min");
+  await writer(page).press("Shift+Enter");
+  await writer(page).pressSequentially("Retour au calme 10 min");
+  await expect(writer(page)).toHaveValue("Échauffement 20 min\nRetour au calme 10 min");
+  await writer(page).fill(
+    "Échauffement 20 min\n6 x 1000 m à 4:10, 2 min de récup\nGainage 3 x 45 s\nblabla quelconque\nRetour au calme 10 min",
+  );
+  await expect(page.locator("[data-writer]")).toContainText("Texte libre, gardé tel quel");
+  await writer(page).press("Enter");
+  await expect(page.getByText("5 blocs ajoutés, dont 1 en texte libre.")).toBeVisible();
+  await expect(blocks(page).filter({ hasText: "blabla quelconque" })).toHaveCount(1);
+});
+
+test("Ranger en blocs : le texte libre revient dans la barre et devient des blocs", async ({
+  page,
+}) => {
+  await openSession(page, RUNNING_TEMPLATE, "Endurance");
+  await writer(page).fill("blabla quelconque");
+  await writer(page).press("Enter");
+  await expect(page.getByText("Texte libre ajouté.")).toBeVisible();
+  await page.getByRole("button", { name: "Actions : Texte libre" }).last().click();
+  await page.getByRole("button", { name: /^Ranger en blocs/ }).click();
+  await expect(page.locator("[data-writer]")).toContainText("Réécris le texte libre");
+  await expect(writer(page)).toHaveValue("blabla quelconque");
+  await writer(page).fill("6x1000 r2' @4:10");
+  await writer(page).press("Enter");
+  await expect(page.getByText("Texte libre rangé en blocs.")).toBeVisible();
+  await expect(blocks(page).filter({ hasText: "blabla quelconque" })).toHaveCount(0);
+  await expect(page.locator("[data-writer]")).not.toContainText("Réécris le texte libre");
+});
+
+test("barre : « c'est un sport ou un exercice ? », Coory le retient", async ({ page }) => {
+  await openSession(page, RUNNING_TEMPLATE, "Endurance");
+  await page
+    .getByRole("button", { name: /^Discipline : Running/ })
+    .filter({ visible: true })
+    .click();
+  const disciplineSaved = draftSaved(page);
+  await page
+    .getByRole("dialog", { name: "Discipline de la séance" })
+    .getByRole("button", { name: "Hyrox", exact: true })
+    .click();
+  await disciplineSaved;
+  // Un mot neuf à chaque passage : la réponse est gardée pour l'organisation.
+  const word = `Kayak${Array.from({ length: 6 }, () => String.fromCharCode(97 + Math.floor(Math.random() * 26))).join("")}`;
+  await writer(page).fill(`${word} 1h`);
+  const preview = page.locator("[data-writer]");
+  await expect(preview).toContainText(`« ${word} », c'est un sport ou un exercice ?`);
+  await preview.getByRole("button", { name: "Un sport" }).click();
+  await expect(page.getByText(`Retenu : « ${word} » est un sport.`)).toBeVisible();
+  await expect(preview).not.toContainText("c'est un sport ou un exercice ?");
+  await writer(page).press("Enter");
+  await expect(blocks(page).last()).toContainText(word);
+  await expect(blocks(page).last()).toContainText("Autre sport");
+  // Retenu en base : après rechargement, plus de question.
+  await page.reload();
+  await writer(page).fill(`${word} 30 min`);
+  await expect(page.locator("[data-writer]")).toContainText("Voici ce que j'ai compris");
+  await expect(page.locator("[data-writer]")).not.toContainText("c'est un sport ou un exercice ?");
 });

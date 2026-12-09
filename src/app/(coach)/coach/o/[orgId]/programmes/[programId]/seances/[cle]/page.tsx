@@ -8,6 +8,7 @@ import { findSession } from "@/domain/training/plan-edit";
 import { orderedSessions } from "@/domain/training/scheduling";
 import { requireOrgAccess } from "@/features/auth/guards";
 import { loadAthleteContext, loadDraft } from "@/features/programs/drafts";
+import { listLearnedWords } from "@/features/programs/learned-words";
 import { listLibraryChoices } from "@/features/programs/library-choices";
 import { createClient } from "@/lib/supabase/server";
 
@@ -72,9 +73,10 @@ async function Session({
   if (!found) notFound();
   // Tous les sports d'une séance peuvent s'y côtoyer : les repères du sportif et la Bibliothèque
   // sont toujours chargés. Les max (% du max) viennent du même chargement que la VMA et la FC max.
-  const [athlete, library] = await Promise.all([
+  const [athlete, library, learned] = await Promise.all([
     loadAthleteContext(supabase, organizationId, loaded.program.athleteId),
     listLibraryChoices(user.id, organizationId),
+    listLearnedWords(organizationId),
   ]);
   const values: AthleteValues | null = athlete
     ? {
@@ -100,6 +102,7 @@ async function Session({
     weekIndex: found.week.index,
     athlete: values,
     library,
+    learned,
     // Retour vers la fiche du sportif : seulement une page de fiche de CETTE organisation (jamais une
     // adresse quelconque reçue dans l'URL).
     returnTo: ficheReturn(returnTo, organizationId)

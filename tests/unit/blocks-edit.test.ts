@@ -10,6 +10,7 @@ import {
   moveUp,
   newBlockId,
   removeBlock,
+  replaceBlock,
   supersetWithNext,
   toggleSkipLastRest,
   ungroup,
@@ -191,6 +192,30 @@ describe("supprimer", () => {
   it("supprimer un bloc parmi d'autres garde le groupe", () => {
     const result = removeBlock(session(), "rec");
     expect(ids(group(result.items, "rep").items)).toEqual(["run"]);
+  });
+});
+
+describe("ranger un texte en blocs", () => {
+  const note: Block = { id: "note", t: "text", lines: ["6x1000 r2'"] };
+
+  it("les blocs prennent la place du texte, au même endroit", () => {
+    const items = deepFreeze([step("warm", "warmup", 900), note, step("cool", "cooldown", 600)]);
+    const result = replaceBlock(items, "note", [run, step("rec", "recovery", 120)]);
+    expect(result.changed).toBe(true);
+    expect(ids(result.items)).toEqual(["warm", "run", "rec", "cool"]);
+    expect(result.focusId).toBe("run");
+  });
+
+  it("dans un groupe, le remplacement reste dans le groupe", () => {
+    const items = deepFreeze([repeat("rep", [note])]);
+    const result = replaceBlock(items, "note", [run]);
+    expect(ids(group(result.items, "rep").items)).toEqual(["run"]);
+  });
+
+  it("un bloc introuvable ou rien à mettre : rien ne change", () => {
+    const items = deepFreeze([note]);
+    expect(replaceBlock(items, "absent", [run]).changed).toBe(false);
+    expect(replaceBlock(items, "note", []).changed).toBe(false);
   });
 });
 

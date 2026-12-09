@@ -1,7 +1,7 @@
 "use client";
 
 import { Dumbbell, Layers, Link2, Plus, Repeat, type LucideIcon } from "lucide-react";
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 
 import { useToast } from "@/components/ui/toast";
 import {
@@ -13,6 +13,7 @@ import {
   moveDown,
   moveUp,
   removeBlock,
+  replaceBlock,
   supersetWithNext,
   toggleSkipLastRest,
   ungroup,
@@ -38,6 +39,7 @@ import {
   type FieldSpec,
 } from "@/domain/training/blocks/fields";
 import type { AthleteValues } from "@/domain/training/blocks/hints";
+import type { LearnedWord } from "@/domain/training/blocks/parse";
 import type { Block, SessionContentV3, Sport } from "@/domain/training/blocks/schema";
 import type { AimDefaults } from "@/domain/training/program-plan";
 import type { HyroxStation } from "@/domain/training/session-ids";
@@ -49,6 +51,7 @@ import { ExercisePickerSheet } from "./exercise-picker";
 import { FieldSheet } from "./field-sheet";
 import { InsertSheet } from "./insert-sheet";
 import { useBlockDrag } from "./use-block-drag";
+import { WriterBar, type WriterMode } from "./writer-bar";
 
 // L'éditeur d'une séance en blocs (tranche 2) : la liste des blocs, la rangée d'outils dessous, les
 // fiches (une valeur, « Plus de blocs », le choix des exercices) et le menu « ⋯ » d'un bloc. Il ne
@@ -65,6 +68,9 @@ export type BlocksEditorProps = {
   readOnly: boolean;
   library: LibraryChoice[];
   sessionTitle: string;
+  // « Coory le retient » : les mots appris de l'organisation, et la réponse à une question.
+  learned: LearnedWord[];
+  onLearn: (name: string, kind: LearnedWord["kind"]) => void;
 };
 
 // La fiche ouverte : une valeur d'un bloc, ou la note à ajouter.
@@ -123,6 +129,8 @@ export function BlocksEditor({
   aims,
   readOnly,
   library,
+  learned,
+  onLearn,
 }: BlocksEditorProps) {
   const toast = useToast();
   const [editing, setEditing] = useState<Editing | null>(null);
@@ -131,6 +139,14 @@ export function BlocksEditor({
   const [inserting, setInserting] = useState(false);
   const [picking, setPicking] = useState<(Picking & { open: boolean }) | null>(null);
   const [intoId, setIntoId] = useState<string | null>(null);
+  // La barre d'écriture : son texte, et le texte libre qu'elle réécrit (« Ranger en blocs »).
+  const [writing, setWriting] = useState("");
+  const [replaceId, setReplaceId] = useState<string | null>(null);
+  const [focusSeq, setFocusSeq] = useState(0);
+  const libraryNames = useMemo(
+    () => library.map((choice) => ({ id: choice.id, name: choice.name })),
+    [library],
+  );
 
   const items = content.items;
   // Les ajouts vont dans ce groupe tant qu'il existe.
@@ -261,6 +277,15 @@ export function BlocksEditor({
     const id = menu.id;
     const done = DONE[action];
     switch (action) {
+      case "refix": {
+        const found = findBlock(items, id);
+        if (found?.t !== "text") return;
+        setIntoId(null);
+        setReplaceId(id);
+        setWriting(found.lines.join("\n"));
+        setFocusSeq((seq) => seq + 1);
+        return;
+      }
       case "duplicate":
         return run(duplicateBlock(items, id), done);
       case "repeat":
@@ -272,6 +297,7 @@ export function BlocksEditor({
         return run(ungroup(items, id), done);
       case "remove":
         if (intoId === id) setIntoId(null);
+        if (replaceId === id) setReplaceId(null);
         return run(removeBlock(items, id), done);
       case "unwrap":
         return run(unwrap(items, id));
@@ -333,18 +359,57 @@ export function BlocksEditor({
     onMenu: (id) => setMenu({ id, open: true }),
     onRename: (id) => setPicking({ purpose: "rename", id, open: true }),
     into: into?.id ?? null,
-    onInto: (id) => setIntoId((current) => (current === id ? null : id)),
+    onInto: (id) => {
+      // Choisir un groupe quitte « Ranger en blocs ».
+      if (replaceId) {
+        setReplaceId(null);
+        setWriting("");
+      }
+      setIntoId((current) => (current === id ? null : id));
+    },
     grip: drag.gripProps,
   };
   const addSport = (sport: Sport, name?: string) => insert([sportStep(sport, name)]);
   const addStation = (station: HyroxStation) => insert([stationStep(station)]);
   const where = into ? `Dans « ${blockTitle(into, content.sport)} »` : undefined;
 
+  // --- Barre d'écriture ----------------------------------------------------------------------------
+  const replacing = replaceId && findBlock(items, replaceId)?.t === "text" ? replaceId : null;
+  const writerMode: WriterMode = replacing
+    ? { kind: "replace" }
+    : {
+        kind: "add",
+        into: into ? { title: blockTitle(into, content.sport), format: into.format } : null,
+      };
+  const leaveWriter = () => {
+    if (replacing) {
+      setReplaceId(null);
+      setWriting("");
+    } else setIntoId(null);
+  };
+  const written = (blocks: Block[], free: number) => {
+    if (replacing) {
+      if (run(replaceBlock(items, replacing, blocks), "Texte libre rangé en blocs.")) {
+        setReplaceId(null);
+        setWriting("");
+      }
+      return;
+    }
+    const first = blocks[0]!;
+    const message =
+      blocks.length === 1
+        ? `${blockTitle(first, content.sport)} ajouté${where ? ` dans « ${blockTitle(into!, content.sport)} »` : ""}.`
+        : `${blocks.length} blocs ajoutés${free > 0 ? `, dont ${free} en texte libre` : ""}.`;
+    const owner = into?.id ?? null;
+    const at = into ? into.items.length : items.length;
+    if (run(insertBlocks(items, owner, at, blocks), message)) setWriting("");
+  };
+
   return (
     <div className="@container flex min-w-0 flex-col gap-3">
       {items.length === 0 ? (
         <p className="rounded-[14px] border border-dashed border-line-2 px-4 py-4 text-[13.5px] leading-[1.5] text-pretty text-text-2">
-          Séance vide. Ajoute des blocs un par un avec les boutons ci-dessous.
+          Séance vide. Ajoute des blocs un par un, ou écris la séance en mots simples.
         </p>
       ) : (
         <div ref={listRef} className="min-w-0">
@@ -354,6 +419,21 @@ export function BlocksEditor({
       <p aria-live="polite" className="sr-only">
         {drag.announcement}
       </p>
+
+      {readOnly ? null : (
+        <WriterBar
+          content={content}
+          text={writing}
+          onText={setWriting}
+          mode={writerMode}
+          onLeave={leaveWriter}
+          learned={learned}
+          library={libraryNames}
+          onLearn={onLearn}
+          onSubmit={written}
+          focusSeq={focusSeq}
+        />
+      )}
 
       {readOnly ? null : (
         <div className="-mx-4 flex gap-1.5 overflow-x-auto px-4 [scrollbar-width:none] @lg:mx-0 @lg:flex-wrap @lg:overflow-visible @lg:px-0 [&::-webkit-scrollbar]:hidden">
