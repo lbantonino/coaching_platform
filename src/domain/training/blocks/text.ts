@@ -188,7 +188,7 @@ export function stepText(step: Step, ctx: TextContext): BlockText {
 }
 
 // --- Exercices --------------------------------------------------------------
-function quantityText(set: BlockSet): string {
+export function quantityText(set: BlockSet): string {
   const parts: string[] = [];
   if (set.seconds !== undefined) {
     const max =
@@ -213,7 +213,7 @@ function quantityText(set: BlockSet): string {
   return parts.join(" · ");
 }
 
-function setLoadText(set: BlockSet, exercise: Exercise, ctx: TextContext): string | null {
+export function setLoadText(set: BlockSet, exercise: Exercise, ctx: TextContext): string | null {
   if (set.pct !== undefined) {
     const maxKg = exercise.exerciseId ? ctx.maxes?.[exercise.exerciseId] : undefined;
     const kg = set.kg ?? (maxKg ? kgFromPercent(maxKg, set.pct) : undefined);

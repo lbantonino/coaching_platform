@@ -94,7 +94,8 @@ describe("pdfBook : sommaire et semaines (téléphone)", () => {
       expect.objectContaining({ title: "Semaine 1", sub: "Reprise", page: 2, anchor: "week-1" }),
       expect.objectContaining({ title: "Semaine 2", sub: "7 déc. au 13 déc.", page: 3 }),
     ]);
-    expect(pdf.pages.map((page) => page.number)).toEqual([1, 2, 3]);
+    // Puis les fiches (musculation, Repères) après les semaines.
+    expect(pdf.pages.slice(0, 3).map((page) => page.number)).toEqual([1, 2, 3]);
     expect(pdf.header).toEqual({ left: "Prépa 10 km", right: "Inès Martin" });
   });
 
@@ -144,7 +145,8 @@ describe("pdfBook : sommaire et semaines (téléphone)", () => {
 
   it("un programme sans aucune séance écrite se construit quand même", () => {
     const pdf = pdfBook(book({ weeks: [week(1, [])] }), "phone");
-    expect(pdf.pages).toHaveLength(2);
+    // La couverture, la semaine de repos et les Repères ; aucune fiche vide.
+    expect(pdf.pages.map((page) => page.kind)).toEqual(["cover", "week", "fiche"]);
     expect((pdf.pages[1] as WeekPage).empty).toBe(true);
   });
 });

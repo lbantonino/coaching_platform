@@ -1,0 +1,263 @@
+import { describe, expect, it } from "vitest";
+
+import {
+  pdfBook,
+  type CoverPage,
+  type FichePage,
+  type FichesPage,
+  type WeekPage,
+} from "@/domain/training/pdf/book";
+import {
+  allFiches,
+  ficheParagraphs,
+  type BookFiche,
+  type FicheBlock,
+} from "@/domain/training/pdf/book-fiches";
+import { EMPTY_FICHES } from "@/domain/training/pdf/fiche-settings";
+
+import { BENCH, book, easyRun, force, hyroxSession, on, SQUAT, week } from "./pdf-book-fixtures";
+
+// Les fiches du PDF (tranche 6, maquette v18) : musculation, Hyrox, fiches du coach, Repères.
+const NB = " ";
+const reperes = {
+  vmaKmh: 16,
+  ftpWatts: 190,
+  hrMax: 192,
+  maxes: [
+    { exerciseId: BENCH, name: "Développé couché", kg: 50 },
+    { exerciseId: SQUAT, name: "Squat", kg: 85 },
+  ],
+};
+const eight = () =>
+  Array.from({ length: 8 }, (_, i) =>
+    week(
+      i + 1,
+      [
+        on(easyRun(`w${i}-a`), "mon"),
+        on(force(`w${i}-b`, 60 + i * 2.5), "wed"),
+        on(hyroxSession(`w${i}-c`), "sat"),
+      ],
+      { light: i === 3 },
+    ),
+  );
+const fichesOf = (pages: ReturnType<typeof pdfBook>["pages"]): BookFiche[] =>
+  pages.flatMap((page) =>
+    page.kind === "fiche" ? [page.fiche] : page.kind === "fiches" ? page.fiches : [],
+  );
+const tables = (fiche: BookFiche) =>
+  fiche.blocks.filter(
+    (block): block is Extract<FicheBlock, { kind: "table" }> => block.kind === "table",
+  );
+
+describe("allFiches", () => {
+  it("une fiche par séance de musculation différente, Hyrox, puis Repères", () => {
+    const fiches = allFiches(book({ weeks: eight() }));
+    expect(fiches.map((fiche) => fiche.key)).toEqual([
+      "force-force-et-gainage",
+      "hyrox",
+      "reperes",
+    ]);
+    expect(fiches[0]).toMatchObject({
+      title: "Force et gainage",
+      sub: "Musculation : exercices, charges semaine par semaine",
+      source: `Exercices et charges, tirés de la séance «${NB}Force et gainage${NB}»`,
+      on: true,
+    });
+    expect(fiches[2]?.source).toBe("Allures, watts et charges d'Inès, tirés de son profil");
+  });
+
+  it("les fiches du coach passent avant les Repères ; une coupée reste dans la liste", () => {
+    const fiches = allFiches(
+      book({
+        weeks: eight(),
+        fiches: {
+          off: ["hyrox"],
+          mine: [{ id: "a1", title: "", text: "", on: true }],
+        },
+      }),
+    );
+    expect(fiches.map((fiche) => [fiche.key, fiche.on])).toEqual([
+      ["force-force-et-gainage", true],
+      ["hyrox", false],
+      ["mine-a1", true],
+      ["reperes", true],
+    ]);
+    expect(fiches[2]?.title).toBe("Fiche sans titre");
+  });
+});
+
+describe("fiches du livre (téléphone)", () => {
+  it("musculation : tableau des exercices et charges semaine par semaine", () => {
+    const pdf = pdfBook(book({ weeks: eight(), reperes }), "phone");
+    const fiche = fichesOf(pdf.pages).find((item) => item.kind === "force")!;
+    expect(fiche.lead).toBe("Musculation · ≈ 24 min · 2 exercices");
+    const [exercises, charges] = tables(fiche);
+    expect(exercises?.head).toEqual(["Exercice", "Séries", "Reps", "Charge", "Repos"]);
+    expect(exercises?.rows[0]?.map((cell) => cell.text)).toEqual([
+      "Squat",
+      "4",
+      "8",
+      "60 % max (≈ 51 kg)",
+      "2 min",
+    ]);
+    expect(charges?.head).toEqual(["Semaine", "Squat", "Développé couché"]);
+    expect(charges?.rows).toHaveLength(8);
+    expect(charges?.rows[3]?.[0]?.text).toBe("S4 (allégée)");
+    expect(charges?.rows[1]?.[1]?.text).toBe("62,5 % · 53 kg");
+  });
+
+  it("sans sportif : les charges restent en % du max", () => {
+    const pdf = pdfBook(book({ weeks: eight(), athleteName: null, version: null }), "phone");
+    const fiche = fichesOf(pdf.pages).find((item) => item.kind === "force")!;
+    expect(fiche.blocks).toContainEqual({
+      kind: "kicker",
+      text: "Charges semaine par semaine (en % du max)",
+    });
+    expect(tables(fiche)[1]?.rows[0]?.[1]?.text).toBe("60 %");
+  });
+
+  it("Hyrox : stations, volumes et charges officiels, catégorie par défaut", () => {
+    const pdf = pdfBook(book({ weeks: eight(), reperes }), "phone");
+    const fiche = fichesOf(pdf.pages).find((item) => item.kind === "hyrox")!;
+    expect(fiche.lead).toBe(
+      "Stations dans l'ordre de la course · catégorie Open Femmes (par défaut)",
+    );
+    const rows = tables(fiche)[0]!.rows.map((row) => row.map((cell) => cell.text));
+    expect(rows[1]).toEqual(["Sled push", "4 × 12,5 m", "102 kg"]);
+    expect(rows[5]).toEqual(["Farmers carry", "200 m", "2 × 16 kg"]);
+    expect(rows[7]).toEqual(["Wall balls", "100 répétitions", "4 kg"]);
+    expect(fiche.blocks).toContainEqual({
+      kind: "para",
+      lines: ["8 × 1 km, à l'allure Hyrox (86 % VMA, ≈ 4:22 /km)."],
+    });
+  });
+
+  it("Hyrox : la catégorie fixée dans une séance l'emporte", () => {
+    const weeks = [week(1, [on(hyroxSession("h", { hyroxDivision: "men_pro" }), "sat")])];
+    const pdf = pdfBook(book({ weeks, hyroxDivision: "women_open" }), "phone");
+    const fiche = fichesOf(pdf.pages).find((item) => item.kind === "hyrox")!;
+    expect(fiche.lead).toBe(
+      `Stations dans l'ordre de la course · catégorie Pro Hommes, fixée dans «${NB}Simulation Hyrox${NB}»`,
+    );
+    expect(tables(fiche)[0]!.rows[1]?.[2]?.text).toBe("202 kg");
+  });
+
+  it("Repères : allures, watts et charges", () => {
+    const pdf = pdfBook(book({ weeks: eight(), reperes }), "phone");
+    const fiche = fichesOf(pdf.pages).find((item) => item.kind === "reperes")!;
+    expect(fiche.lead).toBe("Les valeurs d'Inès Martin, telles que publiées.");
+    const [run, bike, lifts] = tables(fiche);
+    expect(run?.rows[1]?.map((cell) => cell.text)).toEqual(["Zone 2", "70 % VMA", "5:21 /km"]);
+    expect(bike?.rows[1]?.map((cell) => cell.text)).toEqual(["Zone 2", "65 % FTP", "125 W"]);
+    expect(lifts?.rows[1]?.map((cell) => cell.text)).toEqual([
+      "Squat",
+      "85 kg",
+      "50 · 60 · 67,5 kg",
+    ]);
+    expect(fiche.blocks).toContainEqual({ kind: "kicker", text: "Course · VMA 16 km/h" });
+  });
+
+  it("Repères d'un modèle sans sportif", () => {
+    const pdf = pdfBook(book({ weeks: eight(), athleteName: null, version: null }), "phone");
+    const fiche = fichesOf(pdf.pages).find((item) => item.kind === "reperes")!;
+    expect(fiche.lead).toBe(
+      "Modèle sans sportif : les séances gardent leurs règles (90 % VMA, zone 2, 70 % du max). Les allures, les watts et les charges s'écrivent ici dès qu'un sportif reçoit le programme.",
+    );
+    expect(tables(fiche)).toEqual([]);
+  });
+
+  it("une fiche coupée disparaît, avec son lien sous les séances", () => {
+    const on1 = pdfBook(book({ weeks: eight() }), "phone");
+    const page = on1.pages.find((item): item is WeekPage => item.kind === "week")!;
+    const hyroxEntry = page.days.flatMap((day) => day.sessions).find((s) => s.tone === "hyrox");
+    const hyroxPage = on1.pages.find(
+      (item) => item.kind === "fiche" && item.fiche.key === "hyrox",
+    )!;
+    expect(hyroxEntry?.link).toEqual({
+      text: `→ Stations et charges dans la fiche «${NB}Hyrox${NB}», p.${NB}${hyroxPage.number}`,
+      anchor: "fiche-hyrox",
+    });
+    const off = pdfBook(book({ weeks: eight(), fiches: { off: ["hyrox"], mine: [] } }), "phone");
+    expect(fichesOf(off.pages).map((fiche) => fiche.key)).not.toContain("hyrox");
+    const offPage = off.pages.find((item): item is WeekPage => item.kind === "week")!;
+    const offEntry = offPage.days.flatMap((day) => day.sessions).find((s) => s.tone === "hyrox");
+    expect(offEntry?.link).toBeNull();
+  });
+
+  it("le lien d'une séance de musculation mène à sa fiche", () => {
+    const pdf = pdfBook(book({ weeks: eight() }), "phone");
+    const page = pdf.pages[1] as WeekPage;
+    const entry = page.days.flatMap((day) => day.sessions).find((s) => s.tone === "strength");
+    const target = pdf.pages.find((item) => item.kind === "fiche" && item.fiche.kind === "force")!;
+    expect(entry?.link?.text).toBe(
+      `→ Charges semaine par semaine dans la fiche «${NB}Force et gainage${NB}», p.${NB}${target.number}`,
+    );
+  });
+
+  it("sommaire : les fiches après les semaines, numéros justes, une page par fiche", () => {
+    const pdf = pdfBook(
+      book({
+        weeks: eight(),
+        fiches: { off: [], mine: [{ id: "a1", title: "Avant", text: "x", on: true }] },
+      }),
+      "phone",
+    );
+    const cover = pdf.pages[0] as CoverPage;
+    expect(cover.fiches.map((row) => [row.title, row.page])).toEqual([
+      ["Force et gainage", 10],
+      ["Hyrox", 11],
+      ["Avant", 12],
+      ["Repères", 13],
+    ]);
+    expect(pdf.pages.filter((page) => page.kind === "fiche")).toHaveLength(4);
+  });
+});
+
+describe("ficheParagraphs", () => {
+  it("puces et paragraphes", () => {
+    expect(ficheParagraphs("Avant :\n- 10 min de footing\n• mobilité\n\nPuis la séance.")).toEqual([
+      { kind: "para", lines: ["Avant :"] },
+      { kind: "list", items: ["10 min de footing", "mobilité"] },
+      { kind: "para", lines: ["Puis la séance."] },
+    ]);
+  });
+
+  it("une fiche vide", () => {
+    expect(ficheParagraphs("  \n ")).toEqual([{ kind: "para", lines: ["Fiche vide."] }]);
+  });
+
+  it("un texte de 4 000 caractères reste entier", () => {
+    const long = "Mot ".repeat(1000).trim();
+    expect(ficheParagraphs(long)[0]).toEqual({ kind: "para", lines: [long] });
+  });
+});
+
+describe("fiches A4", () => {
+  it("deux fiches côte à côte par feuille, les Repères seules", () => {
+    const pdf = pdfBook(
+      book({
+        weeks: eight(),
+        fiches: { ...EMPTY_FICHES, mine: [{ id: "a1", title: "Avant", text: "", on: true }] },
+      }),
+      "a4",
+    );
+    const sheets = pdf.pages.filter(
+      (page): page is FichePage | FichesPage => page.kind === "fiche" || page.kind === "fiches",
+    );
+    expect(
+      sheets.map((page) =>
+        page.kind === "fiches" ? page.fiches.map((fiche) => fiche.key) : [page.fiche.key],
+      ),
+    ).toEqual([["force-force-et-gainage", "hyrox"], ["mine-a1"], ["reperes"]]);
+    const cover = pdf.pages[0] as CoverPage;
+    expect(cover.fiches.map((row) => row.page)).toEqual([10, 10, 11, 12]);
+  });
+
+  it("charges semaine par semaine en A4 : une ligne par exercice, une colonne par semaine", () => {
+    const pdf = pdfBook(book({ weeks: eight(), reperes }), "a4");
+    const fiche = fichesOf(pdf.pages).find((item) => item.kind === "force")!;
+    const charges = tables(fiche)[1]!;
+    expect(charges.head).toEqual(["", "S1", "S2", "S3", "S4", "S5", "S6", "S7", "S8"]);
+    expect(charges.rows.map((row) => row[0]?.text)).toEqual(["Squat", "Développé couché"]);
+  });
+});

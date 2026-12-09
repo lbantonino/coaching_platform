@@ -135,3 +135,47 @@ export const book = (extra: Partial<BookInput> = {}): BookInput => ({
   hyroxDivision: null,
   ...extra,
 });
+
+export const hyroxSession = (
+  key: string,
+  extra: Partial<SessionContentV3> = {},
+): BookSessionInput => ({
+  key,
+  title: "Simulation Hyrox",
+  content: {
+    ...blocks("hyrox", [
+      {
+        id: `${key}-p`,
+        t: "step",
+        role: "work",
+        station: "sled_push",
+        sets: 4,
+        measure: { type: "distance", meters: 12.5 },
+        load: { type: "official" },
+      },
+    ]),
+    ...extra,
+  },
+  durationMinutes: 60,
+  day: null,
+  moment: null,
+  time: null,
+  date: null,
+});
+
+// Une séance de musculation de `count` exercices (pour remplir une feuille A4).
+export const bigForce = (key: string, count: number, title = `Force ${key}`): BookSessionInput => ({
+  key,
+  title,
+  content: blocks(
+    "strength",
+    Array.from({ length: count }, (_, i) =>
+      lift(`${key}-${i}`, `Exercice ${i + 1}`, { restSec: 90, note: "Contrôle la descente" }),
+    ),
+  ),
+  durationMinutes: 50,
+  day: null,
+  moment: null,
+  time: null,
+  date: null,
+});
