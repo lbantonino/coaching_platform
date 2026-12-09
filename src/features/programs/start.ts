@@ -1,5 +1,6 @@
 import "server-only";
 
+import { MAX_SESSIONS_PER_WEEK } from "@/domain/training/session-v2";
 import { createClient } from "@/lib/supabase/server";
 
 import { listTemplates } from "./templates";
@@ -25,9 +26,10 @@ export type StartOption = {
 const detailOf = (weeks: number, perWeek: number) =>
   `${weeks} sem. · ${perWeek} séance${perWeek > 1 ? "s" : ""} / sem.`;
 
-// Le Départ propose de 1 à 7 séances par semaine : un rythme plus élevé (plusieurs séances par jour)
-// s'affiche à 7, le coach complète dans l'agenda.
-const perWeekOf = (value: unknown) => Math.min(7, Math.max(1, Math.round(Number(value) || 1)));
+// Le rythme d'une source, tel quel jusqu'à 14 (plusieurs séances par jour, D-164) : le Départ
+// l'affiche en plus de 1 à 7, et le garder ne retire aucune séance (relecture de la tranche 5, I1).
+const perWeekOf = (value: unknown) =>
+  Math.min(MAX_SESSIONS_PER_WEEK, Math.max(1, Math.round(Number(value) || 1)));
 
 export async function loadStartTemplates(organizationId: string): Promise<StartOption[]> {
   const cards = await listTemplates(organizationId, { kind: "program" });

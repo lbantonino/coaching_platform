@@ -2,7 +2,7 @@ import { detailLines, ENVELOPE, type CardLine, type ShortLine } from "./blocks/c
 import type { ReadSession } from "./blocks/from-v2";
 import { disciplineOfSport, type SessionContentV3 } from "./blocks/schema";
 import { partsText } from "./blocks/text";
-import { programKindLabel, type Discipline } from "./discipline";
+import { programKindLabel, type Discipline, type ProgramDiscipline } from "./discipline";
 import { sessionMomentLabels, type Weekday } from "./session-v2";
 import { formatMinutes } from "./session-view";
 import type { FicheTone } from "./pdf-fiches";
@@ -79,7 +79,7 @@ export type PdfWeekInput = {
 export type PdfProgramInput = {
   title: string;
   // Discipline de la version publiée (D-180) ; null pour un ancien programme (v1).
-  discipline: Discipline | null;
+  discipline: ProgramDiscipline | null;
   athleteName: string;
   coachName: string;
   version: number;

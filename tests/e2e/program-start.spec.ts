@@ -2,7 +2,7 @@ import { spawnSync } from "node:child_process";
 
 import { expect, test, type Page } from "@playwright/test";
 
-import { fillAthleteName, goToCoachSection, startProgram } from "./helpers";
+import { fillAthleteName, goToCoachSection, renameProgram, startProgram } from "./helpers";
 
 // Tranche 5 « Création et modèles » : un programme peut attendre son sportif jusqu'à la publication.
 // Les programmes de test portent le marqueur du projet et de l'heure dans leur titre (nettoyés en fin
@@ -64,6 +64,29 @@ test("un programme sans sportif s'ouvre et s'affiche « Sans sportif »", async 
   await card.getByRole("link", { name: title }).click();
   await expect(page).toHaveURL(new RegExp(`/programmes/${id}$`));
   await expect(page.getByRole("region", { name: "Semaine 1", exact: true })).toBeVisible();
+});
+
+// Revue de la tranche 5 (I5) : une page blanche garde « other » (automatique) dans son brouillon après
+// un enregistrement, pour que sa discipline suive encore ses séances après un rechargement ; la
+// colonne (listes, cartes) reçoit la discipline calculée (ici : hybride, la source mêle les sports).
+test("page blanche : le brouillon reste « automatique », la liste lit la discipline calculée", async ({
+  page,
+}, testInfo) => {
+  const title = `Automatique ${testInfo.project.name}-${Date.now()}`;
+  const id = programWithoutAthlete(title);
+  await login(page);
+  await page.goto(`/coach/o/${ORG}/programmes/${id}`);
+  await expect(page.getByRole("region", { name: "Semaine 1", exact: true })).toBeVisible();
+  await renameProgram(page, `${title} bis`);
+  await expect
+    .poll(() =>
+      sql(
+        `select d.draft_json->>'title' || '|' || (d.draft_json->>'discipline') || '|' || p.discipline
+         from public.program_drafts d join public.programs p on p.id = d.program_id
+         where p.id = '${id}';`,
+      ),
+    )
+    .toBe(`${title} bis|other|hybrid`);
 });
 
 // L'écran Départ (maquette v18) : tout est facultatif ; « Commencer » ouvre l'éditeur.
@@ -153,6 +176,7 @@ test("« Utiliser ce modèle » : le Départ a le modèle choisi", async ({ page
 
 // « Pour qui ? » (tranche 5, tâche 4) : le sportif se choisit dans l'en-tête, ou au moment de publier.
 const THOMAS = "da000000-0000-4000-8000-000000000002";
+const LUCAS = "da000000-0000-4000-8000-000000000004";
 
 test("« Publier » sans sportif : « Publier pour qui ? », un nouveau sportif, version 1", async ({
   page,
@@ -197,6 +221,17 @@ test("« Publier » sans sportif : « Publier pour qui ? », un nouveau sportif,
   ).toHaveCount(0);
 });
 
+// B8 : depuis la fiche d'un sportif qui a un programme publié en cours, le nouveau programme commence
+// le lundi qui suit sa fin, sans « Les dates chevauchent… » à la publication.
+test("Départ pour un sportif déjà suivi : début au premier lundi libre", async ({
+  page,
+}, testInfo) => {
+  await login(page);
+  const title = `Lundi libre ${testInfo.project.name}-${Date.now()}`;
+  const id = await startProgram(page, { athleteId: LUCAS, title });
+  expect(sql(`select start_date from public.programs where id = '${id}';`)).toBe("2027-01-18");
+});
+
 test("« Pour qui ? » : un sportif, puis « Pas de sportif »", async ({ page }, testInfo) => {
   const title = `Pour qui ${testInfo.project.name}-${Date.now()}`;
   await login(page);
@@ -209,10 +244,18 @@ test("« Pour qui ? » : un sportif, puis « Pas de sportif »", async ({ page }
   // Ses repères sous son nom (VMA).
   const thomas = sheet.getByRole("button", { name: /^Thomas Peeters/ });
   await expect(thomas).toContainText("VMA");
+  // Thomas a un programme publié jusqu'au 17 janvier 2027 : le début glisse au lundi qui suit (B8).
   await thomas.click();
-  await expect(page.getByText("Les repères sont maintenant ceux de Thomas.")).toBeVisible();
+  await expect(
+    page.getByText(
+      "Les repères sont maintenant ceux de Thomas. Pour ne pas chevaucher son programme publié, le début passe au lundi 18 janvier.",
+    ),
+  ).toBeVisible();
   await expect(field).toContainText("Thomas Peeters");
   expect(sql(`select athlete_id from public.programs where id = '${id}';`)).toBe(THOMAS);
+  await expect
+    .poll(() => sql(`select start_date from public.programs where id = '${id}';`))
+    .toBe("2027-01-18");
 
   await field.click();
   await sheet.getByRole("button", { name: /^Pas de sportif/ }).click();

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { BLANK_SESSION_TITLE, startWeeks } from "@/domain/training/plan-edit";
 import { programDraftSchema, type Week } from "@/domain/training/program-plan";
+import { startProgramInputSchema } from "@/features/programs/schemas";
 
 import { draft, runningSession } from "./fixtures/program-v2";
 
@@ -205,6 +206,69 @@ describe("Départ : depuis un modèle", () => {
     );
     expect(more.weeks[7]?.sessions.map((s) => s.title)).toEqual(["Footing 8", BLANK_SESSION_TITLE]);
     expect(more.weeks[0]?.sessions).toHaveLength(3);
+  });
+
+  // Relecture de la tranche 5 (I1) : le rythme d'une source n'est que son départ ; le coach a pu
+  // ajouter des séances à une semaine. Aux réglages par défaut, rien n'est retiré.
+  it("au rythme de la source, une semaine plus riche garde toutes ses séances", () => {
+    const rich = {
+      ...model,
+      weeks: model.weeks.map((week) =>
+        week.index === 3
+          ? {
+              ...week,
+              sessions: [...week.sessions, runningSession({ key: "w3-c", title: "Côtes 3" })],
+            }
+          : week,
+      ),
+    };
+    const { weeks } = startWeeks(
+      { scheduling: "ordered", sessionsPerWeek: 2, weeksCount: 8, sport: "running" },
+      rich,
+    );
+    expect(weeks[2]?.sessions.map((s) => s.title)).toEqual([
+      "Footing 3",
+      "Fractionné 3",
+      "Côtes 3",
+    ]);
+    // Le coach baisse le rythme : là, les dernières séances sont retirées.
+    const fewer = startWeeks(
+      { scheduling: "ordered", sessionsPerWeek: 1, weeksCount: 8, sport: "running" },
+      rich,
+    );
+    expect(fewer.weeks[2]?.sessions.map((s) => s.title)).toEqual(["Footing 3"]);
+  });
+
+  it("une source à 10 séances par semaine se reprend entière (plusieurs par jour, D-164)", () => {
+    const ten = {
+      weeks: [
+        {
+          index: 1,
+          light: false,
+          scheduling: "ordered" as const,
+          sessions: Array.from({ length: 10 }, (_, i) =>
+            runningSession({ key: `s${i}`, title: `Séance ${i + 1}` }),
+          ),
+        },
+      ],
+      phases: [],
+      sessionsPerWeek: 10,
+    };
+    const { weeks } = startWeeks(
+      { scheduling: "ordered", sessionsPerWeek: 10, weeksCount: 1, sport: "running" },
+      ten,
+    );
+    expect(weeks[0]?.sessions).toHaveLength(10);
+    expect(
+      startProgramInputSchema.safeParse({
+        athleteId: null,
+        start: { kind: "blank" },
+        scheduling: "ordered",
+        sessionsPerWeek: 10,
+        weeksCount: 4,
+        asTemplate: false,
+      }).success,
+    ).toBe(true);
   });
 
   it("le brouillon obtenu est valide", () => {

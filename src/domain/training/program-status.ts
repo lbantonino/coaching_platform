@@ -139,6 +139,21 @@ export function firstFreeMonday(published: readonly Period[], from: string): str
     .reduce((latest, end) => (end > latest ? end : latest), from);
 }
 
+// Revue de la tranche 5 (I4, B8) : un programme qui chevaucherait un programme publié du sportif
+// glisse au lundi qui suit celui-ci, puis au suivant tant qu'il en chevauche un autre ; null s'il ne
+// chevauche rien (sa date reste celle du coach).
+export function freeStartFor(period: Period, published: readonly Period[]): string | null {
+  let start = period.startDate;
+  for (let guard = 0; guard <= published.length; guard += 1) {
+    const hit = published.find((other) =>
+      periodsOverlap({ startDate: start, weeksCount: period.weeksCount }, other),
+    );
+    if (!hit) return start === period.startDate ? null : start;
+    start = programEnd(hit.startDate, hit.weeksCount);
+  }
+  return start;
+}
+
 // « Dupliquer le programme » (revue MVP du 13/11, C3) : la copie commence le lundi qui suit la fin de
 // l'original, ou le prochain lundi si l'original est déjà fini. Le bouton de l'éditeur et l'Assistant
 // IA (lot 3b) utilisent cette règle.

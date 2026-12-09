@@ -31,6 +31,12 @@ export function sessionDiscipline(content: AnySessionContent): Discipline {
   return isBlocksContent(content) ? disciplineOfSport(content.sport) : content.discipline;
 }
 
+// Ce que la colonne `discipline` d'un modèle de séance retient : le sport d'une séance en blocs
+// (« cycling », pas la couleur « hybrid »), la discipline d'une séance v2.
+export function templateSport(content: AnySessionContent): Sport | Discipline {
+  return isBlocksContent(content) ? content.sport : content.discipline;
+}
+
 // La séance au format en blocs, sans rien perdre : l'objectif et le conseil deviennent les blocs texte
 // « Objectif » (au début) et « Conseil » (à la fin) et quittent l'enveloppe ; tout le reste est gardé.
 // Une séance déjà en blocs est rendue telle quelle (même référence).

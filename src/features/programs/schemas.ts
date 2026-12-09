@@ -60,7 +60,8 @@ export const startProgramInputSchema = z.object({
     z.object({ kind: z.literal("copy"), programId: z.uuid() }),
   ]),
   scheduling: z.enum(["ordered", "fixed"]),
-  sessionsPerWeek: z.number().int().min(1).max(7),
+  // 1 à 7 au Départ ; jusqu'à 14 quand la source en a plus (plusieurs séances par jour, D-164).
+  sessionsPerWeek: z.number().int().min(1).max(MAX_SESSIONS_PER_WEEK),
   weeksCount: z.number().int().min(1).max(52),
   asTemplate: z.boolean(),
 });

@@ -13,6 +13,20 @@ export function aimFor(athlete: { hasLinkedMaxes: boolean } | undefined): AimDef
   };
 }
 
+// Départ (tranche 5) : la façon de viser du nouveau programme. Celle du sportif (aimFor) pour une page
+// blanche et pour un programme tiré d'un modèle : un modèle Coory vise les zones de FC, le programme du
+// sportif vise l'allure (relecture de la tranche 5, I2). La copie d'un programme du sportif, ou un
+// modèle tiré d'un modèle, garde la sienne.
+export function startAimDefaults(input: {
+  start: "blank" | "template" | "copy";
+  asTemplate: boolean;
+  source: AimDefaults | null;
+  athlete?: { hasLinkedMaxes: boolean };
+}): AimDefaults {
+  const keep = input.start === "copy" || (input.start === "template" && input.asTemplate);
+  return keep && input.source ? input.source : aimFor(input.athlete);
+}
+
 // Les semaines se lisent du lundi au dimanche (C-9) : une date choisie revient au lundi de sa semaine.
 export function mondayOf(iso: string): string {
   const date = new Date(`${iso}T00:00:00Z`);

@@ -357,3 +357,17 @@ describe("validateForPublish (fenêtre 08)", () => {
     );
   });
 });
+
+// Revue de la tranche 5 (I5) : le brouillon d'une page blanche garde « other » (automatique) ; la
+// publication fige la discipline de ses séances écrites, dans la ligne et dans l'instantané.
+describe("buildPublication d'une page blanche", () => {
+  it("publie la discipline calculée d'après les séances, pas « other »", () => {
+    const blank = {
+      ...oneWeek([runningSession(), strengthSession(EXERCISE, { key: "s-force" })]),
+      discipline: "other" as const,
+    };
+    const publication = buildPublication(blank, lea());
+    expect(publication.discipline).toBe("hybrid");
+    expect(publication.snapshot.discipline).toBe("hybrid");
+  });
+});

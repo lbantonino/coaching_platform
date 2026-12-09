@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 
-import { isBlocksContent, templateBody, templatePlan } from "@/domain/training/blocks/session";
+import {
+  isBlocksContent,
+  templateBody,
+  templatePlan,
+  templateSport,
+} from "@/domain/training/blocks/session";
 import { programPlanSchema } from "@/domain/training/program-plan";
 import type { SessionBody } from "@/domain/training/session-v2";
 
@@ -71,5 +76,19 @@ describe("templatePlan et templateBody", () => {
     const body = templateBody(plan);
     expect(body.objective).toBeUndefined();
     expect(JSON.stringify(body.content)).toContain("Construire l'endurance de fond");
+  });
+});
+
+// La colonne `discipline` d'un modèle de séance garde le sport (« Vélo », « Natation »…), pas la
+// couleur « hybride » : sinon un modèle Vélo s'affiche « Hybride » et quitte « Autres sports ».
+describe("templateSport", () => {
+  it("rend le sport d'une séance en blocs", () => {
+    const cycling = { ...blocks.content, sport: "cycling" } as SessionBody["content"];
+    expect(templateSport(cycling)).toBe("cycling");
+    expect(templateSport(blocks.content)).toBe("running");
+  });
+
+  it("rend la discipline d'une séance v2", () => {
+    expect(templateSport(v2.content)).toBe("running");
   });
 });

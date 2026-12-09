@@ -40,6 +40,7 @@ import {
   disciplineStyles,
   type Discipline,
 } from "@/domain/training/discipline";
+import { settleDiscipline } from "@/domain/training/program-discipline";
 import { applyEvolution } from "@/domain/training/blocks/evolve";
 import {
   addSessionOnDay,
@@ -182,6 +183,12 @@ const dayMonth = new Intl.DateTimeFormat("fr-BE", {
 });
 const dayOnly = new Intl.DateTimeFormat("fr-BE", { day: "numeric", timeZone: "UTC" });
 const weekdayShort = new Intl.DateTimeFormat("fr-BE", { weekday: "short", timeZone: "UTC" });
+const longDay = new Intl.DateTimeFormat("fr-BE", {
+  weekday: "long",
+  day: "numeric",
+  month: "long",
+  timeZone: "UTC",
+});
 const asDate = (iso: string) => new Date(`${iso}T00:00:00Z`);
 
 function coachLabel(session: SessionDraft): string | undefined {
@@ -481,7 +488,10 @@ export function ProgramEditor({ meta }: { meta: EditorMeta }) {
     if (target.kind !== "program") return;
     setAthleteError(null);
     startTransition(async () => {
+      // Le serveur relit les dates du brouillon : ce qui attend d'être enregistré part d'abord.
+      await editor.flush();
       let firstName: string | null = null;
+      let movedTo: string | null = null;
       if (pick.kind === "new") {
         const named = quickAthleteName(pick.name);
         const result = await setProgramNewAthlete(organizationId, target.programId, pick.name);
@@ -492,6 +502,13 @@ export function ProgramEditor({ meta }: { meta: EditorMeta }) {
         const result = await setProgramAthlete(organizationId, target.programId, athleteId);
         if (!result.ok) return setAthleteError(result.message);
         firstName = pick.kind === "athlete" ? pick.athlete.firstName : null;
+        movedTo = result.startDate;
+      }
+      // B8 : les dates chevauchaient un programme publié du sportif, le début glisse au premier lundi
+      // libre (enregistré avec le brouillon).
+      if (movedTo) {
+        const startDate = movedTo;
+        update((current) => (isDraft(current) ? { ...current, startDate } : current));
       }
       router.refresh();
       if (then === "publish") {
@@ -502,9 +519,11 @@ export function ProgramEditor({ meta }: { meta: EditorMeta }) {
       toast(
         pick.kind === "new"
           ? `${firstName ?? "Le sportif"} est ajouté à tes sportifs : le programme est à lui.`
-          : firstName
-            ? `Les repères sont maintenant ceux de ${firstName}.`
-            : "Sans sportif : on lit la règle seule.",
+          : movedTo
+            ? `Les repères sont maintenant ceux de ${firstName}. Pour ne pas chevaucher son programme publié, le début passe au ${longDay.format(asDate(movedTo))}.`
+            : firstName
+              ? `Les repères sont maintenant ceux de ${firstName}.`
+              : "Sans sportif : on lit la règle seule.",
       );
     });
   };
@@ -619,8 +638,9 @@ export function ProgramEditor({ meta }: { meta: EditorMeta }) {
   // Téléphone : des pilules blanches séparées (« Hyrox », « Publié v1 », « ● Non publié »).
   const phonePill =
     "flex h-[26px] items-center gap-1.5 rounded-[7px] bg-surface px-2.5 text-[12.5px] whitespace-nowrap";
-  // Pas de pilule de discipline tant que le programme n'en a pas (« other », tranche 5).
-  const chosen = chosenDiscipline(plan.discipline);
+  // Pas de pilule de discipline tant que le programme n'en a pas (« other », tranche 5) ; une page
+  // blanche montre celle de ses séances écrites, calculée comme à l'enregistrement.
+  const chosen = chosenDiscipline(settleDiscipline(plan));
   const phonePills = (
     <span className="mt-1 flex flex-wrap gap-1.5">
       {chosen ? (

@@ -2,9 +2,10 @@ import "server-only";
 
 import { z } from "zod";
 
-import type { Discipline } from "@/domain/training/discipline";
-import { HYROX_DIVISIONS, type HyroxDivision } from "@/domain/training/program-plan";
+import type { ProgramDiscipline } from "@/domain/training/discipline";
+import type { HyroxDivision } from "@/domain/training/program-plan";
 import { readStoredSession, type ReadSession } from "@/domain/training/blocks/from-v2";
+import { readPublicationSnapshot } from "@/domain/training/publication-snapshot";
 import { blocksHeadline } from "@/domain/training/blocks/text";
 import { weekdayOf } from "@/domain/training/scheduling";
 import type { SessionMoment, Weekday } from "@/domain/training/session-v2";
@@ -74,7 +75,8 @@ export type AthleteProgram = {
   publishedAt: string;
   // En cours, à venir ou terminé, à la date du jour (revue MVP du 13/11, B1 et B2).
   timing: ProgramTiming;
-  discipline: Discipline | null;
+  // « other » : une version publiée en sports libres (vélo, natation…, tranche 5).
+  discipline: ProgramDiscipline | null;
   // Séances par semaine prévues à la création (v2) ; null en v1.
   sessionsPerWeek: number | null;
   // Objectif de course du programme (« HYROX Gand · 13 déc. · Open Femmes »).
@@ -83,28 +85,6 @@ export type AthleteProgram = {
   createdBy: string | null;
   weeks: ProgramWeek[];
 };
-
-const snapshotSchema = z.object({
-  discipline: z.enum(["running", "strength", "hyrox", "hybrid"]).optional(),
-  sessionsPerWeek: z.number().int().optional(),
-  goal: z
-    .object({
-      raceName: z.string().optional(),
-      raceDate: z.string().optional(),
-      hyroxDivision: z.enum(HYROX_DIVISIONS).optional(),
-    })
-    .optional(),
-  weeks: z
-    .array(
-      z.object({
-        index: z.number().int(),
-        label: z.string().nullable().optional(),
-        light: z.boolean().optional(),
-        scheduling: z.enum(["ordered", "fixed"]).optional(),
-      }),
-    )
-    .optional(),
-});
 
 // Programme publié du sportif, dans une organisation DÉJÀ vérifiée (requireOrgAccess) ; null s'il n'y
 // en a pas. Depuis C-8 (09/11/2026), un sportif peut en avoir un « En cours » et un « À venir » : on
@@ -175,7 +155,7 @@ async function readPublication(
   if (sessionsError) throw new Error("Lecture des séances du programme impossible.");
   const coachById = new Map(coachSessions.map((session) => [session.id, session]));
 
-  const snapshot = snapshotSchema.safeParse(publication.snapshot_json).data;
+  const snapshot = readPublicationSnapshot(publication.snapshot_json);
   const labels = new Map((snapshot?.weeks ?? []).map((week) => [week.index, week.label ?? null]));
   const lightWeeks = new Set(
     (snapshot?.weeks ?? []).filter((week) => week.light).map((week) => week.index),

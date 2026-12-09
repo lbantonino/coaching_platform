@@ -18,6 +18,7 @@ import {
   weekMonday,
 } from "./scheduling";
 import type { PublishedSessionV3, SessionDraft, Weekday } from "./session-v2";
+import { settleDiscipline } from "./program-discipline";
 
 // Publier un brouillon (08) : règles PURES, testées par Vitest. La fonction SQL publish_program
 // enregistre ce que construit buildPublication, dans une seule transaction.
@@ -80,6 +81,8 @@ function publishedSession(session: SessionDraft, ctx: AimContext): PublishedSess
 }
 
 export function buildPublication(draft: ProgramDraft, ctx: AimContext): Publication {
+  // Une page blanche (« other », automatique) publie la discipline de ses séances écrites (I5).
+  const discipline = settleDiscipline(draft);
   const sessions: PublicationSession[] = [];
   for (const week of draft.weeks) {
     orderedSessions(week).forEach((session, i) => {
@@ -101,13 +104,13 @@ export function buildPublication(draft: ProgramDraft, ctx: AimContext): Publicat
   }
   return {
     title: draft.title,
-    discipline: draft.discipline,
+    discipline,
     startDate: draft.startDate,
     weeksCount: draft.weeks.length,
     snapshot: {
       schemaVersion: 3,
       title: draft.title,
-      discipline: draft.discipline,
+      discipline,
       startDate: draft.startDate,
       weeksCount: draft.weeks.length,
       sessionsPerWeek: draft.sessionsPerWeek,

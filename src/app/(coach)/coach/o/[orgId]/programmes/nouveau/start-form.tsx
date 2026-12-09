@@ -55,6 +55,11 @@ export function StartForm({
     setScheduling(option.scheduling);
   };
 
+  // 1 à 7, plus le rythme de la source s'il dépasse 7 (plusieurs séances par jour) : le garder ne
+  // retire aucune séance.
+  const sourceRhythm = options.find((item) => item.id === choice)?.sessionsPerWeek ?? 0;
+  const perWeekChoices = [1, 2, 3, 4, 5, 6, 7, ...(sourceRhythm > 7 ? [sourceRhythm] : [])];
+
   const begin = () =>
     startTransition(async () => {
       setError(null);
@@ -185,7 +190,7 @@ export function StartForm({
           Séances par semaine
         </h3>
         <div role="group" aria-labelledby="depart-rythme" className="flex flex-wrap gap-1.5">
-          {[1, 2, 3, 4, 5, 6, 7].map((n) => (
+          {perWeekChoices.map((n) => (
             <button
               key={n}
               type="button"

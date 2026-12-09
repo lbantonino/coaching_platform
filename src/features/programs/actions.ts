@@ -1,6 +1,6 @@
 "use server";
 
-import { sessionDiscipline } from "@/domain/training/blocks/session";
+import { sessionDiscipline, templateSport } from "@/domain/training/blocks/session";
 import { randomUUID } from "node:crypto";
 
 import { revalidatePath } from "next/cache";
@@ -23,7 +23,7 @@ import {
   type Week,
 } from "@/domain/training/program-plan";
 import { buildPublication } from "@/domain/training/program-publication";
-import { copyStartDate, nextMonday } from "@/domain/training/program-status";
+import { copyStartDate, freeStartFor, nextMonday } from "@/domain/training/program-status";
 import { resizePlan, sessionsPerWeekFor } from "@/domain/training/program-upgrade";
 import {
   MAX_SESSIONS_PER_WEEK,
@@ -49,7 +49,7 @@ import {
   type StartProgramInput,
 } from "./schemas";
 import { learnWordSchema } from "./learned-word-schema";
-import { aimFor } from "./template-use";
+import { startAimDefaults } from "./template-use";
 import { getProgramTemplate, getSessionTemplate } from "./templates";
 
 // Actions des programmes (D-155). Chaque action revérifie l'identité, l'organisation et la propriété
@@ -215,7 +215,7 @@ export async function createProgram(
     // null accepté par la fonction depuis la tranche 5 (le type généré ne le dit pas).
     p_athlete_id: values.athleteId as string,
     p_title: draft.data.title,
-    p_discipline: draft.data.discipline,
+    p_discipline: settleDiscipline(draft.data),
     p_start_date: draft.data.startDate,
     p_weeks_count: draft.data.weeks.length,
     p_draft: draft.data as unknown as Json,
@@ -262,9 +262,7 @@ export async function startProgram(
   let source: (Pick<ProgramDraft, "weeks" | "phases"> & { sessionsPerWeek: number }) | null = null;
   let title = values.asTemplate ? "Nouveau modèle" : "Nouveau programme";
   let discipline: ProgramDiscipline = "other";
-  let aimDefaults: AimDefaults = aimFor(
-    athlete ? { hasLinkedMaxes: athlete.maxByExercise.size > 0 } : undefined,
-  );
+  let sourceAims: AimDefaults | null = null;
   let sourceTemplate: { id: string; version: number } | null = null;
   if (values.start.kind === "template") {
     const template = await getProgramTemplate(orgId, values.start.templateId);
@@ -276,7 +274,7 @@ export async function startProgram(
     };
     title = template.title;
     discipline = template.plan.discipline;
-    aimDefaults = template.plan.aimDefaults;
+    sourceAims = template.plan.aimDefaults;
     sourceTemplate = { id: template.id, version: template.version };
   } else if (values.start.kind === "copy") {
     const copied = await loadDraft(supabase, orgId, values.start.programId);
@@ -289,8 +287,14 @@ export async function startProgram(
     };
     title = copied.draft.title;
     discipline = copied.draft.discipline;
-    aimDefaults = copied.draft.aimDefaults;
+    sourceAims = copied.draft.aimDefaults;
   }
+  const aimDefaults = startAimDefaults({
+    start: values.start.kind,
+    asTemplate: values.asTemplate,
+    source: sourceAims,
+    athlete: athlete ? { hasLinkedMaxes: athlete.maxByExercise.size > 0 } : undefined,
+  });
 
   const { weeks, phases } = startWeeks(
     {
@@ -320,7 +324,7 @@ export async function startProgram(
         organization_id: orgId,
         origin: "coach",
         title: checked.data.title,
-        discipline: checked.data.discipline,
+        discipline: settleDiscipline(checked.data),
         weeks_count: checked.data.weeks.length,
         sessions_per_week: checked.data.sessionsPerWeek,
         content_json: toJson(checked.data),
@@ -333,17 +337,19 @@ export async function startProgram(
     return { ok: true, href: `${programsPath(orgId)}/modeles/${data.id}` };
   }
 
-  const draft = programDraftSchema.safeParse(
-    { ...plan, startDate: nextMonday(todayIsoInBrussels()) },
-    fr,
-  );
+  // Le prochain lundi, ou le premier lundi libre après les programmes publiés du sportif (B8).
+  const monday = nextMonday(todayIsoInBrussels());
+  const published = athleteId ? await publishedPeriods(supabase, orgId, athleteId) : [];
+  const startDate =
+    freeStartFor({ startDate: monday, weeksCount: weeks.length }, published) ?? monday;
+  const draft = programDraftSchema.safeParse({ ...plan, startDate }, fr);
   if (!draft.success) return invalid(draft.error);
   const { data: programId, error } = await supabase.rpc("create_program", {
     p_organization_id: orgId,
     // null accepté par la fonction depuis la tranche 5 (le type généré ne le dit pas).
     p_athlete_id: athleteId as string,
     p_title: draft.data.title,
-    p_discipline: draft.data.discipline,
+    p_discipline: settleDiscipline(draft.data),
     p_start_date: draft.data.startDate,
     p_weeks_count: draft.data.weeks.length,
     p_draft: draft.data as unknown as Json,
@@ -376,17 +382,16 @@ export async function saveDraft(
   }
   const parsed = programDraftSchema.safeParse(draft, fr);
   if (!parsed.success) return invalid(parsed.error);
-  // Une page blanche (« other ») prend la discipline de ses séances écrites (tranche 5).
-  const discipline = settleDiscipline(parsed.data);
-  const saved =
-    discipline === parsed.data.discipline ? parsed.data : { ...parsed.data, discipline };
-
+  // Une page blanche (« other ») prend la discipline de ses séances écrites (tranche 5) : la colonne
+  // (listes, cartes) la reçoit, le brouillon garde « other » (automatique) pour qu'elle suive encore
+  // les séances après un rechargement (revue de la tranche 5, I5). La publication la fige.
+  const saved = parsed.data;
   const supabase = await createClient();
   const { data: revision, error } = await supabase.rpc("save_program_draft", {
     p_program_id: programId,
     p_expected_revision: expectedRevision,
     p_title: saved.title,
-    p_discipline: saved.discipline,
+    p_discipline: settleDiscipline(saved),
     p_start_date: saved.startDate,
     p_weeks_count: saved.weeks.length,
     p_draft: saved as unknown as Json,
@@ -464,7 +469,7 @@ export async function setProgramAthlete(
   organizationId: string,
   programId: string,
   athleteId: string | null,
-): Promise<ActionResult> {
+): Promise<ActionResult<{ startDate: string | null }>> {
   const { membership } = await requireOrgAccess(organizationId);
   const orgId = membership.organizationId;
   if (!z.uuid().safeParse(programId).success) return fail("NOT_FOUND", "Programme introuvable.");
@@ -488,7 +493,37 @@ export async function setProgramAthlete(
   if (error) return fromDatabase(error);
   revalidateProgram(orgId, row.athlete_id);
   if (athleteId) revalidatePath(`/coach/o/${orgId}/sportifs/${athleteId}`);
-  return { ok: true };
+  // B8 (revue de la tranche 5, I4) : si les dates du brouillon chevauchent un programme publié du
+  // sportif, l'éditeur reçoit le premier lundi libre et l'enregistre avec le reste du brouillon.
+  let startDate: string | null = null;
+  if (athleteId) {
+    const loaded = await loadDraft(supabase, orgId, programId);
+    if (loaded?.draft) {
+      startDate = freeStartFor(
+        { startDate: loaded.draft.startDate, weeksCount: loaded.draft.weeks.length },
+        await publishedPeriods(supabase, orgId, athleteId, programId),
+      );
+    }
+  }
+  return { ok: true, startDate };
+}
+
+// Les programmes publiés d'un sportif (sauf `except`), pour ne pas les chevaucher (C-8, B8).
+async function publishedPeriods(
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  organizationId: string,
+  athleteId: string,
+  except?: string,
+): Promise<{ startDate: string; weeksCount: number }[]> {
+  let query = supabase
+    .from("programs")
+    .select("start_date, weeks_count")
+    .eq("organization_id", organizationId)
+    .eq("athlete_id", athleteId)
+    .eq("status", "published");
+  if (except) query = query.neq("id", except);
+  const { data } = await query;
+  return (data ?? []).map((row) => ({ startDate: row.start_date, weeksCount: row.weeks_count }));
 }
 
 // Le nom tapé dans « Pour qui ? » devient une fiche « à compléter », puis le sportif du programme ;
@@ -732,7 +767,7 @@ export async function duplicateProgram(
     p_organization_id: orgId,
     p_athlete_id: loaded.program.athleteId as string,
     p_title: title,
-    p_discipline: draft.discipline,
+    p_discipline: settleDiscipline(draft),
     p_start_date: draft.startDate,
     p_weeks_count: draft.weeks.length,
     p_draft: draft as unknown as Json,
@@ -772,7 +807,7 @@ export async function saveProgramAsTemplate(
       organization_id: orgId,
       origin: "coach",
       title: plan.data.title,
-      discipline: plan.data.discipline,
+      discipline: settleDiscipline(plan.data),
       weeks_count: plan.data.weeks.length,
       sessions_per_week: plan.data.sessionsPerWeek,
       content_json: toJson(plan.data),
@@ -804,7 +839,7 @@ export async function saveSessionAsTemplate(
       organization_id: orgId,
       origin: "coach",
       title: name.data,
-      discipline: sessionDiscipline(body.data.content),
+      discipline: templateSport(body.data.content),
       session_type: body.data.sessionType,
       content_json: toJson({ ...body.data, title: name.data }),
       created_by: user.id,
@@ -831,7 +866,7 @@ export async function createSessionTemplate(
       organization_id: orgId,
       origin: "coach",
       title: body.title,
-      discipline: sessionDiscipline(body.content),
+      discipline: templateSport(body.content),
       session_type: body.sessionType,
       content_json: toJson(body),
       created_by: user.id,
@@ -891,7 +926,7 @@ export async function duplicateTemplate(
         organization_id: orgId,
         origin: "coach",
         title: template.title,
-        discipline: template.plan.discipline,
+        discipline: settleDiscipline(template.plan),
         weeks_count: template.plan.weeks.length,
         sessions_per_week: template.plan.sessionsPerWeek,
         content_json: toJson(template.plan),
@@ -912,7 +947,7 @@ export async function duplicateTemplate(
       organization_id: orgId,
       origin: "coach",
       title: template.title,
-      discipline: sessionDiscipline(template.session.content),
+      discipline: templateSport(template.session.content),
       session_type: template.session.sessionType,
       content_json: toJson(template.session),
       created_by: user.id,
@@ -949,7 +984,7 @@ export async function updateTemplate(
       .from("program_templates")
       .update({
         title: plan.data.title,
-        discipline: plan.data.discipline,
+        discipline: settleDiscipline(plan.data),
         weeks_count: plan.data.weeks.length,
         sessions_per_week: plan.data.sessionsPerWeek,
         content_json: toJson(plan.data),
@@ -965,7 +1000,7 @@ export async function updateTemplate(
       .from("session_templates")
       .update({
         title: body.data.title,
-        discipline: sessionDiscipline(body.data.content),
+        discipline: templateSport(body.data.content),
         session_type: body.data.sessionType,
         content_json: toJson(body.data),
       })
@@ -1092,7 +1127,7 @@ export async function createProgramTemplate(
       organization_id: orgId,
       origin: "coach",
       title: plan.data.title,
-      discipline: plan.data.discipline,
+      discipline: settleDiscipline(plan.data),
       weeks_count: plan.data.weeks.length,
       sessions_per_week: plan.data.sessionsPerWeek,
       content_json: toJson(plan.data),

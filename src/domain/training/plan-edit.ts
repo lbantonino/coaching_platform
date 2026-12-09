@@ -288,7 +288,8 @@ export const programSport = (discipline: ProgramDiscipline): Sport =>
 // Départ (tranche 5, maquette v18) : les semaines d'un nouveau programme ou modèle de programme.
 // Page blanche : chaque semaine reçoit N séances vides. Depuis un modèle (ou un ancien programme) :
 // ses semaines, ramenées au nombre choisi (les semaines ajoutées reçoivent N séances vides) ; dans
-// chaque semaine, ses N premières séances, complétées par des séances vides si N dépasse son rythme. Puis l'organisation choisie : dans l'ordre (aucun jour), ou
+// chaque semaine, toutes ses séances (ses N premières si N est sous le rythme de la source),
+// complétées par des séances vides si N dépasse son rythme. Puis l'organisation choisie : dans l'ordre (aucun jour), ou
 // jours fixes (une séance qui a déjà son jour le garde ; les autres prennent les jours libres, du
 // lundi vers le dimanche). Un rendez-vous du coach ne se copie jamais (detachCoach).
 // ---------------------------------------------------------------------------
@@ -326,10 +327,16 @@ export function startWeeks(
 ): Plan {
   const taken = new Set(source ? sessionKeys(source) : []);
   const extra = Math.max(0, input.sessionsPerWeek - (source?.sessionsPerWeek ?? 0));
+  // On ne retire des séances que si le coach a baissé le rythme sous celui de la source : au même
+  // rythme, une semaine que le coach avait enrichie garde tout (relecture de la tranche 5, I1).
+  const keep =
+    input.sessionsPerWeek < (source?.sessionsPerWeek ?? 0)
+      ? input.sessionsPerWeek
+      : MAX_SESSIONS_PER_WEEK;
   const weeks = Array.from({ length: input.weeksCount }, (_, i): Week => {
     const from = source?.weeks[i];
     const sessions = (from?.sessions ?? [])
-      .slice(0, input.sessionsPerWeek)
+      .slice(0, keep)
       .map((session) => detachCoach(session, input.scheduling));
     const wanted = from
       ? Math.min(input.sessionsPerWeek, from.sessions.length + extra)
