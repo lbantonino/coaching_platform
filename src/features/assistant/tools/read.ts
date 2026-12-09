@@ -9,7 +9,7 @@ import { listPaymentsWithTotal } from "@/features/billing/payment-queries";
 import { listDocumentCategories, listDocuments } from "@/features/documents/queries";
 import { listLibraryExercises } from "@/features/exercises/queries";
 import { loadDraft } from "@/features/programs/drafts";
-import { listAthleteProgramRows } from "@/features/programs/queries";
+import { listAthleteProgramRows, listUnassignedProgramRows } from "@/features/programs/queries";
 import { getProgramTemplate, listTemplates } from "@/features/programs/templates";
 import { createClient } from "@/lib/supabase/server";
 
@@ -54,7 +54,7 @@ import {
 const isoDay = z.iso.date();
 const DAY_MS = 86_400_000;
 
-const inputs = {
+export const inputs = {
   chercher_sportifs: z.object({ nom: z.string().max(80), avec_archives: z.boolean().optional() }),
   voir_agenda: z
     .object({ du: isoDay, au: isoDay })
@@ -89,7 +89,8 @@ const inputs = {
     sorte: z.enum(NOTIFICATION_KINDS as [NotificationKind, ...NotificationKind[]]).optional(),
     etat: z.enum(["toutes", "a_traiter"]).optional(),
   }),
-  voir_programmes: z.object({ sportif_id: z.uuid() }),
+  // Sans sportif_id : les programmes sans sportif (tranche 7, M2 de la relecture de la tranche 5).
+  voir_programmes: z.object({ sportif_id: z.uuid().optional() }),
   voir_fiche: z.object({ sportif_id: z.uuid() }),
   voir_brouillon: draftReadInput,
   voir_modele: templateReadInput,
@@ -215,8 +216,11 @@ export async function runReadTool(
       );
     }
     case "voir_programmes": {
-      const { sportif_id } = inputs.voir_programmes.parse(input);
-      return json(shapePrograms(await listAthleteProgramRows(organizationId, sportif_id)));
+      const { sportif_id } = inputs.voir_programmes.parse(input ?? {});
+      const rows = sportif_id
+        ? await listAthleteProgramRows(organizationId, sportif_id)
+        : await listUnassignedProgramRows(organizationId);
+      return json(shapePrograms(rows));
     }
     case "voir_brouillon": {
       // Lot 3b : le brouillon (ce que l'éditeur montre), sommaire ou 2 semaines détaillées.

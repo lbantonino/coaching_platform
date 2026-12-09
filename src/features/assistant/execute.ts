@@ -225,7 +225,8 @@ export async function executeAssistantAction(
       }
       const path = `${base}/programmes/${programId}`;
       revalidatePath(path, "layout");
-      revalidatePath(`${base}/sportifs/${loaded.program.athleteId}`);
+      // Un brouillon sans sportif (tranche 5) n'a pas de fiche à rafraîchir.
+      if (loaded.program.athleteId) revalidatePath(`${base}/sportifs/${loaded.program.athleteId}`);
       return { ok: true, href: onWeek(path, applied.weeks) };
     }
     case "modifier_modele": {
@@ -285,7 +286,9 @@ export async function executeAssistantAction(
               published.code === "REVISION_CONFLICT" ? changedSinceProposal() : published.message,
             );
           }
-          revalidatePath(`${base}/sportifs/${loaded.program.athleteId}`);
+          if (loaded.program.athleteId) {
+            revalidatePath(`${base}/sportifs/${loaded.program.athleteId}`);
+          }
           return { ok: true, href: editor };
         }
         case "archiver_programme": {

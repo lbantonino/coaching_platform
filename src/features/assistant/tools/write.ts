@@ -44,6 +44,7 @@ import {
   actionCardNames,
   pendingConflict,
   programActionRefusal,
+  publicationAthleteRefusal,
   publicationRefusal,
   templateActionRefusal,
   type ProgramActionKind,
@@ -972,6 +973,8 @@ export async function proposeAction(
     const athlete = athleteRow?.display_name ?? null;
     const title = draft?.title ?? loaded.program.title;
     if (kind === "publier_programme" && draft) {
+      const noAthlete = publicationAthleteRefusal(loaded.program);
+      if (noAthlete) return refuse(noAthlete);
       // Les MÊMES contrôles que la fenêtre « Publier » ; la révision publiée est celle lue ici.
       const checked = await checkPublication(supabase, organizationId, loaded.program.id, {
         ...loaded,

@@ -530,7 +530,31 @@ export async function listAthleteProgramRows(
     .eq("athlete_id", athleteId)
     .order("updated_at", { ascending: false });
   if (error) throw new Error("Lecture des programmes du sportif impossible.");
-  return (data ?? []).map((row) => {
+  return programRows(data ?? [], today);
+}
+
+// Programmes SANS sportif (tranche 5 : brouillons créés depuis « Créer un programme » sans choisir pour
+// qui), même forme : l'Assistant IA les liste (voir_programmes sans sportif_id, tranche 7).
+export async function listUnassignedProgramRows(
+  organizationId: string,
+  today: string = todayIsoInBrussels(),
+): Promise<AthleteProgramRow[]> {
+  const supabase = await createClient();
+  const { data, error } = await supabase
+    .from("programs")
+    .select("id, title, status, start_date, weeks_count, updated_at")
+    .eq("organization_id", organizationId)
+    .is("athlete_id", null)
+    .order("updated_at", { ascending: false });
+  if (error) throw new Error("Lecture des programmes sans sportif impossible.");
+  return programRows(data ?? [], today);
+}
+
+function programRows(
+  data: { id: string; title: string; status: string; start_date: string; weeks_count: number }[],
+  today: string,
+): AthleteProgramRow[] {
+  return data.map((row) => {
     const status =
       row.status === "draft" ? "draft" : row.status === "archived" ? "archived" : "published";
     return {

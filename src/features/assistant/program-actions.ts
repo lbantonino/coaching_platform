@@ -71,6 +71,15 @@ export function pendingConflict(
   return null;
 }
 
+// Un programme sans sportif (tranche 5) ne se publie pas : la carte dit quoi faire, au lieu de
+// « Sportif introuvable ou archivé. » (tranche 7, M2 de la relecture de la tranche 5).
+export const NO_ATHLETE_REFUSAL =
+  "Ce programme n'a pas encore de sportif : choisis-le dans l'éditeur (« Pour qui ? »), puis publie.";
+
+export function publicationAthleteRefusal(program: { athleteId: string | null }): string | null {
+  return program.athleteId ? null : NO_ATHLETE_REFUSAL;
+}
+
 // Les MÊMES contrôles que la fenêtre « Publier » : un problème bloquant refuse la carte.
 export function publicationRefusal(issues: PublishIssue[]): string | null {
   const blocking = groupPublishIssues(issues).filter((issue) => issue.level === "blocking");

@@ -191,11 +191,10 @@ export const READ_TOOLS: Anthropic.Tool[] = [
   {
     name: "voir_programmes",
     description:
-      "Liste les programmes d'un sportif avec leurs dates (début, fin) et leur statut : pour choisir une date de début qui ne chevauche rien, ou copier un ancien programme.",
+      "Liste les programmes d'un sportif avec leurs dates (début, fin) et leur statut : pour choisir une date de début qui ne chevauche rien, ou copier un ancien programme. Sans sportif_id : les programmes sans sportif (brouillons créés sans choisir pour qui).",
     input_schema: {
       type: "object",
       properties: { sportif_id: { type: "string" } },
-      required: ["sportif_id"],
     },
   },
   {
