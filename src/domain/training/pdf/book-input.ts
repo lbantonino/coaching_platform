@@ -1,11 +1,11 @@
 import { readStoredSession } from "../blocks/from-v2";
 import type { HyroxDivision, ProgramDraft, ProgramPlan } from "../program-plan";
-import type { AimContext, Publication } from "../program-publication";
+import { buildPublication, type AimContext, type Publication } from "../program-publication";
 import { readPublicationSnapshot } from "../publication-snapshot";
 import { weekdayOf } from "../scheduling";
 
-import type { BookInput, BookSessionInput } from "./book";
-import type { FicheSettings, PublishedReperes } from "./fiche-settings";
+import type { BookInput, BookSessionInput, PdfBook } from "./book";
+import { EMPTY_FICHES, type FicheSettings, type PublishedReperes } from "./fiche-settings";
 
 // L'APERÇU du livre PDF (tranche 6) : un brouillon ou un modèle passe par la même construction que la
 // publication (buildPublication, calculée en mémoire, rien n'est écrit), puis par cette conversion.
@@ -92,4 +92,36 @@ const TEMPLATE_MONDAY = "2024-01-01";
 
 export function previewDraft(plan: ProgramPlan): ProgramDraft {
   return { ...plan, startDate: TEMPLATE_MONDAY };
+}
+
+// Le livre que l'éditeur calcule dans le navigateur (feuille « Fiches du PDF ») : un brouillon (dates)
+// ou un modèle (sans dates), sans les repères figés (lus en base, à la publication et dans l'aperçu).
+export function previewBookInput(
+  plan: ProgramPlan | ProgramDraft,
+  ctx: AimContext,
+  athleteName: string | null,
+): BookInput {
+  const dated = "startDate" in plan;
+  const draft = dated ? plan : previewDraft(plan);
+  return bookInputFromPublication(
+    {
+      athleteName,
+      version: null,
+      startDate: dated ? plan.startDate : null,
+      hyroxDivision: draft.goal?.hyroxDivision ?? null,
+    },
+    buildPublication(draft, ctx),
+    null,
+    plan.fiches ?? EMPTY_FICHES,
+  );
+}
+
+// La page où commence une fiche (« Fiche ajoutée au PDF, p. 12. ») ; null si elle n'y est pas.
+export function fichePage(book: PdfBook, key: string): number | null {
+  const page = book.pages.find(
+    (candidate) =>
+      (candidate.kind === "fiche" && candidate.fiche.key === key && !candidate.continued) ||
+      (candidate.kind === "fiches" && candidate.fiches.some((fiche) => fiche.key === key)),
+  );
+  return page?.number ?? null;
 }

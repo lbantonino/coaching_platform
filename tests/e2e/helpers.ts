@@ -321,3 +321,17 @@ export async function renameProgram(page: Page, title: string, asTemplate = fals
   await sheet.getByRole("button", { name: "Renommer" }).click();
   await saved;
 }
+
+// Les adresses ouvertes par window.open (PDF dans un nouvel onglet) : sans écran, Chromium télécharge
+// un PDF au lieu de l'afficher, l'onglet ouvert garde une adresse vide. On retient l'adresse demandée.
+export async function catchWindowOpen(page: Page): Promise<() => Promise<string[]>> {
+  await page.evaluate(() => {
+    const opened: string[] = [];
+    Object.assign(window, { __opened: opened });
+    window.open = (url?: string | URL) => {
+      opened.push(String(url));
+      return null;
+    };
+  });
+  return () => page.evaluate(() => (window as unknown as { __opened: string[] }).__opened.slice());
+}

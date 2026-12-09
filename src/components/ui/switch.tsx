@@ -37,26 +37,71 @@ export function Switch({
           </span>
         ) : null}
       </span>
-      <span
-        className={`relative h-[26px] w-11 shrink-0 rounded-[13px] transition-colors duration-200 has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-violet ${
-          checked ? "bg-cta" : "bg-dlg-check-line"
-        }`}
-      >
-        <input
-          type="checkbox"
-          role="switch"
-          checked={checked}
-          disabled={disabled}
-          onChange={(event) => onChange(event.target.checked)}
-          className="absolute inset-0 m-0 size-full cursor-[inherit] appearance-none rounded-[13px] opacity-0"
-        />
-        <span
-          aria-hidden
-          className={`pointer-events-none absolute top-[3px] left-[3px] size-5 rounded-full shadow-[0_1px_2px_rgba(0,0,0,0.2)] transition-transform duration-200 ease-out motion-reduce:transition-none ${
-            checked ? "translate-x-[18px] bg-on-cta" : "bg-white"
-          }`}
-        />
-      </span>
+      <SwitchTrack checked={checked} disabled={disabled} onChange={onChange} />
     </label>
+  );
+}
+
+// La piste seule, quand le libellé n'est pas à côté (ligne des « Fiches du PDF » : un bouton « Modifier »
+// entre le titre et l'interrupteur). `label` : le nom lu par les lecteurs d'écran. Cible de 44 px.
+export function SwitchControl({
+  checked,
+  onChange,
+  label,
+  disabled = false,
+}: {
+  checked: boolean;
+  onChange: (checked: boolean) => void;
+  label: string;
+  disabled?: boolean;
+}) {
+  return (
+    // La case elle-même déborde de la piste (44 × 44) : c'est elle qu'on touche, sans calque par-dessus.
+    <span
+      className={`inline-flex shrink-0 items-center ${disabled ? "cursor-not-allowed opacity-60" : "cursor-pointer"}`}
+    >
+      <SwitchTrack checked={checked} disabled={disabled} onChange={onChange} label={label} hitbox />
+    </span>
+  );
+}
+
+function SwitchTrack({
+  checked,
+  onChange,
+  disabled,
+  label,
+  hitbox = false,
+}: {
+  checked: boolean;
+  onChange: (checked: boolean) => void;
+  disabled: boolean;
+  label?: string;
+  // La case couvre 44 px de haut (9 px de part et d'autre de la piste de 26 px).
+  hitbox?: boolean;
+}) {
+  return (
+    <span
+      className={`relative h-[26px] w-11 shrink-0 rounded-[13px] transition-colors duration-200 has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-violet ${
+        checked ? "bg-cta" : "bg-dlg-check-line"
+      }`}
+    >
+      <input
+        type="checkbox"
+        role="switch"
+        aria-label={label}
+        checked={checked}
+        disabled={disabled}
+        onChange={(event) => onChange(event.target.checked)}
+        className={`absolute m-0 cursor-[inherit] appearance-none rounded-[13px] opacity-0 ${
+          hitbox ? "inset-x-0 -inset-y-[9px]" : "inset-0 size-full"
+        }`}
+      />
+      <span
+        aria-hidden
+        className={`pointer-events-none absolute top-[3px] left-[3px] size-5 rounded-full shadow-[0_1px_2px_rgba(0,0,0,0.2)] transition-transform duration-200 ease-out motion-reduce:transition-none ${
+          checked ? "translate-x-[18px] bg-on-cta" : "bg-white"
+        }`}
+      />
+    </span>
   );
 }

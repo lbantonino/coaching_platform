@@ -1,12 +1,16 @@
-import { FileDown } from "lucide-react";
+"use client";
 
-import { PdfLink } from "./pdf-link";
+import { FileDown, Printer, Smartphone } from "lucide-react";
 
-// Bouton « PDF » d'un programme publié (phase 5 ; D-211 du 27/11/2026 : un seul PDF) : un lien vers
-// le PDF tiré de la version publiée. Nouvel onglet dans le navigateur ; dans l'app installée sur
-// ordinateur, le PDF s'ouvre dans Coory, par-dessus la page (PdfLink, 28/11). Depuis une séance, il
-// s'ouvre sur sa semaine (#nameddest, compris par Chrome et Acrobat ; ailleurs, le bouton
-// « Sommaire » y mène en un geste).
+import { MoreMenu } from "@/components/ui/more-menu";
+
+import { usePdfViewer } from "./pdf-link";
+
+// Bouton « PDF » d'un programme publié (phase 5 ; D-211 : un seul PDF ; tranche 6 : deux formats) : un
+// petit menu « Téléphone » (une semaine par page, le format envoyé au sportif) ou « A4 à imprimer ».
+// Nouvel onglet dans le navigateur ; dans l'app installée sur ordinateur, le PDF s'ouvre dans Coory,
+// par-dessus la page (usePdfViewer). Depuis une séance, il s'ouvre sur sa semaine (#nameddest, compris
+// par Chrome et Acrobat ; ailleurs, le bouton « Sommaire » y mène en un geste).
 export function ProgramPdfButton({
   base,
   week,
@@ -17,15 +21,33 @@ export function ProgramPdfButton({
   week?: number;
   className: string;
 }) {
+  const { open, viewer } = usePdfViewer("PDF du programme");
+  const anchor = week ? `#nameddest=week-${week}` : "";
   return (
-    <PdfLink
-      href={`${base}${week ? `#nameddest=week-${week}` : ""}`}
-      title="PDF du programme"
-      label="PDF du programme"
-      className={className}
-    >
-      <FileDown aria-hidden size={13} strokeWidth={2} />
-      PDF
-    </PdfLink>
+    <>
+      <MoreMenu
+        label="PDF du programme"
+        title="PDF du programme"
+        width={210}
+        button={{
+          className,
+          content: (
+            <>
+              <FileDown aria-hidden size={13} strokeWidth={2} />
+              PDF
+            </>
+          ),
+        }}
+        items={[
+          { label: "Téléphone", icon: Smartphone, onSelect: () => open(`${base}${anchor}`) },
+          {
+            label: "A4 à imprimer",
+            icon: Printer,
+            onSelect: () => open(`${base}?format=a4${anchor}`),
+          },
+        ]}
+      />
+      {viewer}
+    </>
   );
 }

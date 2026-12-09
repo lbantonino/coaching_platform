@@ -2,6 +2,8 @@ import { spawnSync } from "node:child_process";
 
 import { expect, test, type Page } from "@playwright/test";
 
+import { catchWindowOpen, menuEntry } from "./helpers";
+
 // PDF du programme (tranche 6, maquette v18) : un livre tiré de la version publiée, au format
 // téléphone (par défaut) ou A4 à imprimer, servi seulement au coach de l'organisation.
 const ORG = "0a000000-0000-4000-8000-0000000000a1";
@@ -63,10 +65,16 @@ test("sans session, le PDF renvoie à la connexion", async ({ request }) => {
 test("onglet Agenda : le bouton PDF du programme ouvre le PDF complet", async ({ page }) => {
   await login(page);
   await page.goto(`/coach/o/${ORG}/sportifs/${LEA}?onglet=agenda&semaine=1`);
-  const button = page.getByRole("link", { name: "PDF du programme" }).filter({ visible: true });
-  await expect(button.first()).toBeVisible();
-  await expect(button.first()).toHaveAttribute("target", "_blank");
-  const href = await button.first().getAttribute("href");
+  // Tranche 6 : un petit menu « Téléphone » / « A4 à imprimer », le fichier dans un nouvel onglet.
+  const opened = await catchWindowOpen(page);
+  await page
+    .getByRole("button", { name: "PDF du programme" })
+    .filter({ visible: true })
+    .first()
+    .click();
+  await menuEntry(page, "Téléphone").click();
+  await expect.poll(opened).toHaveLength(1);
+  const [href] = await opened();
   expect(href).toMatch(
     new RegExp(`^/coach/o/${ORG}/programmes/${PUBLISHED}/pdf(#nameddest=week-\\d+)?$`),
   );

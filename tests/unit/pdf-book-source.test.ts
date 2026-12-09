@@ -1,9 +1,12 @@
 import { describe, expect, it } from "vitest";
 
 import type { SessionContentV3, Step } from "@/domain/training/blocks/schema";
+import { pdfBook } from "@/domain/training/pdf/book";
 import {
   bookInputFromPublication,
   emptyAimContext,
+  fichePage,
+  previewBookInput,
   previewDraft,
 } from "@/domain/training/pdf/book-input";
 import { EMPTY_FICHES } from "@/domain/training/pdf/fiche-settings";
@@ -277,5 +280,36 @@ describe("livre d'un aperçu (brouillon, modèle)", () => {
     expect(
       input.weeks.flatMap((week) => week.sessions).every((session) => session.date === null),
     ).toBe(true);
+  });
+});
+
+// Dans l'éditeur (tâche 7) : le même livre, calculé dans le navigateur pour la feuille « Fiches du PDF »
+// (la liste des fiches et la page d'une fiche ajoutée, « Fiche ajoutée au PDF, p. 12. »).
+describe("livre de l'éditeur", () => {
+  it("un brouillon garde ses dates, un modèle n'en a pas", () => {
+    const program = previewProgram();
+    expect(previewBookInput(program, emptyAimContext(program), "Inès Martin")).toMatchObject({
+      startDate: "2026-10-26",
+      athleteName: "Inès Martin",
+      version: null,
+    });
+    const plan = planFromDraft(program);
+    expect(previewBookInput(plan, emptyAimContext(previewDraft(plan)), null).startDate).toBeNull();
+  });
+
+  it("trouve la page d'une fiche du coach, et rien pour une fiche absente", () => {
+    const program = {
+      ...previewProgram(),
+      fiches: {
+        off: [],
+        mine: [{ id: "f1", title: "Avant chaque séance", text: "- Boire", on: true }],
+      },
+    };
+    const book = pdfBook(previewBookInput(program, emptyAimContext(program), null), "phone");
+    const page = fichePage(book, "mine-f1");
+    expect(page).not.toBeNull();
+    const found = book.pages.find((candidate) => candidate.number === page);
+    expect(found).toMatchObject({ kind: "fiche", fiche: { key: "mine-f1" } });
+    expect(fichePage(book, "mine-absente")).toBeNull();
   });
 });

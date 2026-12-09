@@ -16,16 +16,18 @@ import {
   Lock,
   Pencil,
   Plus,
+  Printer,
   Shapes,
+  Smartphone,
   Trash2,
   Upload,
 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useState, useTransition } from "react";
+import { useCallback, useEffect, useMemo, useState, useTransition } from "react";
 
 import { BackGuardProvider, BackLink } from "@/components/layout/back-link";
-import { MobileBarTitle } from "@/components/layout/mobile-bar";
+import { MobileBarTitle, MobileBarTool } from "@/components/layout/mobile-bar";
 import { ProgramPdfButton } from "@/components/programs/program-pdf-button";
 import { SessionDetail } from "@/components/programs/session-detail";
 import { Avatar } from "@/components/ui/avatar";
@@ -69,6 +71,24 @@ import {
   type Week,
 } from "@/domain/training/program-plan";
 import { validateForPublish, type PublishContext } from "@/domain/training/program-publication";
+import { pdfBook } from "@/domain/training/pdf/book";
+import { allFiches } from "@/domain/training/pdf/book-fiches";
+import {
+  emptyAimContext,
+  fichePage,
+  previewBookInput,
+  previewDraft,
+} from "@/domain/training/pdf/book-input";
+import {
+  addMineFiche,
+  EMPTY_FICHES,
+  removeMineFiche,
+  toggleFiche,
+  updateMineFiche,
+  type FicheSettings,
+  type MineFiche,
+} from "@/domain/training/pdf/fiche-settings";
+import { localId } from "@/domain/training/local-id";
 import {
   applySessionDay,
   applyWeekSchedule,
@@ -97,6 +117,8 @@ import {
   duplicateProgram,
   duplicateTemplate,
   publishProgram,
+  readSavedFiches,
+  saveFiche,
   saveProgramAsTemplate,
   saveSessionAsTemplate,
   setProgramAthlete,
@@ -106,6 +128,7 @@ import {
 import { quickAthleteName } from "@/features/athletes/quick-name";
 import type { AthleteChoice } from "@/features/programs/athlete-choices";
 import type { LibraryChoice } from "@/features/programs/library-choices";
+import type { SavedFiche } from "@/features/programs/saved-fiches-schema";
 
 import {
   copiedMessage,
@@ -129,6 +152,8 @@ import {
   TextSheet,
   type SessionTemplateOption,
 } from "./editor-sheets";
+import { FicheSheet, FichesSheet } from "./fiches-sheets";
+import { PdfPreview, type PreviewFormat } from "./pdf-preview";
 
 // Éditeur de programme (maquette « Programme en blocs » v18, tranche 4). En haut, la carte du
 // programme (ordinateur) ou son en-tête (téléphone) ; dessous, l'agenda des semaines : chaque semaine
@@ -204,7 +229,33 @@ const PUBLISH_EVENT = "coory:publier";
 const ATHLETE_EVENT = "coory:pour-qui";
 const SAVE_TEMPLATE_EVENT = "coory:enregistrer-modele";
 
+// « Aperçu du PDF » (tranche 6) : l'en-tête (ordinateur) ouvre la fenêtre de l'éditeur.
+const PREVIEW_EVENT = "coory:apercu-pdf";
+
 const isDraft = (plan: ProgramPlan | ProgramDraft): plan is ProgramDraft => "startDate" in plan;
+
+type SerializedContext = NonNullable<EditorMeta["publishContext"]>;
+const toPublishContext = (context: SerializedContext): PublishContext => ({
+  ...context,
+  maxByExercise: new Map(context.maxByExercise),
+  coachSessionIds: new Set(context.coachSessionIds),
+});
+
+// Le livre que l'éditeur calcule pour la feuille « Fiches du PDF » (ses lignes, le compteur, la page
+// d'une fiche ajoutée) : avec les repères du sportif s'il y en a un, sinon la règle seule.
+function editorBook(
+  plan: ProgramPlan | ProgramDraft,
+  context: SerializedContext | null,
+  athleteName: string | null,
+) {
+  return previewBookInput(
+    plan,
+    context
+      ? toPublishContext(context)
+      : emptyAimContext(isDraft(plan) ? plan : previewDraft(plan)),
+    athleteName,
+  );
+}
 
 // « + Séance » d'une semaine en jours fixes, sans jour choisi (vue liste) : le premier jour libre,
 // sinon le premier qui a encore de la place.
@@ -296,6 +347,13 @@ export function ProgramEditor({ meta }: { meta: EditorMeta }) {
   const [publishError, setPublishError] = useState<string | null>(null);
   const [athleteError, setAthleteError] = useState<string | null>(null);
   const [openedRevision] = useState(editor.revision);
+  // « Aperçu du PDF » et ses fiches (tranche 6) : la fenêtre, puis « Fiches du PDF », puis une fiche
+  // (nouvelle : null). Le format choisi reste le temps de la page.
+  const [pdfView, setPdfView] = useState<null | "preview" | "fiches" | { fiche: string | null }>(
+    null,
+  );
+  const [previewFormat, setPreviewFormat] = useState<PreviewFormat>("phone");
+  const [savedFiches, setSavedFiches] = useState<SavedFiche[]>([]);
   // Publié et rien n'a changé depuis : « Publier » le dit au lieu d'annoncer une version de plus.
   const unpublished =
     meta.publication !== null &&
@@ -328,6 +386,16 @@ export function ProgramEditor({ meta }: { meta: EditorMeta }) {
       window.removeEventListener(SAVE_TEMPLATE_EVENT, saveTemplate);
     };
   }, [nothingToPublish, publishedNumber, toast, withoutAthlete]);
+
+  // L'aperçu lit le brouillon enregistré : ce qui attend part d'abord.
+  const { flush } = editor;
+  const openPreview = useCallback(() => {
+    void flush().finally(() => setPdfView("preview"));
+  }, [flush]);
+  useEffect(() => {
+    window.addEventListener(PREVIEW_EVENT, openPreview);
+    return () => window.removeEventListener(PREVIEW_EVENT, openPreview);
+  }, [openPreview]);
 
   const currentWeek = draft
     ? Math.floor((Date.parse(meta.today) - Date.parse(draft.startDate)) / (7 * 86_400_000)) + 1
@@ -446,11 +514,7 @@ export function ProgramEditor({ meta }: { meta: EditorMeta }) {
 
   // Publier (08) : vérifications côté navigateur, puis l'action (qui revérifie tout).
   const publishContext: PublishContext | null = meta.publishContext
-    ? {
-        ...meta.publishContext,
-        maxByExercise: new Map(meta.publishContext.maxByExercise),
-        coachSessionIds: new Set(meta.publishContext.coachSessionIds),
-      }
+    ? toPublishContext(meta.publishContext)
     : null;
   const issues = draft && publishContext ? validateForPublish(draft, publishContext) : [];
   const nextVersion = (meta.publication?.number ?? 0) + 1;
@@ -528,6 +592,94 @@ export function ProgramEditor({ meta }: { meta: EditorMeta }) {
     });
   };
 
+  // Les fiches du PDF (tranche 6) : chaque réglage passe par le plan (enregistrement automatique).
+  const athleteName = meta.athlete?.name ?? null;
+  const pdfOpen = pdfView !== null;
+  const fiches = useMemo(
+    () => (pdfOpen ? allFiches(editorBook(plan, meta.publishContext, athleteName)) : []),
+    [pdfOpen, plan, meta.publishContext, athleteName],
+  );
+  const mineFiches = plan.fiches?.mine ?? [];
+  const editedId = pdfView !== null && typeof pdfView === "object" ? pdfView.fiche : null;
+  const editedFiche = editedId ? (mineFiches.find((fiche) => fiche.id === editedId) ?? null) : null;
+  // « Mes fiches enregistrées » : celles que ce programme n'a pas encore.
+  const savedChoices = savedFiches.filter(
+    (saved) => !mineFiches.some((fiche) => fiche.from === saved.id),
+  );
+  const previewHref =
+    target.kind === "program"
+      ? `${meta.base}/${target.programId}/apercu-pdf`
+      : `${meta.base}/modeles/${target.templateId}/apercu-pdf`;
+  const setFiches = (change: (settings: FicheSettings) => FicheSettings) =>
+    update((current) => ({ ...current, fiches: change(current.fiches ?? EMPTY_FICHES) }));
+  const newFicheId = () => localId("fiche", new Set(mineFiches.map((fiche) => fiche.id)));
+  const openFiches = () => {
+    setPdfView("fiches");
+    void readSavedFiches(organizationId).then(setSavedFiches);
+  };
+  // Une fiche du coach entre dans le PDF : le toast dit sa page, calculée comme le PDF au format de
+  // l'aperçu (les repères, en dernier, ne déplacent pas les pages d'avant).
+  const addToPdf = (fiche: MineFiche) => {
+    const done: { plan: ProgramDraft | ProgramPlan | null } = { plan: null };
+    update((current) => {
+      done.plan = { ...current, fiches: addMineFiche(current.fiches ?? EMPTY_FICHES, fiche) };
+      return done.plan;
+    });
+    setPdfView("fiches");
+    const page = done.plan
+      ? fichePage(
+          pdfBook(editorBook(done.plan, meta.publishContext, athleteName), previewFormat),
+          `mine-${fiche.id}`,
+        )
+      : null;
+    toast(page ? `Fiche ajoutée au PDF, p. ${page}.` : "Fiche ajoutée au PDF.");
+  };
+  const saveNewFiche = ({ title, text, keep }: { title: string; text: string; keep: boolean }) =>
+    startTransition(async () => {
+      let from: string | undefined;
+      if (keep) {
+        const result = await saveFiche(organizationId, {
+          title: title.trim() || "Fiche sans titre",
+          text,
+        });
+        if (!result.ok) return toast(result.message);
+        from = result.id;
+      }
+      addToPdf({
+        id: newFicheId(),
+        title: title.trim(),
+        text,
+        on: true,
+        ...(from ? { from } : {}),
+      });
+    });
+  const saveEditedFiche = (id: string, title: string, text: string) => {
+    setFiches((settings) => updateMineFiche(settings, id, { title: title.trim(), text }));
+    setPdfView("fiches");
+    toast("Fiche enregistrée.");
+  };
+  const removeFiche = (id: string) => {
+    const index = mineFiches.findIndex((fiche) => fiche.id === id);
+    const removed = mineFiches[index];
+    if (!removed) return;
+    setFiches((settings) => removeMineFiche(settings, id));
+    setPdfView("fiches");
+    toast("Fiche retirée du PDF.", {
+      action: {
+        label: "Annuler",
+        onClick: () =>
+          setFiches((settings) =>
+            settings.mine.some((fiche) => fiche.id === id)
+              ? settings
+              : {
+                  ...settings,
+                  mine: [...settings.mine.slice(0, index), removed, ...settings.mine.slice(index)],
+                },
+          ),
+      },
+    });
+  };
+
   const menuItems: MoreMenuItem[] =
     target.kind === "program"
       ? [
@@ -573,15 +725,20 @@ export function ProgramEditor({ meta }: { meta: EditorMeta }) {
         ];
 
   // Téléphone : le PDF (version publiée, un seul fichier depuis D-211) dans « ··· », la ligne des
-  // boutons étant pleine.
+  // boutons étant pleine ; deux formats depuis la tranche 6.
   const pdfBase = target.kind === "program" ? `${meta.base}/${target.programId}/pdf` : null;
   const phoneMenuItems: MoreMenuItem[] =
     pdfBase && meta.publication
       ? [
           {
-            label: "PDF du programme",
-            icon: FileDown,
+            label: "PDF au format téléphone",
+            icon: Smartphone,
             onSelect: () => window.open(pdfBase, "_blank", "noopener"),
+          },
+          {
+            label: "PDF A4 à imprimer",
+            icon: Printer,
+            onSelect: () => window.open(`${pdfBase}?format=a4`, "_blank", "noopener"),
           },
           ...menuItems,
         ]
@@ -1403,6 +1560,18 @@ export function ProgramEditor({ meta }: { meta: EditorMeta }) {
           <BackLink href={backHref} label={backLabel} variant="bar" />
         </BackGuardProvider>
       </MobileBarTitle>
+      {readOnly && target.kind === "program" ? null : (
+        <MobileBarTool>
+          <button
+            type="button"
+            aria-label="Aperçu du PDF"
+            onClick={openPreview}
+            className="grid size-10 place-items-center rounded-xl text-text-2"
+          >
+            <FileText aria-hidden size={18} strokeWidth={1.9} />
+          </button>
+        </MobileBarTool>
+      )}
 
       {/* Ordinateur : la carte du programme. */}
       <section className={`${card} hidden items-center gap-3.5 py-4 pr-[18px] pl-5 lg:flex`}>
@@ -1490,6 +1659,50 @@ export function ProgramEditor({ meta }: { meta: EditorMeta }) {
 
       {sheets}
       {leaveDialog}
+      <PdfPreview
+        open={pdfView === "preview"}
+        onClose={() => setPdfView(null)}
+        href={previewHref}
+        revision={editor.revision}
+        format={previewFormat}
+        onFormat={setPreviewFormat}
+        ficheCount={fiches.filter((fiche) => fiche.on).length}
+        onFiches={readOnly ? undefined : openFiches}
+      />
+      {readOnly ? null : (
+        <>
+          <FichesSheet
+            open={pdfView === "fiches"}
+            onClose={() => setPdfView("preview")}
+            fiches={fiches}
+            saved={savedChoices}
+            onToggle={(key) => setFiches((settings) => toggleFiche(settings, key))}
+            onEdit={(id) => setPdfView({ fiche: id })}
+            onAdd={() => setPdfView({ fiche: null })}
+            onUse={(saved) =>
+              addToPdf({
+                id: newFicheId(),
+                title: saved.title,
+                text: saved.text,
+                on: true,
+                from: saved.id,
+              })
+            }
+          />
+          <FicheSheet
+            open={pdfView !== null && typeof pdfView === "object"}
+            onClose={() => setPdfView("fiches")}
+            fiche={editedFiche}
+            pending={pending}
+            onSave={({ title, text, keep }) =>
+              editedFiche
+                ? saveEditedFiche(editedFiche.id, title, text)
+                : saveNewFiche({ title, text, keep })
+            }
+            onDelete={removeFiche}
+          />
+        </>
+      )}
       <Overlay
         open={Boolean(pickerSession)}
         onClose={() => setDayPicker(null)}
@@ -1563,6 +1776,17 @@ export function EditorHeaderActions({
     "inline-flex h-8 items-center gap-1.5 rounded-[9px] bg-cta px-3.5 text-[12.5px] font-semibold text-on-cta transition-[scale,background-color] duration-150 hover:bg-cta-hover active:scale-[0.97] disabled:opacity-60 max-lg:hidden";
   const secondary =
     "inline-flex h-8 items-center gap-1.5 rounded-[9px] bg-surface px-3.5 text-[12.5px] font-semibold text-text inset-ring inset-ring-field-ring transition-[scale,background-color] duration-150 hover:bg-surface-2 active:scale-[0.97] max-lg:hidden";
+  // « Aperçu du PDF » (tranche 6) : programme, modèle, modèle Coory ; la fenêtre vit dans l'éditeur.
+  const preview = (
+    <button
+      type="button"
+      onClick={() => window.dispatchEvent(new CustomEvent(PREVIEW_EVENT))}
+      className={secondary}
+    >
+      <FileText aria-hidden size={13} strokeWidth={2} />
+      Aperçu du PDF
+    </button>
+  );
   // « Utiliser » un modèle de programme (revue MVP du 13/11, C25 ; D-178 ; tranche 5) : le Départ,
   // avec ce modèle choisi.
   const use =
@@ -1577,6 +1801,7 @@ export function EditorHeaderActions({
     return (
       <span className="flex items-center gap-2 max-lg:hidden">
         {use}
+        {preview}
         <button
           type="button"
           disabled={pending}
@@ -1597,7 +1822,13 @@ export function EditorHeaderActions({
     );
   }
   if (editor.readOnly && target.kind === "program") return <UnarchiveButton phone={false} />;
-  if (target.kind === "template") return use;
+  if (target.kind === "template")
+    return (
+      <span className="flex items-center gap-2 max-lg:hidden">
+        {use}
+        {preview}
+      </span>
+    );
   if (editor.readOnly) return null;
   return (
     <span className="flex min-w-0 items-center gap-2 max-lg:hidden">
@@ -1608,6 +1839,7 @@ export function EditorHeaderActions({
           onOpen={() => window.dispatchEvent(new CustomEvent(ATHLETE_EVENT))}
         />
       ) : null}
+      {preview}
       <button
         type="button"
         onClick={() => window.dispatchEvent(new CustomEvent(SAVE_TEMPLATE_EVENT))}
