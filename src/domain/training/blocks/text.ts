@@ -412,7 +412,7 @@ export function partsText(parts: LinePart[]): string {
 type SessionNumbers = { content: SessionContentV3; durationMinutes: number };
 
 // La course à pied d'abord ; sinon la distance du sport de la séance (vélo, natation…).
-function distanceOf(content: SessionContentV3): number {
+export function sessionDistance(content: SessionContentV3): number {
   const estimate = estimateBlocks(content);
   return estimate.runMeters >= 300 ? estimate.runMeters : (estimate.meters[content.sport] ?? 0);
 }
@@ -421,7 +421,7 @@ function distanceOf(content: SessionContentV3): number {
 // la correction du coach), la distance à partir de 300 m.
 export function blocksHeadline(session: SessionNumbers): string {
   const estimate = estimateBlocks(session.content);
-  const meters = distanceOf(session.content);
+  const meters = sessionDistance(session.content);
   return [
     `≈ ${formatDuration(session.durationMinutes * 60)}`,
     ...(meters >= 300 ? [formatTotalDistance(meters)] : []),
@@ -431,7 +431,7 @@ export function blocksHeadline(session: SessionNumbers): string {
 
 export function blocksStats(session: SessionNumbers): { label: string; value: string }[] {
   const estimate = estimateBlocks(session.content);
-  const meters = distanceOf(session.content);
+  const meters = sessionDistance(session.content);
   return [
     { label: "Durée", value: `≈ ${formatDuration(session.durationMinutes * 60)}` },
     ...(meters >= 300 ? [{ label: "Distance", value: `≈ ${formatTotalDistance(meters)}` }] : []),
