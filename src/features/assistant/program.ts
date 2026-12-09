@@ -5,6 +5,7 @@ import type { SessionDraft, Weekday } from "@/domain/training/session-v2";
 import { createProgramInputSchema, type CreateProgramInput } from "@/features/programs/schemas";
 
 import { dayInWords } from "./rules";
+import { asAssistantSession } from "./session-contract";
 
 // Créer un programme avec l'Assistant IA (lot 3a) : règles PURES, testées par Vitest. Le résultat est
 // toujours un BROUILLON, créé par la même logique que l'assistant « Créer un programme »
@@ -89,12 +90,15 @@ export function buildCustomWeeks(
       }
       const { ref: _ref, fixedDay, fixedTime, moment, ...body } = session;
       void _ref;
-      placed.push({
-        ...(body as Omit<SessionDraft, "key" | "athleteCanMove">),
-        key: `w${index}-s${n + 1}`,
-        athleteCanMove: false,
-        ...(fixed ? { fixedDay, fixedTime, moment } : {}),
-      } as SessionDraft);
+      // Tranche 7 : toujours en blocs dans le brouillon, même depuis une carte v2 préparée avant.
+      placed.push(
+        asAssistantSession({
+          ...(body as Omit<SessionDraft, "key" | "athleteCanMove">),
+          key: `w${index}-s${n + 1}`,
+          athleteCanMove: false,
+          ...(fixed ? { fixedDay, fixedTime, moment } : {}),
+        } as SessionDraft),
+      );
     }
     // Relecture du lot 3a, n°13 : la carte annonce un rythme ; une semaine plus chargée le contredirait.
     if (Number.isInteger(perWeek) && placed.length > perWeek) {

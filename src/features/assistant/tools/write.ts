@@ -3,7 +3,6 @@ import "server-only";
 import { randomUUID } from "node:crypto";
 
 import type Anthropic from "@anthropic-ai/sdk";
-import { z } from "zod";
 
 import { currencyOf, formatMoney } from "@/domain/billing/money";
 import { DOCUMENT_MAX_BYTES, DOCUMENT_MAX_LABEL, formatBytes } from "@/domain/documents/documents";
@@ -12,7 +11,7 @@ import { EQUIPMENT_KEYS } from "@/domain/exercises/vocabulary";
 import { findSession } from "@/domain/training/plan-edit";
 import { HYROX_DIVISIONS, planIssues } from "@/domain/training/program-plan";
 import { copyStartDate } from "@/domain/training/program-status";
-import { SESSION_MOMENTS, sessionBodySchema, WEEKDAYS } from "@/domain/training/session-v2";
+import { SESSION_MOMENTS, WEEKDAYS } from "@/domain/training/session-v2";
 import { getAthlete } from "@/features/athletes/queries";
 import { addressSchema, athleteUpdateSchema } from "@/features/athletes/schemas";
 import { loadDraft } from "@/features/programs/drafts";
@@ -37,6 +36,7 @@ import {
 } from "../exercise-check";
 import { athleteFormValues, checkAgainstSession, formRuleError } from "../form-data";
 import { copySourceRefusal, overlapWarning, programRuleError, withSourceRhythm } from "../program";
+import { assistantSessionJson } from "../session-contract";
 import { DAILY_TOOLS, proposeDaily } from "./daily";
 import { proposeReglages, REGLAGES_TOOLS } from "./reglages";
 import { proposeSportifs, SPORTIFS_TOOLS } from "./sportifs";
@@ -366,23 +366,20 @@ export const WRITE_TOOLS: Anthropic.Tool[] = [
   },
 ];
 
-// Lot 3a : le schéma EXACT d'une séance (celui de l'éditeur), donné à Claude pour écrire un programme.
-const sessionJson = z.toJSONSchema(sessionBodySchema, { unrepresentable: "any" }) as {
-  properties?: Record<string, unknown>;
-  required?: string[];
-};
+// Lot 3a : le schéma EXACT d'une séance, donné à Claude pour écrire un programme. Tranche 7 : en
+// blocs (v3), avec ses définitions ($defs) à la racine de l'outil.
 const writtenSession = {
   type: "object",
   description:
-    "Une séance décrite UNE fois, avec sa référence courte ; elle peut être placée dans plusieurs semaines.",
+    "Une séance décrite UNE fois, avec sa référence courte ; elle peut être placée dans plusieurs semaines. Contenu en blocs (format « blocks ») ; un objectif ou un conseil s'écrit en bloc texte.",
   properties: {
     ref: { type: "string", description: "Référence courte : A, B, footing, sortie-longue…" },
-    ...sessionJson.properties,
+    ...assistantSessionJson.properties,
     fixedDay: { type: "string", enum: [...WEEKDAYS], description: "Jour, en mode jours fixés." },
     fixedTime: hour,
     moment: { type: "string", enum: [...SESSION_MOMENTS] },
   },
-  required: ["ref", ...(sessionJson.required ?? [])],
+  required: ["ref", ...assistantSessionJson.required],
 };
 
 WRITE_TOOLS.push({
@@ -463,6 +460,7 @@ WRITE_TOOLS.push({
       "scheduling",
       "start",
     ],
+    $defs: assistantSessionJson.$defs,
   },
 });
 
