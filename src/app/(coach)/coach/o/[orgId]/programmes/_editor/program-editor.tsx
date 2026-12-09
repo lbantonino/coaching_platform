@@ -35,7 +35,13 @@ import { useToast } from "@/components/ui/toast";
 import type { AthleteValues } from "@/domain/training/blocks/hints";
 import type { LearnedWord } from "@/domain/training/blocks/parse";
 import type { Sport } from "@/domain/training/blocks/schema";
-import { disciplineLabels, disciplineStyles, type Discipline } from "@/domain/training/discipline";
+import {
+  chosenDiscipline,
+  disciplineLabels,
+  disciplineStyles,
+  type Discipline,
+  type ProgramDiscipline,
+} from "@/domain/training/discipline";
 import { applyEvolution } from "@/domain/training/blocks/evolve";
 import {
   addSessionOnDay,
@@ -184,8 +190,8 @@ const PUBLISH_EVENT = "coory:publier";
 const isDraft = (plan: ProgramPlan | ProgramDraft): plan is ProgramDraft => "startDate" in plan;
 
 // « + Séance » : une séance vide du sport du programme (un programme hybride commence en course).
-const sportOf = (discipline: Discipline): Sport =>
-  discipline === "hybrid" ? "running" : discipline;
+const sportOf = (discipline: ProgramDiscipline): Sport =>
+  discipline === "hybrid" || discipline === "other" ? "running" : discipline;
 
 // « + Séance » d'une semaine en jours fixes, sans jour choisi (vue liste) : le premier jour libre,
 // sinon le premier qui a encore de la place.
@@ -550,13 +556,17 @@ export function ProgramEditor({ meta }: { meta: EditorMeta }) {
   // Téléphone : des pilules blanches séparées (« Hyrox », « Publié v1 », « ● Non publié »).
   const phonePill =
     "flex h-[26px] items-center gap-1.5 rounded-[7px] bg-surface px-2.5 text-[12.5px] whitespace-nowrap";
+  // Pas de pilule de discipline tant que le programme n'en a pas (« other », tranche 5).
+  const chosen = chosenDiscipline(plan.discipline);
   const phonePills = (
     <span className="mt-1 flex flex-wrap gap-1.5">
-      <span
-        className={`${phonePill} font-semibold ${disciplineStyles[plan.discipline].tint} ${disciplineStyles[plan.discipline].text}`}
-      >
-        {disciplineLabels[plan.discipline]}
-      </span>
+      {chosen ? (
+        <span
+          className={`${phonePill} font-semibold ${disciplineStyles[chosen].tint} ${disciplineStyles[chosen].text}`}
+        >
+          {disciplineLabels[chosen]}
+        </span>
+      ) : null}
       {readOnly && target.kind === "program" ? (
         <span className={`${phonePill} font-semibold text-text`}>Archivé</span>
       ) : readOnly ? (
@@ -1024,7 +1034,7 @@ export function ProgramEditor({ meta }: { meta: EditorMeta }) {
         open={sheet === "discipline"}
         onClose={() => setSheet(null)}
         title="Changer la discipline"
-        initial={plan.discipline}
+        initial={chosenDiscipline(plan.discipline)}
         hint={
           meta.publication
             ? "La nouvelle discipline apparaîtra dans la fiche et le PDF à la prochaine publication."
@@ -1272,7 +1282,7 @@ export function ProgramEditor({ meta }: { meta: EditorMeta }) {
             <h2 className="truncate text-[19px] leading-[1.2] font-semibold tracking-[-0.015em] text-text">
               {plan.title}
             </h2>
-            {disciplinePill(plan.discipline)}
+            {chosen ? disciplinePill(chosen) : null}
           </div>
           <p className="text-[13px] leading-[1.4] text-muted">{metaLine}</p>
         </div>

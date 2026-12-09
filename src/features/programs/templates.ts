@@ -21,7 +21,8 @@ export type TemplateCard = {
   id: string;
   source: TemplateSource;
   title: string;
-  discipline: Discipline;
+  // null : « other » ou un autre sport (tranche 5) ; la carte ne dit pas de discipline.
+  discipline: Discipline | null;
   // Ligne sous le titre : « 12 sem. · 4 séances / sem. » ; séance : « 60 min · zone 2 ».
   detail: string;
   // Pied de carte : les phases d'un programme (« Base · Spécifique · Affûtage »), sinon la source
@@ -42,6 +43,9 @@ export type TemplateFilters = {
 };
 
 const DISCIPLINE = z.enum(["running", "strength", "hyrox", "hybrid"]);
+// Depuis la tranche 5, un modèle peut valoir « other » ou un autre sport (vélo, natation…) : jamais
+// d'erreur de lecture, seulement pas de discipline à afficher ni à trier.
+const disciplineOf = (value: string): Discipline | null => DISCIPLINE.safeParse(value).data ?? null;
 
 // Recherche simple, sans tenir compte des accents ni de la casse.
 const normalize = (value: string) =>
@@ -106,7 +110,7 @@ export async function listTemplates(
         id: row.id,
         source,
         title: row.title,
-        discipline: DISCIPLINE.parse(row.discipline),
+        discipline: disciplineOf(row.discipline),
         detail: `${row.weeks_count} sem. · ${row.sessions_per_week} séance${row.sessions_per_week > 1 ? "s" : ""} / sem.`,
         footer:
           phases.length > 0
@@ -128,7 +132,7 @@ export async function listTemplates(
         id: row.id,
         source,
         title: row.title,
-        discipline: DISCIPLINE.parse(row.discipline),
+        discipline: disciplineOf(row.discipline),
         detail: body ? sessionHeadline(body) : row.session_type,
         // L'usage d'un modèle de séance n'est pas encore compté : on dit d'où il vient.
         footer: source === "coory" ? "Fourni par Coory" : "Créé par toi",
@@ -224,7 +228,7 @@ export type SessionTemplateChoice = {
   id: string;
   source: TemplateSource;
   title: string;
-  discipline: Discipline;
+  discipline: Discipline | null;
   detail: string;
   body: SessionBody;
   // Version copiée (BR-10 : la séance garde son modèle d'origine, revue MVP du 13/11, C23).
@@ -253,7 +257,7 @@ export async function listSessionTemplateChoices(
           id: row.id,
           source: (row.organization_id === null ? "coory" : "mine") as TemplateSource,
           title: row.title,
-          discipline: DISCIPLINE.parse(row.discipline),
+          discipline: disciplineOf(row.discipline),
           detail: sessionHeadline(body.data),
           body: body.data,
           version: row.version,

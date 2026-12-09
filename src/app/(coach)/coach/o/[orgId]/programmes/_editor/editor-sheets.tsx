@@ -122,12 +122,13 @@ export function DisciplineSheet({
   open: boolean;
   onClose: () => void;
   title: string;
-  initial: Discipline;
+  // null : le programme n'a pas encore de discipline (« other »).
+  initial: Discipline | null;
   hint?: string;
   onConfirm: (discipline: Discipline) => void;
 }) {
   const id = useId();
-  const [value, setValue] = useState<Discipline>(initial);
+  const [value, setValue] = useState<Discipline | null>(initial);
   const [shown, setShown] = useState(open);
   if (open !== shown) {
     setShown(open);
@@ -145,7 +146,7 @@ export function DisciplineSheet({
             <button
               type="submit"
               form={id}
-              disabled={value === initial}
+              disabled={value === null || value === initial}
               className={dlgPrimaryButtonClass}
             >
               Changer
@@ -158,7 +159,7 @@ export function DisciplineSheet({
         id={id}
         onSubmit={(event) => {
           event.preventDefault();
-          if (value !== initial) onConfirm(value);
+          if (value !== null && value !== initial) onConfirm(value);
         }}
         className="flex flex-col gap-2.5"
       >
@@ -396,7 +397,8 @@ export function DuplicateWeekSheet({
 export type SessionTemplateOption = {
   id: string;
   title: string;
-  discipline: Discipline;
+  // null : un autre sport (tranche 5), sans mot de discipline.
+  discipline: Discipline | null;
   detail: string;
   source: "coory" | "mine";
 };
@@ -467,14 +469,18 @@ export function SessionTemplateSheet({
                   {template.title}
                 </span>
                 <span className="flex min-w-0 items-center gap-1.5 text-[12.5px] text-muted">
-                  <span
-                    className={`shrink-0 font-semibold ${disciplineStyles[template.discipline].text}`}
-                  >
-                    {disciplineLabels[template.discipline]}
-                  </span>
-                  <span aria-hidden className="text-faint">
-                    ·
-                  </span>
+                  {template.discipline ? (
+                    <>
+                      <span
+                        className={`shrink-0 font-semibold ${disciplineStyles[template.discipline].text}`}
+                      >
+                        {disciplineLabels[template.discipline]}
+                      </span>
+                      <span aria-hidden className="text-faint">
+                        ·
+                      </span>
+                    </>
+                  ) : null}
                   <span className="truncate">{template.detail}</span>
                 </span>
               </span>

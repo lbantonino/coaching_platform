@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { Suspense } from "react";
 
 import { PageBody, PageHeader, PageLoading, pageMainClass } from "@/components/layout/page-header";
+import { chosenDiscipline } from "@/domain/training/discipline";
 import { findSession } from "@/domain/training/plan-edit";
 import { orderedSessions } from "@/domain/training/scheduling";
 import { requireOrgAccess } from "@/features/auth/guards";
@@ -60,7 +61,7 @@ async function TemplateSession({
   const [library, learned, templates] = await Promise.all([
     listLibraryChoices(user.id, organizationId),
     listLearnedWords(organizationId),
-    listSessionTemplateChoices(organizationId, template.plan.discipline),
+    listSessionTemplateChoices(organizationId, chosenDiscipline(template.plan.discipline)),
   ]);
 
   const position =

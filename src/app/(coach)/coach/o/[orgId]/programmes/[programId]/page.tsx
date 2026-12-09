@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { Suspense } from "react";
 
 import { PageBody, PageHeader, PageLoading, pageMainClass } from "@/components/layout/page-header";
+import { chosenDiscipline } from "@/domain/training/discipline";
 import { requireOrgAccess } from "@/features/auth/guards";
 import {
   aimContext,
@@ -72,9 +73,12 @@ async function Program({
   if (!loaded) notFound();
   const { program, draft } = loaded;
   // Seulement une fiche de CETTE organisation, jamais une adresse quelconque reçue dans l'URL.
-  const fiche = `/coach/o/${organizationId}/sportifs/${program.athleteId}`;
+  const athleteId = program.athleteId;
+  const fiche = athleteId ? `/coach/o/${organizationId}/sportifs/${athleteId}` : null;
   const fromFiche =
-    returnTo !== null && returnTo.startsWith(fiche) && !returnTo.includes("//") ? returnTo : null;
+    fiche && returnTo !== null && returnTo.startsWith(fiche) && !returnTo.includes("//")
+      ? returnTo
+      : null;
   const back = { href: fromFiche ?? base, label: "Programmes" };
 
   if (!draft) {
@@ -92,65 +96,77 @@ async function Program({
   }
 
   // La séance s'ouvre dans l'agenda (ordinateur) : la bibliothèque et les mots appris sont chargés ici.
+  // Sans sportif (tranche 5) : ni repères, ni photo, ni autres programmes ; on lit la règle seule.
   const [athlete, profile, others, coachSessions, sessionTemplates, library, learned] =
     await Promise.all([
-      loadAthleteContext(supabase, organizationId, program.athleteId),
-      supabase
-        .from("athlete_profiles")
-        .select("photo_path")
-        .eq("organization_id", organizationId)
-        .eq("id", program.athleteId)
-        .maybeSingle(),
-      supabase
-        .from("programs")
-        .select("title, start_date, weeks_count")
-        .eq("organization_id", organizationId)
-        .eq("athlete_id", program.athleteId)
-        .eq("status", "published")
-        .neq("id", program.id),
+      athleteId ? loadAthleteContext(supabase, organizationId, athleteId) : null,
+      athleteId
+        ? supabase
+            .from("athlete_profiles")
+            .select("photo_path")
+            .eq("organization_id", organizationId)
+            .eq("id", athleteId)
+            .maybeSingle()
+        : { data: null },
+      athleteId
+        ? supabase
+            .from("programs")
+            .select("title, start_date, weeks_count")
+            .eq("organization_id", organizationId)
+            .eq("athlete_id", athleteId)
+            .eq("status", "published")
+            .neq("id", program.id)
+        : { data: [] },
       listCoachSessionSlots(supabase, organizationId),
-      listSessionTemplateChoices(organizationId, draft.discipline),
+      listSessionTemplateChoices(organizationId, chosenDiscipline(draft.discipline)),
       listLibraryChoices(user.id, organizationId),
       listLearnedWords(organizationId),
     ]);
-  if (!athlete) notFound();
-  if (fromFiche) back.label = athlete.displayName;
+  if (athleteId && !athlete) notFound();
+  if (fromFiche && athlete) back.label = athlete.displayName;
 
-  const context = aimContext(athlete, draft);
+  const context = athlete ? aimContext(athlete, draft) : null;
   const meta: EditorMeta = {
     base,
     mode: "program",
-    athlete: {
-      name: athlete.displayName,
-      firstName: athlete.firstName,
-      photoPath: profile.data?.photo_path ?? null,
-    },
+    athlete: athlete
+      ? {
+          name: athlete.displayName,
+          firstName: athlete.firstName,
+          photoPath: profile.data?.photo_path ?? null,
+        }
+      : null,
     publication: loaded.activePublication
       ? {
           number: loaded.activePublication.number,
           sourceRevision: loaded.activePublication.sourceRevision,
         }
       : null,
-    athleteHref: `/coach/o/${organizationId}/sportifs/${program.athleteId}?onglet=programme`,
+    athleteHref: athleteId
+      ? `/coach/o/${organizationId}/sportifs/${athleteId}?onglet=programme`
+      : null,
     today: todayIsoInBrussels(),
     templateSource: null,
     focus,
     sessionTemplates,
-    sessionEditor: { athlete: athleteValues(athlete, draft), library, learned },
+    sessionEditor: { athlete: athlete ? athleteValues(athlete, draft) : null, library, learned },
     returnTo: fromFiche ? back : null,
-    publishContext: {
-      hrMax: context.hrMax,
-      maxByExercise: [...context.maxByExercise.entries()],
-      hyroxDivision: context.hyroxDivision,
-      sex: context.sex,
-      otherPublished: (others.data ?? []).map((row) => ({
-        title: row.title,
-        startDate: row.start_date,
-        weeksCount: row.weeks_count,
-      })),
-      availableDays: athlete.availableDays,
-      coachSessionIds: coachSessions.map((session) => session.id),
-    },
+    publishContext:
+      athlete && context
+        ? {
+            hrMax: context.hrMax,
+            maxByExercise: [...context.maxByExercise.entries()],
+            hyroxDivision: context.hyroxDivision,
+            sex: context.sex,
+            otherPublished: (others.data ?? []).map((row) => ({
+              title: row.title,
+              startDate: row.start_date,
+              weeksCount: row.weeks_count,
+            })),
+            availableDays: athlete.availableDays,
+            coachSessionIds: coachSessions.map((session) => session.id),
+          }
+        : null,
   };
 
   return (

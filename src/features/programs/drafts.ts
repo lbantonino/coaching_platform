@@ -161,7 +161,8 @@ export async function listCoachSessionSlots(
 export type ProgramRow = {
   id: string;
   organizationId: string;
-  athleteId: string;
+  // null : pas encore de sportif (tranche 5) ; un programme publié en a toujours un (contrainte).
+  athleteId: string | null;
   title: string;
   goal: string | null;
   discipline: Discipline | null;

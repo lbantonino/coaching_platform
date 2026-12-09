@@ -4,7 +4,11 @@ import { isBlocksContent, sessionDiscipline, v2Content } from "@/domain/training
 import { partsText } from "@/domain/training/blocks/text";
 import { z } from "zod";
 
-import { DISCIPLINES, disciplineLabels } from "@/domain/training/discipline";
+import {
+  DISCIPLINES,
+  disciplineLabels,
+  programDisciplineLabel,
+} from "@/domain/training/discipline";
 import { hyroxDivisionLabels } from "@/domain/training/hyrox-official";
 import {
   addPhase,
@@ -790,7 +794,7 @@ export function applyProgramEdits<T extends AnyPlan>(
         break;
       case "discipline":
         lines.push(
-          `Discipline : ${disciplineLabels[current.discipline]} → ${disciplineLabels[edit.discipline]}`,
+          `Discipline : ${programDisciplineLabel(current.discipline)} → ${disciplineLabels[edit.discipline]}`,
         );
         current = { ...current, discipline: edit.discipline };
         break;

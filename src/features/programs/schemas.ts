@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+import { PROGRAM_DISCIPLINES } from "@/domain/training/discipline";
 import { aimDefaultsSchema, programGoalSchema } from "@/domain/training/program-plan";
 import { MAX_SESSIONS_PER_WEEK } from "@/domain/training/session-v2";
 
@@ -10,12 +11,13 @@ const text = (max: number) => z.string().trim().min(1).max(max);
 // Réponses de l'assistant « Créer un programme » (02, 4 étapes).
 export const createProgramInputSchema = z
   .object({
-    // Étape 1
-    athleteId: z.uuid(),
+    // Étape 1. null : pas encore de sportif (tranche 5, il se choisit au moment de publier).
+    athleteId: z.uuid().nullable(),
     title: text(120),
     // Étape 2 : Running, Musculation, Hyrox ou Hybride (D-177 : le programme d'un modèle hybride ;
     // ses séances restent de course ou de musculation, l'éditeur de séance hybride n'est pas dessiné).
-    discipline: z.enum(["running", "strength", "hyrox", "hybrid"]),
+    // « other » : programme parti d'une page blanche (tranche 5), fixé à l'enregistrement.
+    discipline: z.enum(PROGRAM_DISCIPLINES),
     goal: programGoalSchema.optional(),
     aimDefaults: aimDefaultsSchema,
     // Étape 3

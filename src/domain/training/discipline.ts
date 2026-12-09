@@ -3,6 +3,12 @@
 export const DISCIPLINES = ["running", "strength", "hyrox", "hybrid"] as const;
 export type Discipline = (typeof DISCIPLINES)[number];
 
+// Discipline d'un programme ou d'un modèle de programme (tranche 5 « Création et modèles ») : les
+// quatre, plus « other » (programme parti d'une page blanche, pas encore écrit, ou d'autres sports).
+// Les autres usages (sportifs, séances encadrées) gardent les quatre.
+export const PROGRAM_DISCIPLINES = [...DISCIPLINES, "other"] as const;
+export type ProgramDiscipline = (typeof PROGRAM_DISCIPLINES)[number];
+
 export const disciplineLabels: Record<Discipline, string> = {
   running: "Running",
   strength: "Musculation",
@@ -12,14 +18,23 @@ export const disciplineLabels: Record<Discipline, string> = {
 
 // « Programme hybride » (D-180, demande d'Antonino du 14/11) : ce que le sportif lit dans les PDF de
 // son programme. null : ancien programme sans discipline (v1).
-const programKindLabels: Record<Discipline, string> = {
+const programKindLabels: Record<ProgramDiscipline, string> = {
   running: "Programme running",
   strength: "Programme musculation",
   hyrox: "Programme Hyrox",
   hybrid: "Programme hybride",
+  other: "Programme",
 };
-export const programKindLabel = (discipline: Discipline | null): string | null =>
+export const programKindLabel = (discipline: ProgramDiscipline | null): string | null =>
   discipline ? programKindLabels[discipline] : null;
+
+// La discipline choisie d'un programme, ou null tant qu'il n'en a pas (« other » : page blanche pas
+// encore écrite, ou d'autres sports). Les écrans qui colorent ou filtrent par discipline passent par
+// là ; « Autres sports » est ce qu'on en dit en toutes lettres (l'assistant).
+export const chosenDiscipline = (discipline: ProgramDiscipline): Discipline | null =>
+  discipline === "other" ? null : discipline;
+export const programDisciplineLabel = (discipline: ProgramDiscipline): string =>
+  discipline === "other" ? "Autres sports" : disciplineLabels[discipline];
 
 // Classes de couleur par discipline (D-24), écrites en entier pour que Tailwind les trouve :
 // carte neutre au contour légèrement coloré (29/10/2026 : la couleur va au titre et à l'icône, pas à

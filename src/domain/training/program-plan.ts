@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import { DISCIPLINES } from "./discipline";
+import { PROGRAM_DISCIPLINES } from "./discipline";
 import { HYROX_DIVISIONS } from "./session-ids";
 import {
   MAX_SESSIONS_PER_DAY,
@@ -51,7 +51,7 @@ const planShape = {
   schemaVersion: z.literal(2),
   title: text(120),
   // Discipline principale du programme (les séances ont chacune la leur).
-  discipline: z.enum(DISCIPLINES),
+  discipline: z.enum(PROGRAM_DISCIPLINES),
   aimDefaults: aimDefaultsSchema,
   // Jusqu'à 14 séances par semaine (D-164 : « 8+ » dans l'assistant, plusieurs séances par jour).
   sessionsPerWeek: z.number().int().min(1).max(MAX_SESSIONS_PER_WEEK),

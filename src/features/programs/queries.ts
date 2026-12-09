@@ -270,12 +270,15 @@ export async function getPublishedProgram(
   if (error) throw new Error("Lecture du programme impossible.");
   const publication = row?.program_publications;
   if (!row || !publication) return null;
-  const { data: athlete } = await supabase
-    .from("athlete_profiles")
-    .select("display_name")
-    .eq("organization_id", organizationId)
-    .eq("id", row.athlete_id)
-    .maybeSingle();
+  // Une version publiée a toujours un sportif (contrainte programs_published_has_athlete).
+  const { data: athlete } = row.athlete_id
+    ? await supabase
+        .from("athlete_profiles")
+        .select("display_name")
+        .eq("organization_id", organizationId)
+        .eq("id", row.athlete_id)
+        .maybeSingle()
+    : { data: null };
   const program = await readPublication(
     supabase,
     organizationId,
@@ -318,8 +321,12 @@ export async function listActivePrograms(
     .order("created_at", { ascending: true })
     .order("id", { ascending: true });
   if (error) throw new Error("Lecture des programmes impossible.");
-  const byAthlete = new Map<string, typeof data>();
-  for (const row of data ?? [])
+  // Un programme publié a toujours un sportif (contrainte) : le filtre ne sert qu'au typage.
+  const published = (data ?? []).flatMap((row) =>
+    row.athlete_id ? [{ ...row, athlete_id: row.athlete_id }] : [],
+  );
+  const byAthlete = new Map<string, typeof published>();
+  for (const row of published)
     byAthlete.set(row.athlete_id, [...(byAthlete.get(row.athlete_id) ?? []), row]);
   const shown = new Set(
     [...byAthlete.values()].flatMap((rows) => {
@@ -330,7 +337,7 @@ export async function listActivePrograms(
       return picked ? [picked.id] : [];
     }),
   );
-  const rows = (data ?? [])
+  const rows = published
     .filter((row) => shown.has(row.id))
     .map((row) => ({
       id: row.id,
@@ -355,11 +362,14 @@ export function currentWeekIndex(startDate: string, weeksCount: number, today: s
 // ---------------------------------------------------------------------------
 // Page Programmes, onglet Programmes (01) : tous les programmes de l'organisation (DÉJÀ vérifiée).
 // ---------------------------------------------------------------------------
+export const PROGRAM_WITHOUT_ATHLETE = "Sans sportif";
+
 export type ProgramListItem = {
   id: string;
   title: string;
   discipline: "running" | "strength" | "hyrox" | "hybrid" | null;
-  athleteId: string;
+  // null : programme sans sportif (tranche 5), « Sans sportif » sur sa carte.
+  athleteId: string | null;
   athleteName: string;
   photoPath: string | null;
   startDate: string;
@@ -409,7 +419,7 @@ export async function listPrograms(
   let query = supabase
     .from("programs")
     .select(
-      "id, title, goal, discipline, athlete_id, start_date, weeks_count, status, updated_at, athlete_profiles!inner ( first_name, display_name, photo_path, program_type ), program_drafts ( revision, draftWeeks:draft_json->weeks, raceGoal:draft_json->goal ), program_publications!programs_active_publication_fkey ( number, source_revision, publication_sessions ( count ) )",
+      "id, title, goal, discipline, athlete_id, start_date, weeks_count, status, updated_at, athlete_profiles ( first_name, display_name, photo_path, program_type ), program_drafts ( revision, draftWeeks:draft_json->weeks, raceGoal:draft_json->goal ), program_publications!programs_active_publication_fkey ( number, source_revision, publication_sessions ( count ) )",
     )
     .eq("organization_id", organizationId)
     .order("updated_at", { ascending: false })
@@ -436,7 +446,11 @@ export async function listPrograms(
       const draft = Array.isArray(row.program_drafts)
         ? (row.program_drafts[0] ?? null)
         : row.program_drafts;
-      const athleteName = row.athlete_profiles.display_name ?? row.athlete_profiles.first_name;
+      // Jointure à gauche (tranche 5) : un programme sans sportif garde sa carte, « Sans sportif ».
+      const profile = row.athlete_profiles;
+      const athleteName = profile
+        ? (profile.display_name ?? profile.first_name)
+        : PROGRAM_WITHOUT_ATHLETE;
       // Séances : celles de la version publiée ; pour un brouillon, celles qu'il contient vraiment.
       const published = publication?.publication_sessions?.[0]?.count;
       const drafted = draftWeeksSchema.safeParse(draft?.draftWeeks).data;
@@ -448,11 +462,13 @@ export async function listPrograms(
         id: row.id,
         title: row.title,
         // Programme publié avant l'éditeur : pas de discipline enregistrée, celle du sportif.
-        discipline: (row.discipline ??
-          row.athlete_profiles.program_type) as ProgramListItem["discipline"],
+        // « other » (page blanche pas encore écrite) : pas de discipline affichée.
+        discipline: (row.discipline === "other"
+          ? null
+          : (row.discipline ?? profile?.program_type ?? null)) as ProgramListItem["discipline"],
         athleteId: row.athlete_id,
         athleteName,
-        photoPath: row.athlete_profiles.photo_path,
+        photoPath: profile?.photo_path ?? null,
         startDate: row.start_date,
         weeksCount: row.weeks_count,
         status,

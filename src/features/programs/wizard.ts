@@ -134,14 +134,21 @@ export async function loadWizardData(organizationId: string): Promise<WizardData
 
   return {
     athletes,
-    templates: templates.map((template) => ({
-      id: template.id,
-      title: template.title,
-      source: template.source,
-      discipline: template.discipline,
-      weeksCount: template.weeksCount ?? 1,
-      sessionsPerWeek: template.sessionsPerWeek,
-      detail: template.detail,
-    })),
+    // Un modèle sans discipline (« other », tranche 5) ne se propose pas dans l'ancien assistant.
+    templates: templates.flatMap((template) =>
+      template.discipline
+        ? [
+            {
+              id: template.id,
+              title: template.title,
+              source: template.source,
+              discipline: template.discipline,
+              weeksCount: template.weeksCount ?? 1,
+              sessionsPerWeek: template.sessionsPerWeek,
+              detail: template.detail,
+            },
+          ]
+        : [],
+    ),
   };
 }

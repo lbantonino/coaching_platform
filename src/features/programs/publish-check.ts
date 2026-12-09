@@ -28,14 +28,16 @@ export async function checkPublication(
   programId: string,
   loaded: LoadedDraft & { draft: ProgramDraft },
 ): Promise<{ issues: PublishIssue[]; context: AimContext } | null> {
-  const athlete = await loadAthleteContext(supabase, organizationId, loaded.program.athleteId);
+  const athleteId = loaded.program.athleteId;
+  if (!athleteId) return null;
+  const athlete = await loadAthleteContext(supabase, organizationId, athleteId);
   if (!athlete) return null;
   const [others, coachSessions] = await Promise.all([
     supabase
       .from("programs")
       .select("title, start_date, weeks_count")
       .eq("organization_id", organizationId)
-      .eq("athlete_id", loaded.program.athleteId)
+      .eq("athlete_id", athleteId)
       .eq("status", "published")
       .neq("id", programId),
     listCoachSessionSlots(supabase, organizationId),

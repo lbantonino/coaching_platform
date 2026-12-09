@@ -6,7 +6,8 @@ import { randomUUID } from "node:crypto";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 
-import type { Discipline } from "@/domain/training/discipline";
+import { chosenDiscipline, type Discipline } from "@/domain/training/discipline";
+import { settleDiscipline } from "@/domain/training/program-discipline";
 import type { ProgramGoal } from "@/domain/training/program-plan";
 import {
   planFromDraft,
@@ -40,7 +41,7 @@ import { getProgramTemplate, getSessionTemplate } from "./templates";
 // (programmes) ou sous RLS (modèles). Erreurs typées, sans jamais révéler une autre organisation.
 
 export type ProgramErrorCode =
-  "INVALID" | "REVISION_CONFLICT" | "OVERLAP" | "ARCHIVED" | "NOT_FOUND" | "FAILED";
+  "INVALID" | "REVISION_CONFLICT" | "OVERLAP" | "ARCHIVED" | "NOT_FOUND" | "NO_ATHLETE" | "FAILED";
 
 export type ActionFailure = {
   ok: false;
@@ -79,6 +80,11 @@ function fromDatabase(error: { code?: string } | null): ActionFailure {
       );
     case "CY410":
       return fail("ARCHIVED", "Ce programme est archivé.");
+    // Tranche 5 (migration 20261209140000) : publier sans sportif, changer celui d'un publié.
+    case "CY422":
+      return fail("NO_ATHLETE", NO_ATHLETE_MESSAGE);
+    case "CY423":
+      return fail("INVALID", "Le sportif d'un programme publié ne change pas.");
     case "23P01":
       return fail("OVERLAP", "Les dates chevauchent un autre programme publié de ce sportif.");
     case "P0002":
@@ -92,9 +98,11 @@ function fromDatabase(error: { code?: string } | null): ActionFailure {
   }
 }
 
+const NO_ATHLETE_MESSAGE = "Choisis le sportif avant de publier.";
+
 const programsPath = (organizationId: string) => `/coach/o/${organizationId}/programmes`;
 
-function revalidateProgram(organizationId: string, athleteId?: string) {
+function revalidateProgram(organizationId: string, athleteId?: string | null) {
   revalidatePath(programsPath(organizationId), "layout");
   if (athleteId) revalidatePath(`/coach/o/${organizationId}/sportifs/${athleteId}`);
   revalidatePath("/coach");
@@ -120,9 +128,16 @@ export async function createProgram(
   const orgId = membership.organizationId;
   const supabase = await createClient();
 
-  const athlete = await loadAthleteContext(supabase, orgId, values.athleteId);
-  if (!athlete) return fail("NOT_FOUND", "Sportif introuvable.");
-  const aims = { vmaKmh: athlete.vmaKmh, hrMax: athlete.hrMax, ftpWatts: athlete.ftpWatts };
+  // Sans sportif (tranche 5) : les repères restent ceux de la règle, sans valeurs personnelles.
+  const athlete = values.athleteId
+    ? await loadAthleteContext(supabase, orgId, values.athleteId)
+    : null;
+  if (values.athleteId && !athlete) return fail("NOT_FOUND", "Sportif introuvable.");
+  const aims = {
+    vmaKmh: athlete?.vmaKmh ?? null,
+    hrMax: athlete?.hrMax ?? null,
+    ftpWatts: athlete?.ftpWatts ?? null,
+  };
 
   let base: { weeks: Week[]; phases: Phase[] } = { weeks: [], phases: [] };
   let sourceTemplate: { id: string; version: number } | null = null;
@@ -181,7 +196,8 @@ export async function createProgram(
 
   const { data: programId, error } = await supabase.rpc("create_program", {
     p_organization_id: orgId,
-    p_athlete_id: values.athleteId,
+    // null accepté par la fonction depuis la tranche 5 (le type généré ne le dit pas).
+    p_athlete_id: values.athleteId as string,
     p_title: draft.data.title,
     p_discipline: draft.data.discipline,
     p_start_date: draft.data.startDate,
@@ -253,16 +269,20 @@ export async function saveDraft(
   }
   const parsed = programDraftSchema.safeParse(draft, fr);
   if (!parsed.success) return invalid(parsed.error);
+  // Une page blanche (« other ») prend la discipline de ses séances écrites (tranche 5).
+  const discipline = settleDiscipline(parsed.data);
+  const saved =
+    discipline === parsed.data.discipline ? parsed.data : { ...parsed.data, discipline };
 
   const supabase = await createClient();
   const { data: revision, error } = await supabase.rpc("save_program_draft", {
     p_program_id: programId,
     p_expected_revision: expectedRevision,
-    p_title: parsed.data.title,
-    p_discipline: parsed.data.discipline,
-    p_start_date: parsed.data.startDate,
-    p_weeks_count: parsed.data.weeks.length,
-    p_draft: parsed.data as unknown as Json,
+    p_title: saved.title,
+    p_discipline: saved.discipline,
+    p_start_date: saved.startDate,
+    p_weeks_count: saved.weeks.length,
+    p_draft: saved as unknown as Json,
   });
   if (error || !revision) return fromDatabase(error);
   return { ok: true, revision };
@@ -282,6 +302,8 @@ export async function publishProgram(
   const loaded = await loadDraft(supabase, orgId, programId);
   if (!loaded) return fail("NOT_FOUND", "Programme introuvable.");
   if (loaded.program.status === "archived") return fail("ARCHIVED", "Ce programme est archivé.");
+  // Tranche 5 : le sportif se choisit au moment de publier (« Publier pour qui ? »).
+  if (!loaded.program.athleteId) return fail("NO_ATHLETE", NO_ATHLETE_MESSAGE);
   if (loaded.revision === 0) return fail("INVALID", "Aucune modification à publier.");
   if (loaded.revision !== expectedRevision) return fromDatabase({ code: "CY409" });
   if (!loaded.draft) return fail("INVALID", "Le brouillon n'est pas lisible.");
@@ -324,6 +346,73 @@ export async function publishProgram(
     number,
     warnings: issues.filter((issue) => issue.level === "warning").map((issue) => issue.message),
   };
+}
+
+// ---------------------------------------------------------------------------
+// « Pour qui ? » et « Publier pour qui ? » (tranche 5) : poser, changer ou retirer (null) le sportif
+// d'un programme jamais publié. La base refuse un programme publié (CY423), archivé (CY410), d'une
+// autre organisation (P0002) et un sportif d'une autre organisation (clé étrangère).
+// ---------------------------------------------------------------------------
+export async function setProgramAthlete(
+  organizationId: string,
+  programId: string,
+  athleteId: string | null,
+): Promise<ActionResult> {
+  const { membership } = await requireOrgAccess(organizationId);
+  const orgId = membership.organizationId;
+  if (!z.uuid().safeParse(programId).success) return fail("NOT_FOUND", "Programme introuvable.");
+  if (athleteId !== null && !z.uuid().safeParse(athleteId).success) {
+    return fail("NOT_FOUND", "Sportif introuvable.");
+  }
+  const supabase = await createClient();
+  const { data: row } = await supabase
+    .from("programs")
+    .select("athlete_id")
+    .eq("organization_id", orgId)
+    .eq("id", programId)
+    .maybeSingle();
+  if (!row) return fail("NOT_FOUND", "Programme introuvable.");
+  const { error } = await supabase.rpc("set_program_athlete", {
+    p_program_id: programId,
+    // null retire le sportif (le type généré ne le dit pas).
+    p_athlete_id: athleteId as string,
+  });
+  if (error?.code === "23503") return fail("NOT_FOUND", "Sportif introuvable.");
+  if (error) return fromDatabase(error);
+  revalidateProgram(orgId, row.athlete_id);
+  if (athleteId) revalidatePath(`/coach/o/${orgId}/sportifs/${athleteId}`);
+  return { ok: true };
+}
+
+// Le nom tapé dans « Pour qui ? » devient une fiche « à compléter », puis le sportif du programme ;
+// si la pose échoue, la fiche est archivée (comme createProgramForNewAthlete).
+export async function setProgramNewAthlete(
+  organizationId: string,
+  programId: string,
+  name: string,
+): Promise<ActionResult<{ athleteId: string }>> {
+  const { user, membership } = await requireOrgAccess(organizationId);
+  const orgId = membership.organizationId;
+  const named = quickAthleteName(String(name ?? ""));
+  if (!named.ok) return fail("INVALID", named.error, [named.error]);
+  if (!z.uuid().safeParse(programId).success) return fail("NOT_FOUND", "Programme introuvable.");
+  const supabase = await createClient();
+  if (!(await inOrganization(supabase, orgId, programId))) {
+    return fail("NOT_FOUND", "Programme introuvable.");
+  }
+  const created = await insertAthlete(
+    orgId,
+    user.id,
+    minimalAthleteValues(named.firstName, named.lastName),
+  );
+  if (!created.ok) return fail("INVALID", created.error, [created.error]);
+  const set = await setProgramAthlete(orgId, programId, created.id);
+  if (!set.ok) {
+    await setAthletesStatus(orgId, [created.id], "archived");
+    return set;
+  }
+  revalidatePath(`/coach/o/${orgId}/sportifs`, "layout");
+  return { ok: true, athleteId: created.id };
 }
 
 // Le programme appartient-il à l'organisation passée ? (Un coach membre de deux organisations ne
@@ -389,7 +478,8 @@ export async function deleteProgram(
 // fiche, 16/11) : les mêmes valeurs que l'éditeur lit dans son brouillon.
 export type ProgramSettings = {
   title: string;
-  discipline: Discipline;
+  // null : pas encore de discipline (« other », tranche 5).
+  discipline: Discipline | null;
   startDate: string;
   weeksCount: number;
   goal: ProgramGoal | null;
@@ -411,18 +501,21 @@ export async function loadProgramSettings(
   const loaded = await loadDraft(supabase, membership.organizationId, programId);
   if (!loaded?.draft) return fail("NOT_FOUND", "Programme introuvable.");
   const { draft, program } = loaded;
-  const { data: others } = await supabase
-    .from("programs")
-    .select("title, start_date, weeks_count")
-    .eq("organization_id", membership.organizationId)
-    .eq("athlete_id", program.athleteId)
-    .eq("status", "published")
-    .neq("id", program.id);
+  // Sans sportif : aucun autre programme publié à comparer.
+  const { data: others } = program.athleteId
+    ? await supabase
+        .from("programs")
+        .select("title, start_date, weeks_count")
+        .eq("organization_id", membership.organizationId)
+        .eq("athlete_id", program.athleteId)
+        .eq("status", "published")
+        .neq("id", program.id)
+    : { data: [] };
   return {
     ok: true,
     settings: {
       title: draft.title,
-      discipline: draft.discipline,
+      discipline: chosenDiscipline(draft.discipline),
       startDate: draft.startDate,
       weeksCount: draft.weeks.length,
       goal: draft.goal ?? null,
@@ -530,7 +623,7 @@ export async function duplicateProgram(
   const draft = copied.data;
   const { data: newId, error } = await supabase.rpc("create_program", {
     p_organization_id: orgId,
-    p_athlete_id: loaded.program.athleteId,
+    p_athlete_id: loaded.program.athleteId as string,
     p_title: title,
     p_discipline: draft.discipline,
     p_start_date: draft.startDate,

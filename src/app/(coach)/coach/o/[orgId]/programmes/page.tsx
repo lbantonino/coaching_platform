@@ -253,9 +253,12 @@ async function ProgramsTab({
     status === "all" ? program.status !== "archived" : program.status === status,
   );
 
-  const athletes = [...new Map(all.map((p) => [p.athleteId, p.athleteName])).entries()].sort(
-    (a, b) => a[1].localeCompare(b[1], "fr"),
-  );
+  // Les programmes sans sportif (tranche 5) n'ajoutent pas d'entrée au filtre « Sportif ».
+  const athletes = [
+    ...new Map(
+      all.flatMap((p) => (p.athleteId ? [[p.athleteId, p.athleteName] as const] : [])),
+    ).entries(),
+  ].sort((a, b) => a[1].localeCompare(b[1], "fr"));
   const athleteOptions = [
     { value: "", label: "Tous les sportifs" },
     ...athletes.map(([value, label]) => ({ value, label })),

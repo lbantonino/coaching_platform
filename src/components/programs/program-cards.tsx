@@ -75,8 +75,15 @@ export function ProgramCard({
   return (
     <article className="relative flex min-w-0 flex-col gap-2.5 rounded-[20px] bg-surface p-4 transition-[scale,box-shadow] duration-150 active:scale-[0.99] lg:gap-3 lg:p-[18px] lg:hover:shadow-lift">
       <div className="flex min-w-0 items-center gap-2.5">
-        <Avatar name={program.athleteName} photoPath={program.photoPath} size="stack" />
-        <span className="min-w-0 flex-1 truncate text-[13.5px] font-medium text-text-2">
+        {/* Sans sportif (tranche 5) : pas d'avatar, « Sans sportif » en gris. */}
+        {program.athleteId ? (
+          <Avatar name={program.athleteName} photoPath={program.photoPath} size="stack" />
+        ) : null}
+        <span
+          className={`min-w-0 flex-1 truncate text-[13.5px] font-medium ${
+            program.athleteId ? "text-text-2" : "text-muted"
+          }`}
+        >
           {program.athleteName}
         </span>
         <StatusPill program={program} />
@@ -172,12 +179,18 @@ export function TemplateCard({
         </Link>
       </h2>
       <p className="flex min-w-0 items-center gap-1.5 text-[12.5px] leading-[normal] text-muted">
-        <span className={`shrink-0 font-semibold ${disciplineStyles[template.discipline].text}`}>
-          {disciplineLabels[template.discipline]}
-        </span>
-        <span aria-hidden className="text-faint">
-          ·
-        </span>
+        {template.discipline ? (
+          <>
+            <span
+              className={`shrink-0 font-semibold ${disciplineStyles[template.discipline].text}`}
+            >
+              {disciplineLabels[template.discipline]}
+            </span>
+            <span aria-hidden className="text-faint">
+              ·
+            </span>
+          </>
+        ) : null}
         <span className="truncate">{template.detail}</span>
       </p>
       {/* Pied : « Utiliser » aussi sur téléphone (phase 4 : la maquette du téléphone n'en avait pas, et

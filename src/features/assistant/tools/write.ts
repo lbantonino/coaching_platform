@@ -899,12 +899,15 @@ export async function proposeAction(
     if (await hasUnknownExercise(supabase, organizationId, p.operations, loaded.draft)) {
       return refuse(UNKNOWN_EXERCISE);
     }
-    const { data: athleteRow } = await supabase
-      .from("athlete_profiles")
-      .select("display_name")
-      .eq("organization_id", organizationId)
-      .eq("id", loaded.program.athleteId)
-      .maybeSingle();
+    // Sans sportif (tranche 5) : pas de nom à lire.
+    const { data: athleteRow } = loaded.program.athleteId
+      ? await supabase
+          .from("athlete_profiles")
+          .select("display_name")
+          .eq("organization_id", organizationId)
+          .eq("id", loaded.program.athleteId)
+          .maybeSingle()
+      : { data: null };
     Object.assign(
       names,
       editCardNames({
@@ -959,12 +962,15 @@ export async function proposeAction(
     );
     if (refusal || !loaded) return refuse(refusal ?? "Programme introuvable.");
     const draft = loaded.draft;
-    const { data: athleteRow } = await supabase
-      .from("athlete_profiles")
-      .select("display_name")
-      .eq("organization_id", organizationId)
-      .eq("id", loaded.program.athleteId)
-      .maybeSingle();
+    // Sans sportif (tranche 5) : pas de nom à lire.
+    const { data: athleteRow } = loaded.program.athleteId
+      ? await supabase
+          .from("athlete_profiles")
+          .select("display_name")
+          .eq("organization_id", organizationId)
+          .eq("id", loaded.program.athleteId)
+          .maybeSingle()
+      : { data: null };
     const athlete = athleteRow?.display_name ?? null;
     const title = draft?.title ?? loaded.program.title;
     if (kind === "publier_programme" && draft) {

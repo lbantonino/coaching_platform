@@ -217,7 +217,7 @@ export function isUsableExercise(
 
 // Copie : la même source que createProgram, un programme de CE sportif.
 export function copySourceRefusal(
-  source: { athleteId: string } | null,
+  source: { athleteId: string | null } | null,
   athleteId: string | null,
 ): string | null {
   return source && athleteId && source.athleteId === athleteId

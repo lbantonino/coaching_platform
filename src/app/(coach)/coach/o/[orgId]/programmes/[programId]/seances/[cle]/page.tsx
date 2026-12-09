@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { Suspense } from "react";
 
 import { PageBody, PageHeader, PageLoading, pageMainClass } from "@/components/layout/page-header";
+import { chosenDiscipline } from "@/domain/training/discipline";
 import { findSession } from "@/domain/training/plan-edit";
 import { orderedSessions } from "@/domain/training/scheduling";
 import { requireOrgAccess } from "@/features/auth/guards";
@@ -74,10 +75,12 @@ async function Session({
   // Tous les sports d'une séance peuvent s'y côtoyer : les repères du sportif et la Bibliothèque
   // sont toujours chargés. Les max (% du max) viennent du même chargement que la VMA et la FC max.
   const [athlete, library, learned, templates] = await Promise.all([
-    loadAthleteContext(supabase, organizationId, loaded.program.athleteId),
+    loaded.program.athleteId
+      ? loadAthleteContext(supabase, organizationId, loaded.program.athleteId)
+      : null,
     listLibraryChoices(user.id, organizationId),
     listLearnedWords(organizationId),
-    listSessionTemplateChoices(organizationId, loaded.draft.discipline),
+    listSessionTemplateChoices(organizationId, chosenDiscipline(loaded.draft.discipline)),
   ]);
   const values = athlete ? athleteValues(athlete, loaded.draft) : null;
 

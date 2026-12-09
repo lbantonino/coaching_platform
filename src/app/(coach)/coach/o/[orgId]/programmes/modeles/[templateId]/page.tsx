@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { Suspense } from "react";
 
 import { PageBody, PageHeader, PageLoading, pageMainClass } from "@/components/layout/page-header";
+import { chosenDiscipline } from "@/domain/training/discipline";
 import { requireOrgAccess } from "@/features/auth/guards";
 import { listLearnedWords } from "@/features/programs/learned-words";
 import { listLibraryChoices } from "@/features/programs/library-choices";
@@ -75,7 +76,7 @@ async function Template({
     // modèle Coory se lit seulement : rien à charger pour écrire.
     const mine = program.source === "mine";
     const [sessionTemplates, wizard, library, learned] = await Promise.all([
-      listSessionTemplateChoices(organizationId, program.plan.discipline),
+      listSessionTemplateChoices(organizationId, chosenDiscipline(program.plan.discipline)),
       loadWizardData(organizationId),
       mine ? listLibraryChoices(user.id, organizationId) : [],
       mine ? listLearnedWords(organizationId) : [],
