@@ -15,7 +15,17 @@ import {
 } from "@/domain/training/pdf/book-fiches";
 import { EMPTY_FICHES } from "@/domain/training/pdf/fiche-settings";
 
-import { BENCH, book, easyRun, force, hyroxSession, on, SQUAT, week } from "./pdf-book-fixtures";
+import {
+  BENCH,
+  blocks,
+  book,
+  easyRun,
+  force,
+  hyroxSession,
+  on,
+  SQUAT,
+  week,
+} from "./pdf-book-fixtures";
 
 // Les fiches du PDF (tranche 6, maquette v18) : musculation, Hyrox, fiches du coach, Repères.
 const NB = " ";
@@ -222,8 +232,9 @@ describe("ficheParagraphs", () => {
     ]);
   });
 
-  it("une fiche vide", () => {
-    expect(ficheParagraphs("  \n ")).toEqual([{ kind: "para", lines: ["Fiche vide."] }]);
+  // Relecture finale (M7) : une fiche au titre seul n'imprime rien sous son titre.
+  it("une fiche sans texte n'a aucun paragraphe", () => {
+    expect(ficheParagraphs("  \n ")).toEqual([]);
   });
 
   it("un texte de 4 000 caractères reste entier", () => {
@@ -259,5 +270,38 @@ describe("fiches A4", () => {
     const charges = tables(fiche)[1]!;
     expect(charges.head).toEqual(["", "S1", "S2", "S3", "S4", "S5", "S6", "S7", "S8"]);
     expect(charges.rows.map((row) => row[0]?.text)).toEqual(["Squat", "Développé couché"]);
+  });
+});
+
+// Relecture finale de la tranche 6 (I2) : une séance de musculation sans exercice (texte libre, séance
+// encore vide, ancienne séance convertie) ne donne ni fiche vide, ni renvoi vers elle.
+describe("fiche de musculation sans exercice", () => {
+  const textOnly = (key: string) => ({
+    ...force(key),
+    content: blocks("strength", [{ id: `${key}-t`, t: "text", lines: ["Circuit : 3 tours"] }]),
+  });
+
+  it("une séance en texte seul n'a pas de fiche, ni de renvoi", () => {
+    const pdf = pdfBook(book({ weeks: [week(1, [on(textOnly("w1-a"), "mon")])] }), "phone");
+    expect(fichesOf(pdf.pages).map((fiche) => fiche.kind)).toEqual(["reperes"]);
+    const entry = (pdf.pages[1] as WeekPage).days[0]!.sessions[0]!;
+    expect(entry.link).toBeNull();
+  });
+
+  it("la fiche part de la première séance qui a des exercices", () => {
+    const pdf = pdfBook(
+      book({
+        weeks: [week(1, [on(textOnly("w1-a"), "mon")]), week(2, [on(force("w2-a"), "mon")])],
+      }),
+      "phone",
+    );
+    const fiche = fichesOf(pdf.pages).find((item) => item.kind === "force")!;
+    expect(fiche.blocks[0]).toEqual({ kind: "kicker", text: "Exercices (semaine 2)" });
+    expect(tables(fiche)[0]!.rows.map((row) => row[0]!.text)).toEqual([
+      "Squat",
+      "Développé couché",
+    ]);
+    const first = (pdf.pages[1] as WeekPage).days[0]!.sessions[0]!;
+    expect(first.link).toBeNull();
   });
 });

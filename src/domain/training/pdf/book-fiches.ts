@@ -74,6 +74,12 @@ export const of = (name: string) =>
 const firstName = (name: string) => name.split(" ")[0] ?? name;
 
 const written = (content: SessionContentV3) => content.items.length > 0;
+// Une séance de musculation n'a sa fiche que si elle a au moins un exercice (relecture de la tranche
+// 6, I2) : en texte libre, encore vide ou venue d'une ancienne séance convertie, elle n'en a pas.
+const hasExercise = (content: SessionContentV3): boolean =>
+  content.sport === "strength" && exercisesOf(content.items).length > 0;
+const isForceOf = (session: { title: string; content: SessionContentV3 }, key: string) =>
+  hasExercise(session.content) && forceKey(session.title) === key;
 
 // « force-force-et-gainage » : une fiche par séance de musculation de même nom.
 export function forceKey(title: string): string {
@@ -89,7 +95,7 @@ export function forceKey(title: string): string {
 
 export function ficheKeyOf(content: SessionContentV3, title: string): string | null {
   if (!written(content)) return null;
-  if (content.sport === "strength") return forceKey(title);
+  if (content.sport === "strength") return hasExercise(content) ? forceKey(title) : null;
   if (content.sport === "hyrox") return "hyrox";
   return null;
 }
@@ -99,7 +105,7 @@ function autoFiches(source: FicheSource): Omit<FicheMeta, "on">[] {
   const seen = new Set<string>();
   for (const week of source.weeks) {
     for (const session of week.sessions) {
-      if (session.content.sport !== "strength" || !written(session.content)) continue;
+      if (!hasExercise(session.content)) continue;
       const key = forceKey(session.title);
       if (seen.has(key)) continue;
       seen.add(key);
@@ -194,7 +200,8 @@ export function ficheParagraphs(text: string): FicheBlock[] {
   }
   endPara();
   endList();
-  return out.length ? out : [{ kind: "para", lines: ["Fiche vide."] }];
+  // Un titre seul (relecture, M7) : rien sous le titre, plutôt qu'une phrase qui ressemble à une erreur.
+  return out;
 }
 
 // --- Musculation ----------------------------------------------------------------
@@ -261,9 +268,7 @@ function forceFiche(
 ): Pick<BookFiche, "lead" | "blocks"> {
   const occurrences = source.weeks.flatMap((week) =>
     week.sessions
-      .filter(
-        (session) => session.content.sport === "strength" && forceKey(session.title) === meta.key,
-      )
+      .filter((session) => isForceOf(session, meta.key))
       .map((session) => ({ week, session })),
   );
   const first = occurrences[0];
@@ -294,10 +299,7 @@ function forceFiche(
     .map((item) => item.exercise);
   if (pct.length > 0) {
     const perWeek = source.weeks.map((week) => {
-      const session = week.sessions.find(
-        (candidate) =>
-          candidate.content.sport === "strength" && forceKey(candidate.title) === meta.key,
-      );
+      const session = week.sessions.find((candidate) => isForceOf(candidate, meta.key));
       const exercises = session
         ? exercisesOf(session.content.items).map((item) => item.exercise)
         : [];
