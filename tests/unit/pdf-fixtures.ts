@@ -1,15 +1,6 @@
-// Programme de démonstration pour les tests des PDF (phase 5) : trois séances v2 typiques (Running,
-// Musculation avec superset et EMOM, Hyrox en circuit) répétées chaque semaine, charges qui montent,
-// une semaine allégée, une course. Construit avec les vrais schémas et les vraies vues.
-import { readStoredSession } from "@/domain/training/blocks/from-v2";
-import type { PdfProgramInput, PdfSessionInput, PdfWeekInput } from "@/domain/training/pdf-agenda";
-import { sessionToDisplay } from "@/domain/training/program-session";
-import {
-  publishedSessionSchema,
-  type PublishedSession,
-  type StrengthContent,
-} from "@/domain/training/session-v2";
-import { sessionHeadline } from "@/domain/training/session-view";
+// Trois séances v2 publiées typiques (Running, Musculation avec superset et EMOM, Hyrox en circuit),
+// construites avec les vrais schémas : la lecture en blocs, les durées et les vues les reprennent.
+import { publishedSessionSchema, type PublishedSession } from "@/domain/training/session-v2";
 
 export function running(minutes: number): PublishedSession {
   return publishedSessionSchema.parse({
@@ -151,81 +142,4 @@ export function hyrox(rounds: number): PublishedSession {
       ],
     },
   });
-}
-
-const add = (iso: string, days: number) => {
-  const date = new Date(`${iso}T00:00:00Z`);
-  date.setUTCDate(date.getUTCDate() + days);
-  return date.toISOString().slice(0, 10);
-};
-
-// Une séance du PDF : la séance figée, lue en blocs comme la fiche du sportif (readStoredSession).
-export const card = (published: unknown): PdfSessionInput => {
-  const session = readStoredSession(published);
-  if (!session) throw new Error("séance illisible");
-  const v2 = publishedSessionSchema.safeParse(published);
-  return {
-    session,
-    headline: v2.success ? sessionHeadline(v2.data) : `${session.durationMinutes} min`,
-    day: session.fixedDay ?? null,
-    time: session.fixedTime ?? null,
-    coachDate: v2.success ? (v2.data.withCoach?.date ?? null) : null,
-  };
-};
-
-// `weeks` semaines à partir du lundi 9 novembre 2026 ; la semaine 4 est allégée ; course le samedi
-// de la dernière semaine.
-export function demoProgram(weeks = 6, today = "2026-11-10"): PdfProgramInput {
-  const start = "2026-11-09";
-  const list: PdfWeekInput[] = Array.from({ length: weeks }, (_, i) => {
-    const monday = add(start, 7 * i);
-    const light = i === 3;
-    return {
-      index: i + 1,
-      label: i < weeks / 2 ? "Base" : "Spécifique",
-      light,
-      monday,
-      sunday: add(monday, 6),
-      fixed: true,
-      sessions: [
-        card(hyrox(light ? 2 : 3 + (i % 2))),
-        card(strength(40 + 2.5 * i, light ? 3 : 4)),
-        card(running(50)),
-      ],
-    };
-  });
-  return {
-    title: "Prépa test",
-    discipline: "hybrid",
-    athleteName: "Anaïs Test",
-    coachName: "Coach Test",
-    version: 1,
-    startDate: start,
-    weeksCount: weeks,
-    sessionsPerWeek: 3,
-    race: { name: "HYROX Test", date: add(start, 7 * (weeks - 1) + 5) },
-    today,
-    weeks: list,
-  };
-}
-
-// Remplace la musculation de chaque semaine (la 2e séance de demoProgram) par une version modifiée.
-export function editStrength(
-  program: PdfProgramInput,
-  change: (content: StrengthContent) => void,
-): void {
-  program.weeks.forEach((week, i) => {
-    const published = strength(40 + 2.5 * i, week.light ? 3 : 4);
-    if (published.content.discipline === "strength") change(published.content);
-    week.sessions[1] = card(published);
-  });
-}
-
-// Un programme sans fiche ni allure (D-211) : une course en v1 par semaine (pas de version
-// structurée, donc pas d'allure à reprendre) ; son PDF est l'agenda seul.
-export function programWithoutFiches(weeks = 3): PdfProgramInput {
-  const program = demoProgram(weeks);
-  const v1 = card(sessionToDisplay(running(40)));
-  for (const week of program.weeks) week.sessions = [{ ...v1, headline: "40 min" }];
-  return program;
 }

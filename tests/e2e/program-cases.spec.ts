@@ -13,7 +13,7 @@ import {
 // Chaque test porte le numéro du cas. Les autres cas : TC-02, TC-10 et TC-11 dans
 // program-editor.spec.ts (avec la création depuis un modèle) ; TC-06, TC-07, TC-13 et TC-16 dans le
 // parcours « depuis la fiche du sportif » du même fichier ; TC-08 et TC-12 en tests unitaires
-// (scheduling, hyrox-edit) ; TC-17 dans pdf-render.test.ts et program-pdf.spec.ts.
+// (scheduling, hyrox-edit) ; TC-17 dans pdf-book-render.test.ts et program-pdf.spec.ts.
 // TC-01 : la décision d'Antonino du 10/11 (« Partir de zéro » crée les semaines SANS séance) est
 // remplacée par la maquette v18 (tranche 5) : la « Page blanche » du Départ crée les séances vides.
 

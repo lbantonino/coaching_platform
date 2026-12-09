@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 
 import { oneRepMax } from "@/domain/training/aims";
-import { fichesPdf } from "@/domain/training/pdf-fiches";
+import { readStoredSession } from "@/domain/training/blocks/from-v2";
+import { pdfBook, type FichePage } from "@/domain/training/pdf/book";
+import { EMPTY_FICHES } from "@/domain/training/pdf/fiche-settings";
 import {
   addSession,
   blankSession,
@@ -34,7 +36,7 @@ import {
   v2,
   type V2Draft,
 } from "./fixtures/program-v2";
-import { demoProgram, editStrength } from "./pdf-fixtures";
+import { strength } from "./pdf-fixtures";
 
 // Revue MVP du 13/11 : les règles corrigées (C1, C2, C5, C6, C12, C14, C15, C23, C24, B1 à B5),
 // testées une par une.
@@ -423,28 +425,62 @@ describe("B3, B4 : le vrai rendez-vous du coach, lu dans l'agenda", () => {
   });
 });
 
-describe("C14 : un EMOM tenu se lit en secondes dans le PDF des fiches", () => {
+describe("C14 : un EMOM tenu se lit en secondes dans la fiche force du PDF", () => {
   it("« 30 s », jamais « 30 s répét. »", () => {
-    const program = demoProgram(6);
-    editStrength(program, (content) => {
-      for (const item of content.items) {
-        if (item.kind !== "emom") continue;
-        item.exercises = item.exercises.map((exercise) => ({
-          ...exercise,
-          loadMode: "kg" as const,
-          sets: [{ type: "normal" as const, seconds: 30 }],
-        }));
-      }
-    });
-    // Depuis le 16/11, l'EMOM a son cadre (comme sa carte dans l'app) : la colonne Répét. dit « 30 s ».
-    const page = fichesPdf(program).pages.find((item) => item.kind === "fiche");
-    const emom =
-      page?.kind === "fiche"
-        ? page.sections.find((section) => section.kind === "group" && section.title === "EMOM")
-        : undefined;
-    if (emom?.kind !== "group") throw new Error("cadre EMOM attendu");
-    expect(emom.rows[0]).toMatchObject({ reps: "30 s" });
-    expect(emom.footer).toBe("Chaque minute : 20 s de travail, puis repos");
-    expect(JSON.stringify(emom)).not.toContain("répét.");
+    const published = strength(40);
+    if (published.content.discipline !== "strength") throw new Error("musculation attendue");
+    for (const item of published.content.items) {
+      if (item.kind !== "emom") continue;
+      item.exercises = item.exercises.map((exercise) => ({
+        ...exercise,
+        loadMode: "kg" as const,
+        sets: [{ type: "normal" as const, seconds: 30 }],
+      }));
+    }
+    const session = readStoredSession(published);
+    if (!session) throw new Error("séance illisible");
+    const pdf = pdfBook(
+      {
+        title: "Prépa test",
+        athleteName: "Anaïs Test",
+        version: 1,
+        startDate: "2026-11-09",
+        sessionsPerWeek: 1,
+        weeks: [
+          {
+            index: 1,
+            name: null,
+            light: false,
+            fixed: true,
+            sessions: [
+              {
+                key: "s1",
+                title: session.title,
+                content: session.content,
+                durationMinutes: session.durationMinutes,
+                day: "wed",
+                moment: null,
+                time: null,
+                date: null,
+              },
+            ],
+          },
+        ],
+        fiches: EMPTY_FICHES,
+        reperes: null,
+        hyroxDivision: null,
+      },
+      "phone",
+    );
+    // Depuis la tranche 6, la fiche force liste chaque exercice ; la colonne Reps de l'EMOM dit « 30 s ».
+    const fiche = pdf.pages.find(
+      (page): page is FichePage => page.kind === "fiche" && page.fiche.kind === "force",
+    );
+    const table = fiche?.blocks.find((block) => block.kind === "table");
+    if (table?.kind !== "table") throw new Error("tableau des exercices attendu");
+    const swing = table.rows.find((row) => row[0]?.text === "Kettlebell swing");
+    expect(table.head[2]).toBe("Reps");
+    expect(swing?.[2]?.text).toBe("30 s");
+    expect(JSON.stringify(fiche?.blocks)).not.toContain("répét.");
   });
 });

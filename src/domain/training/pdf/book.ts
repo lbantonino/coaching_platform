@@ -13,8 +13,17 @@ import {
   NBSP,
   quoted,
   type BookFiche,
+  type FicheBlock,
 } from "./book-fiches";
-import { splitDays } from "./book-layout";
+import {
+  coverHeadHeight,
+  fitsHalf,
+  splitCover,
+  splitDays,
+  splitFiche,
+  weekHeadHeight,
+  type LayoutOptions,
+} from "./book-layout";
 import type { FicheSettings, PublishedReperes } from "./fiche-settings";
 
 export type { BookSessionInput } from "./book-session";
@@ -83,6 +92,8 @@ export type CoverPage = PageBase & {
   lead: string;
   weeks: TocRow[];
   fiches: TocRow[];
+  // Feuille A4 « Sommaire (suite) ».
+  continued: boolean;
 };
 
 export type WeekPage = PageBase & {
@@ -98,7 +109,13 @@ export type WeekPage = PageBase & {
   continued: boolean;
 };
 
-export type FichePage = PageBase & { kind: "fiche"; fiche: BookFiche };
+// Une fiche seule ; en A4, une fiche trop longue continue sur « (suite) » avec la suite de ses blocs.
+export type FichePage = PageBase & {
+  kind: "fiche";
+  fiche: BookFiche;
+  blocks: FicheBlock[];
+  continued: boolean;
+};
 // A4 : deux fiches côte à côte sur une feuille.
 export type FichesPage = PageBase & { kind: "fiches"; anchors: string[]; fiches: BookFiche[] };
 
@@ -271,16 +288,21 @@ function weekPage(input: BookInput, week: BookWeekInput, options: Options): Week
 }
 
 // A4 : une semaine trop chargée continue sur « Semaine N (suite) » (book-layout.ts).
-function a4Sheets(page: WeekPage): WeekPage[] {
+function a4Sheets(page: WeekPage, options: LayoutOptions): WeekPage[] {
   if (page.empty) return [page];
-  return splitDays(page.days).map((days, i) =>
+  const suite = `Semaine ${page.week} (suite)`;
+  const heads = {
+    first: weekHeadHeight(page),
+    suite: weekHeadHeight({ heading: suite, sub: page.sub, restLine: null }),
+  };
+  return splitDays(page.days, heads, options).map((days, i) =>
     i === 0
       ? { ...page, days }
       : {
           ...page,
           anchor: `${page.anchor}-${i + 1}`,
-          caption: `Semaine ${page.week} (suite)`,
-          heading: `Semaine ${page.week} (suite)`,
+          caption: suite,
+          heading: suite,
           restLine: null,
           days,
           continued: true,
@@ -289,35 +311,47 @@ function a4Sheets(page: WeekPage): WeekPage[] {
 }
 
 // Les fiches allumées, rangées en pages : une par page au téléphone ; en A4, deux côte à côte par
-// feuille, les Repères sur la leur.
-function fichePages(fiches: BookFiche[], format: BookFormat): (FichePage | FichesPage)[] {
-  const one = (fiche: BookFiche): FichePage => ({
+// feuille quand elles y tiennent, sinon seule sur toute la largeur, sur plusieurs feuilles si elle est
+// longue ; les Repères sur la leur.
+function fichePages(
+  fiches: BookFiche[],
+  format: BookFormat,
+  options: LayoutOptions,
+): (FichePage | FichesPage)[] {
+  const sheet = (fiche: BookFiche, blocks: FicheBlock[], i: number): FichePage => ({
     kind: "fiche",
-    anchor: fiche.anchor,
+    anchor: i === 0 ? fiche.anchor : `${fiche.anchor}-${i + 1}`,
     number: 0,
-    caption: fiche.title,
+    caption: i === 0 ? fiche.title : `${fiche.title} (suite)`,
     fiche,
+    blocks,
+    continued: i > 0,
   });
-  if (format === "phone") return fiches.map(one);
+  if (format === "phone") return fiches.map((fiche) => sheet(fiche, fiche.blocks, 0));
+  const alone = (fiche: BookFiche) =>
+    splitFiche(fiche, options).map((blocks, i) => sheet(fiche, blocks, i));
   const paired = fiches.filter((fiche) => fiche.kind !== "reperes");
   const pages: (FichePage | FichesPage)[] = [];
-  for (let i = 0; i < paired.length; i += 2) {
-    const pair = paired.slice(i, i + 2);
-    pages.push(
-      pair.length === 1
-        ? one(pair[0]!)
-        : {
-            kind: "fiches",
-            anchor: pair[0]!.anchor,
-            anchors: pair.map((fiche) => fiche.anchor),
-            number: 0,
-            caption: "Fiches",
-            fiches: pair,
-          },
-    );
+  for (let i = 0; i < paired.length;) {
+    const fiche = paired[i]!;
+    const next = paired[i + 1];
+    if (next && fitsHalf(fiche, options) && fitsHalf(next, options)) {
+      pages.push({
+        kind: "fiches",
+        anchor: fiche.anchor,
+        anchors: [fiche.anchor, next.anchor],
+        number: 0,
+        caption: "Fiches",
+        fiches: [fiche, next],
+      });
+      i += 2;
+    } else {
+      pages.push(...alone(fiche));
+      i += 1;
+    }
   }
   const reperes = fiches.find((fiche) => fiche.kind === "reperes");
-  if (reperes) pages.push(one(reperes));
+  if (reperes) pages.push(...alone(reperes));
   return pages;
 }
 
@@ -336,25 +370,84 @@ export function bookFileName(input: BookInput, format: BookFormat): string {
   return safe(`Programme - ${input.title}${athlete} - v${input.version} - ${size}.pdf`);
 }
 
-export function pdfBook(input: BookInput, format: BookFormat): PdfBook {
-  const options = bookOptions(input);
-  const weekPages = input.weeks.map((week) => weekPage(input, week, options));
-  const sheets = format === "a4" ? weekPages.flatMap(a4Sheets) : weekPages;
-  const fiches = activeFiches(input).map((meta) => ficheContent(meta, input, format));
-  const cover: CoverPage = {
-    kind: "cover",
-    anchor: "toc",
-    number: 0,
-    caption: "Sommaire",
-    title: input.title,
-    lead: coverLead(input),
-    weeks: [],
-    fiches: [],
+// Le renvoi d'une séance vers sa fiche (force ou Hyrox), avec le numéro de sa page.
+function linkFor(
+  input: BookInput,
+  byKey: Map<string, BookFiche>,
+  entry: BookEntry,
+  page: (anchor: string) => string,
+): BookEntry["link"] {
+  const source = findSession(input, entry.key);
+  const key = source ? ficheKeyOf(source.content, source.title) : null;
+  const fiche = key ? byKey.get(key) : undefined;
+  if (!fiche || (fiche.kind !== "force" && fiche.kind !== "hyrox")) return null;
+  return {
+    text: `→ ${LINK_LEADS[fiche.kind]} dans la fiche ${quoted(fiche.title)}, p.${NBSP}${page(fiche.anchor)}`,
+    anchor: fiche.anchor,
   };
-  const pages: BookPage[] = [cover, ...sheets, ...fichePages(fiches, format)].map((page, i) => ({
-    ...page,
-    number: i + 1,
+}
+
+const withLinks = (page: WeekPage, link: (entry: BookEntry) => BookEntry["link"]): WeekPage => ({
+  ...page,
+  days: page.days.map((day) => ({
+    ...day,
+    sessions: day.sessions.map((entry) => ({ ...entry, link: link(entry) })),
+  })),
+});
+
+// `options.scale` majore les hauteurs estimées de la découpe A4 (renderBook la relève si une feuille
+// a débordé au rendu).
+export function pdfBook(
+  input: BookInput,
+  format: BookFormat,
+  options: LayoutOptions = {},
+): PdfBook {
+  const bookOpts = bookOptions(input);
+  const fiches = activeFiches(input).map((meta) => ficheContent(meta, input, format));
+  const byKey = new Map(fiches.map((fiche) => [fiche.key, fiche]));
+  // Les renvois sont posés AVANT la découpe (leur numéro est encore inconnu : « p. 000 », la place
+  // la plus large), pour que leur hauteur compte.
+  const weekPages = input.weeks.map((week) =>
+    withLinks(weekPage(input, week, bookOpts), (entry) =>
+      linkFor(input, byKey, entry, () => "000"),
+    ),
+  );
+  const sheets = format === "a4" ? weekPages.flatMap((page) => a4Sheets(page, options)) : weekPages;
+
+  const tocWeeks: TocRow[] = input.weeks.map((week) => ({
+    title: `Semaine ${week.index}`,
+    sub: week.name ?? weekRange(weekMondayOf(input.startDate, week.index)),
+    anchor: `week-${week.index}`,
+    page: 0,
+    tone: null,
   }));
+  const tocFiches: TocRow[] = fiches.map((fiche) => ({
+    title: fiche.title,
+    sub: fiche.sub,
+    anchor: fiche.anchor,
+    page: 0,
+    tone: fiche.tone,
+  }));
+  const lead = coverLead(input);
+  const coverSheets =
+    format === "a4"
+      ? splitCover(coverHeadHeight(input.title, lead), tocWeeks, tocFiches, options)
+      : [{ weeks: tocWeeks, fiches: tocFiches }];
+  const covers: CoverPage[] = coverSheets.map((sheet, i) => ({
+    kind: "cover",
+    anchor: i === 0 ? "toc" : `toc-${i + 1}`,
+    number: 0,
+    caption: i === 0 ? "Sommaire" : "Sommaire (suite)",
+    title: input.title,
+    lead,
+    weeks: sheet.weeks,
+    fiches: sheet.fiches,
+    continued: i > 0,
+  }));
+
+  const pages: BookPage[] = [...covers, ...sheets, ...fichePages(fiches, format, options)].map(
+    (page, i) => ({ ...page, number: i + 1 }),
+  );
 
   // Les numéros de page, une fois les feuilles rangées : sommaire et renvois vers les fiches.
   const pageOf = new Map<string, number>();
@@ -362,47 +455,19 @@ export function pdfBook(input: BookInput, format: BookFormat): PdfBook {
     const anchors = page.kind === "fiches" ? page.anchors : [page.anchor];
     for (const anchor of anchors) if (!pageOf.has(anchor)) pageOf.set(anchor, page.number);
   }
-  const byKey = new Map(fiches.map((fiche) => [fiche.key, fiche]));
+  const numberOf = (anchor: string) => pageOf.get(anchor) ?? 0;
   const linked = pages.map((page): BookPage => {
+    if (page.kind === "cover") {
+      const fill = (row: TocRow) => ({ ...row, page: numberOf(row.anchor) });
+      return { ...page, weeks: page.weeks.map(fill), fiches: page.fiches.map(fill) };
+    }
     if (page.kind !== "week") return page;
-    return {
-      ...page,
-      days: page.days.map((day) => ({
-        ...day,
-        sessions: day.sessions.map((entry) => {
-          const source = findSession(input, entry.key);
-          const key = source ? ficheKeyOf(source.content, source.title) : null;
-          const fiche = key ? byKey.get(key) : undefined;
-          if (!fiche || (fiche.kind !== "force" && fiche.kind !== "hyrox")) return entry;
-          return {
-            ...entry,
-            link: {
-              text: `→ ${LINK_LEADS[fiche.kind]} dans la fiche ${quoted(fiche.title)}, p.${NBSP}${pageOf.get(fiche.anchor) ?? 0}`,
-              anchor: fiche.anchor,
-            },
-          };
-        }),
-      })),
-    };
+    // Seuls les renvois réservés à la découpe reçoivent leur numéro (le morceau d'une séance coupée
+    // n'en a qu'un, à la fin).
+    return withLinks(page, (entry) =>
+      entry.link ? linkFor(input, byKey, entry, (anchor) => String(numberOf(anchor))) : null,
+    );
   });
-  const first = linked[0] as CoverPage;
-  first.weeks = input.weeks.map((week) => {
-    const anchor = `week-${week.index}`;
-    return {
-      title: `Semaine ${week.index}`,
-      sub: week.name ?? weekRange(weekMondayOf(input.startDate, week.index)),
-      anchor,
-      page: pageOf.get(anchor) ?? 0,
-      tone: null,
-    };
-  });
-  first.fiches = fiches.map((fiche) => ({
-    title: fiche.title,
-    sub: fiche.sub,
-    anchor: fiche.anchor,
-    page: pageOf.get(fiche.anchor) ?? 0,
-    tone: fiche.tone,
-  }));
   return {
     documentTitle: input.title,
     fileName: bookFileName(input, format),

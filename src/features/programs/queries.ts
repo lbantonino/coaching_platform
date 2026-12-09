@@ -5,6 +5,11 @@ import { z } from "zod";
 import type { ProgramDiscipline } from "@/domain/training/discipline";
 import type { HyroxDivision } from "@/domain/training/program-plan";
 import { readStoredSession, type ReadSession } from "@/domain/training/blocks/from-v2";
+import {
+  EMPTY_FICHES,
+  type FicheSettings,
+  type PublishedReperes,
+} from "@/domain/training/pdf/fiche-settings";
 import { readPublicationSnapshot } from "@/domain/training/publication-snapshot";
 import { blocksHeadline } from "@/domain/training/blocks/text";
 import { weekdayOf } from "@/domain/training/scheduling";
@@ -233,10 +238,22 @@ async function readPublication(
 // Un programme PUBLIÉ précis de l'organisation (PDF de la phase 5), avec le nom de son sportif ; null
 // s'il n'existe pas, n'est pas de cette organisation ou n'a jamais été publié (le PDF se tire de la
 // version publiée, jamais du brouillon).
+export type PublishedProgram = {
+  program: AthleteProgram;
+  athleteName: string;
+  // Ce que le PDF reprend de la publication (tranche 6) : ses fiches, les repères figés du sportif et
+  // la catégorie Hyrox ; une version plus ancienne n'a ni réglage de fiches ni repères.
+  pdf: {
+    fiches: FicheSettings;
+    reperes: PublishedReperes | null;
+    hyroxDivision: HyroxDivision | null;
+  };
+};
+
 export async function getPublishedProgram(
   organizationId: string,
   programId: string,
-): Promise<{ program: AthleteProgram; athleteName: string } | null> {
+): Promise<PublishedProgram | null> {
   if (!z.uuid().safeParse(programId).success) return null;
   const supabase = await createClient();
   const { data: row, error } = await supabase
@@ -266,7 +283,16 @@ export async function getPublishedProgram(
     publication,
     todayIsoInBrussels(),
   );
-  return { program, athleteName: athlete?.display_name ?? "Sportif" };
+  const snapshot = readPublicationSnapshot(publication.snapshot_json);
+  return {
+    program,
+    athleteName: athlete?.display_name ?? "Sportif",
+    pdf: {
+      fiches: snapshot?.fiches ?? EMPTY_FICHES,
+      reperes: snapshot?.reperes ?? null,
+      hyroxDivision: snapshot?.goal?.hyroxDivision ?? null,
+    },
+  };
 }
 
 export type ActiveProgram = {
