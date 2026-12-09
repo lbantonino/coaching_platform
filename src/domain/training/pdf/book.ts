@@ -318,9 +318,11 @@ function fichePages(
   format: BookFormat,
   options: LayoutOptions,
 ): (FichePage | FichesPage)[] {
+  // La suite d'une fiche prend « .2 », « .3 » : un point n'entre jamais dans la clé d'une fiche
+  // (« fiche-force-muscu-2 » est la fiche « Muscu 2 », relecture finale de la tranche 6, M1).
   const sheet = (fiche: BookFiche, blocks: FicheBlock[], i: number): FichePage => ({
     kind: "fiche",
-    anchor: i === 0 ? fiche.anchor : `${fiche.anchor}-${i + 1}`,
+    anchor: i === 0 ? fiche.anchor : `${fiche.anchor}.${i + 1}`,
     number: 0,
     caption: i === 0 ? fiche.title : `${fiche.title} (suite)`,
     fiche,

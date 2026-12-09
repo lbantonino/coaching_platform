@@ -97,6 +97,39 @@ describe("découpe A4", () => {
     ).toHaveLength(1);
   });
 
+  // Relecture finale de la tranche 6 (M1) : l'ancre de la suite d'une fiche ne doit jamais être celle
+  // d'une autre fiche (« Muscu » coupée en deux et « Muscu 2 ») : sommaire et liens iraient au mauvais
+  // endroit.
+  it("la suite d'une fiche n'emprunte pas l'ancre d'une autre fiche", () => {
+    const text = Array.from(
+      { length: 120 },
+      (_, i) => `Consigne numéro ${i + 1} : reste gainé.`,
+    ).join("\n");
+    const pdf = pdfBook(
+      book({
+        fiches: {
+          off: [],
+          mine: [
+            { id: "long", title: "Mes consignes", text, on: true },
+            { id: "long-2", title: "Autres consignes", text: "Boire.", on: true },
+          ],
+        },
+      }),
+      "a4",
+    );
+    const anchors = pdf.pages.flatMap((page) =>
+      page.kind === "fiches" ? page.anchors : [page.anchor],
+    );
+    expect(new Set(anchors).size).toBe(anchors.length);
+    const other = pdf.pages.find(
+      (page) =>
+        (page.kind === "fiche" && page.fiche.key === "mine-long-2") ||
+        (page.kind === "fiches" && page.fiches.some((fiche) => fiche.key === "mine-long-2")),
+    )!;
+    const cover = pdf.pages[0] as CoverPage;
+    expect(cover.fiches.find((row) => row.anchor === "fiche-mine-long-2")?.page).toBe(other.number);
+  });
+
   it("une fiche plus haute qu'une feuille continue sur « (suite) », seule sur ses feuilles", () => {
     const text = Array.from(
       { length: 120 },
@@ -111,7 +144,7 @@ describe("découpe A4", () => {
     );
     expect(sheets.length).toBeGreaterThan(1);
     expect(sheets[0]).toMatchObject({ anchor: "fiche-mine-long", continued: false });
-    expect(sheets[1]).toMatchObject({ anchor: "fiche-mine-long-2", continued: true });
+    expect(sheets[1]).toMatchObject({ anchor: "fiche-mine-long.2", continued: true });
     // Aucune ligne perdue ni répétée.
     const lines = sheets.flatMap((page) =>
       page.blocks.flatMap((block) => (block.kind === "para" ? block.lines : [])),
