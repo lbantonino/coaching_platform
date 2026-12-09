@@ -24,6 +24,7 @@ import {
 } from "@/domain/training/program-plan";
 import { buildPublication } from "@/domain/training/program-publication";
 import { copyStartDate, freeStartFor, nextMonday } from "@/domain/training/program-status";
+import type { FicheSettings } from "@/domain/training/pdf/fiche-settings";
 import { resizePlan, sessionsPerWeekFor } from "@/domain/training/program-upgrade";
 import {
   MAX_SESSIONS_PER_WEEK,
@@ -157,7 +158,7 @@ export async function createProgram(
     ftpWatts: athlete?.ftpWatts ?? null,
   };
 
-  let base: { weeks: Week[]; phases: Phase[] } = { weeks: [], phases: [] };
+  let base: { weeks: Week[]; phases: Phase[]; fiches?: FicheSettings } = { weeks: [], phases: [] };
   let sourceTemplate: { id: string; version: number } | null = null;
   // Rythme de la source (modèle, ancien programme), C15.
   let sourcePlan: { sessionsPerWeek: number } | null = null;
@@ -207,6 +208,7 @@ export async function createProgram(
       weeks,
       startDate: values.startDate,
       ...(values.goal ? { goal: values.goal } : {}),
+      ...(base.fiches ? { fiches: base.fiches } : {}),
     },
     fr,
   );
@@ -261,7 +263,8 @@ export async function startProgram(
     ftpWatts: athlete?.ftpWatts ?? null,
   };
 
-  let source: (Pick<ProgramDraft, "weeks" | "phases"> & { sessionsPerWeek: number }) | null = null;
+  let source:
+    (Pick<ProgramDraft, "weeks" | "phases" | "fiches"> & { sessionsPerWeek: number }) | null = null;
   let title = values.asTemplate ? "Nouveau modèle" : "Nouveau programme";
   let discipline: ProgramDiscipline = "other";
   let sourceAims: AimDefaults | null = null;
@@ -315,6 +318,8 @@ export async function startProgram(
     sessionsPerWeek: values.sessionsPerWeek,
     phases,
     weeks,
+    // Les fiches du PDF de la source (relecture finale de la tranche 6, I3).
+    ...(source?.fiches ? { fiches: source.fiches } : {}),
   };
 
   if (values.asTemplate) {
@@ -1137,7 +1142,7 @@ export async function createProgramTemplate(
   if (!parsed.success) return invalid(parsed.error);
   const values = parsed.data;
 
-  let base: { weeks: Week[]; phases: Phase[] } = resizePlan(
+  let base: { weeks: Week[]; phases: Phase[]; fiches?: FicheSettings } = resizePlan(
     { weeks: [], phases: [] },
     values.weeksCount,
     { vmaKmh: null, hrMax: null },
@@ -1171,6 +1176,7 @@ export async function createProgramTemplate(
               }))
             : week.sessions,
       })),
+      ...(base.fiches ? { fiches: base.fiches } : {}),
     },
     fr,
   );

@@ -303,12 +303,13 @@ export function adaptSession(
 }
 
 // Le plan ramené à N semaines : les semaines en trop sont retirées, les manquantes ajoutées vides ;
-// les phases sont coupées à la fin du programme.
+// les phases sont coupées à la fin du programme. Les fiches du PDF de la source (interrupteurs et
+// fiches du coach, tranche 6) suivent la copie.
 export function resizePlan(
-  plan: Pick<ProgramPlan, "weeks" | "phases">,
+  plan: Pick<ProgramPlan, "weeks" | "phases" | "fiches">,
   weeksCount: number,
   aims: AthleteAims,
-): Pick<ProgramPlan, "weeks" | "phases"> {
+): Pick<ProgramPlan, "weeks" | "phases" | "fiches"> {
   const weeks: Week[] = Array.from({ length: weeksCount }, (_, i) => {
     const week = plan.weeks[i];
     return week
@@ -321,7 +322,7 @@ export function resizePlan(
   const phases = plan.phases
     .filter((phase) => phase.weekFrom <= weeksCount)
     .map((phase) => ({ ...phase, weekTo: Math.min(phase.weekTo, weeksCount) }));
-  return { weeks, phases };
+  return { weeks, phases, ...(plan.fiches ? { fiches: plan.fiches } : {}) };
 }
 
 // Séances par semaine d'un nouveau programme (revue MVP du 13/11, C15) : parti d'un modèle ou d'un

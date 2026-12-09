@@ -2,7 +2,7 @@ import { spawnSync } from "node:child_process";
 
 import { expect, test, type Page } from "@playwright/test";
 
-import { catchWindowOpen, menuEntry } from "./helpers";
+import { catchWindowOpen, menuEntry, startProgram } from "./helpers";
 
 // « Aperçu du PDF » et « Fiches du PDF » dans l'éditeur (tranche 6, tâche 7) : l'aperçu d'un brouillon
 // (téléphone ou A4), les fiches à interrupteurs enregistrées dans le brouillon, une fiche du coach
@@ -178,4 +178,29 @@ test("le PDF publié se choisit au format téléphone ou A4 à imprimer", async 
   );
   await visible(page, "PDF du programme").click();
   await expect(menuEntry(page, "Téléphone")).toBeVisible();
+});
+
+// Relecture finale de la tranche 6 (I3) : « Utiliser » un modèle garde ses fiches du PDF.
+test("un programme parti d'un modèle garde ses fiches du PDF", async ({ page }, testInfo) => {
+  const stamp = `${testInfo.project.name}-${Date.now()}`;
+  const template = sql(`
+    insert into public.program_templates
+      (organization_id, origin, title, discipline, weeks_count, sessions_per_week, schema_version, content_json, created_by)
+    select '${ORG}', 'coach', 'Modèle fiches ${stamp}', discipline, weeks_count, sessions_per_week, schema_version,
+      jsonb_set(content_json, '{fiches}', '{"off":["reperes"],"mine":[{"id":"f1","title":"Avant chaque séance ${stamp}","text":"- Boire","on":true}]}'::jsonb),
+      '${COACH}'
+    from public.program_templates where id = '${COORY_TEN_K}'
+    returning id;
+  `);
+  await login(page);
+  const program = await startProgram(page, { template });
+  await expect
+    .poll(() =>
+      sql(`select draft_json->'fiches' from public.program_drafts where program_id = '${program}';`),
+    )
+    .toContain(`Avant chaque séance ${stamp}`);
+  expect(
+    sql(`select draft_json->'fiches'->'off' from public.program_drafts where program_id = '${program}';`),
+  ).toContain("reperes");
+  sql(`update public.programs set title = 'Fiches ${stamp}' where id = '${program}';`);
 });
