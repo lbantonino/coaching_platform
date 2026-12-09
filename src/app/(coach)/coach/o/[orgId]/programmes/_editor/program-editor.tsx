@@ -1417,6 +1417,12 @@ export function ProgramEditor({ meta }: { meta: EditorMeta }) {
             setSheet(null);
             revealWeek(index);
           }}
+          start={{
+            date: draft.startDate,
+            today: meta.today,
+            onChange: (startDate) =>
+              update((current) => (isDraft(current) ? { ...current, startDate } : current)),
+          }}
         />
       ) : null}
       {meta.athletes ? (

@@ -22,6 +22,7 @@ import {
   type Week,
 } from "@/domain/training/program-plan";
 import { groupPublishIssues, type PublishIssue } from "@/domain/training/program-publication";
+import { mondayLabel, publishMondays } from "@/domain/training/publish-start";
 import { periodsOverlap, programEnd } from "@/domain/training/program-status";
 
 // Fenêtres de l'éditeur de programme (D-157), faites avec les composants de l'app (les 5 écrans non
@@ -533,6 +534,7 @@ export function PublishSheet({
   error,
   onConfirm,
   onSee,
+  start,
 }: {
   open: boolean;
   onClose: () => void;
@@ -544,6 +546,9 @@ export function PublishSheet({
   error: string | null;
   onConfirm: () => void;
   onSee: (weekIndex: number) => void;
+  // « À partir du lundi … » (maquette v18, tranche 7) : le lundi de début, choisi en publiant. Les
+  // avertissements (chevauchement compris) suivent la date choisie.
+  start?: { date: string; today: string; onChange: (date: string) => void };
 }) {
   const blocking = issues.filter((issue) => issue.level === "blocking");
   // Un groupe par genre d'avertissement, dans l'ordre (bloquants d'abord) ; « Voir » mène au premier.
@@ -561,6 +566,24 @@ export function PublishSheet({
               Le PDF sera tiré de cette version.
             </p>
           </div>
+          {start ? (
+            <div className="flex items-center gap-3">
+              <span className="shrink-0 text-[15px] font-medium text-text">À partir du</span>
+              <SelectField
+                aria-label="Date de début"
+                value={start.date}
+                disabled={pending}
+                onChange={(event) => start.onChange(event.target.value)}
+                className="flex-1"
+              >
+                {publishMondays(start.date, start.today).map((monday) => (
+                  <option key={monday} value={monday}>
+                    {mondayLabel(monday, start.today)}
+                  </option>
+                ))}
+              </SelectField>
+            </div>
+          ) : null}
           <dl className="grid grid-cols-3 gap-2">
             {[
               { label: "Semaines", value: String(weeks) },
