@@ -1,7 +1,20 @@
 import { contentFromV2 } from "./blocks/from-v2";
 import { localId } from "./local-id";
-import type { AimDefaults, Phase, ProgramPlan, Week } from "./program-plan";
-import { copyPlacement, detachCoach, fillMoments } from "./scheduling";
+import {
+  weekName,
+  type AimDefaults,
+  type Phase,
+  type ProgramPlan,
+  type Week,
+} from "./program-plan";
+import {
+  copyPlacement,
+  dayHasRoom,
+  detachCoach,
+  fillMoments,
+  sessionDay,
+  suggestedMoment,
+} from "./scheduling";
 import {
   MAX_SESSIONS_PER_WEEK,
   type SessionBody,
@@ -93,6 +106,110 @@ export function duplicateWeekTo<T extends Plan>(plan: T, source: number, targets
         : week,
     ),
   };
+}
+
+// ---------------------------------------------------------------------------
+// Agenda des semaines (tranche 4, maquette v18)
+// ---------------------------------------------------------------------------
+export const MAX_WEEKS = 52;
+
+// Une semaine copiée dans une autre position : nouvelles clés, sans rendez-vous du coach, sans nom ni
+// « allégée » (la copie est une semaine ordinaire, comme dans la maquette).
+function copyWeek(week: Week, index: number, taken: Set<string>): Week {
+  return {
+    index,
+    light: false,
+    scheduling: week.scheduling,
+    sessions: week.sessions.map((session) =>
+      copySession(detachCoach(session, week.scheduling), taken),
+    ),
+  };
+}
+
+// « Dupliquer la semaine » : la copie arrive juste après, les suivantes reculent d'un cran, les phases
+// suivent (la phase de la semaine copiée s'allonge d'une semaine). 52 semaines : rien n'est ajouté.
+export function duplicateWeekAfter<T extends Plan>(
+  plan: T,
+  index: number,
+): { plan: T; index: number | null } {
+  const source = plan.weeks.find((week) => week.index === index);
+  if (!source || plan.weeks.length >= MAX_WEEKS) return { plan, index: null };
+  const copy = copyWeek(source, index + 1, sessionKeys(plan));
+  const weeks = plan.weeks.flatMap((week) =>
+    week.index === index
+      ? [week, copy]
+      : [week.index > index ? { ...week, index: week.index + 1 } : week],
+  );
+  const phases = plan.phases.map((phase) => ({
+    ...phase,
+    weekFrom: phase.weekFrom > index ? phase.weekFrom + 1 : phase.weekFrom,
+    weekTo: phase.weekTo >= index ? phase.weekTo + 1 : phase.weekTo,
+  }));
+  return { plan: { ...plan, weeks, phases }, index: index + 1 };
+}
+
+// « + Semaine » (maquette `addweek`) : la nouvelle semaine reprend les séances de la dernière.
+export function addWeekCopy<T extends Plan>(plan: T): T {
+  const last = plan.weeks[plan.weeks.length - 1];
+  if (!last || plan.weeks.length >= MAX_WEEKS) return plan;
+  return { ...plan, weeks: [...plan.weeks, copyWeek(last, last.index + 1, sessionKeys(plan))] };
+}
+
+// « Renommer la semaine » : un nom vide rend celui de sa phase.
+export function renameWeek<T extends Plan>(plan: T, index: number, name: string | null): T {
+  const clean = name?.trim().replace(/\s+/g, " ").slice(0, 40) ?? "";
+  return updateWeek(plan, index, (week) => {
+    const next: Week = { ...week };
+    delete next.name;
+    if (clean) next.name = clean;
+    return next;
+  });
+}
+
+// En-tête d'une semaine : « Semaine 3 · Développement » (son nom, sinon celui de sa phase).
+export function weekTitle(plan: Plan, week: Week): string {
+  const name = weekName(plan, week.index);
+  return name ? `Semaine ${week.index} · ${name}` : `Semaine ${week.index}`;
+}
+
+// « Copier dans les semaines suivantes » : une copie dans chaque semaine qui suit. Jours fixes : le
+// même jour, si ce jour et la semaine ont de la place ; dans l'ordre : à la fin. Une semaine sans place
+// est sautée ; `copied` dit combien de copies ont été faites.
+export function copyToFollowingWeeks<T extends Plan>(
+  plan: T,
+  weekIndex: number,
+  key: string,
+): { plan: T; copied: number } {
+  const found = findSession(plan, key);
+  if (!found || found.week.index !== weekIndex) return { plan, copied: 0 };
+  const day = found.week.scheduling === "fixed" ? sessionDay(found.session) : null;
+  const taken = sessionKeys(plan);
+  let copied = 0;
+  const weeks = plan.weeks.map((week) => {
+    if (week.index <= weekIndex || week.sessions.length >= MAX_SESSIONS_PER_WEEK) return week;
+    const base = detachCoach(found.session, week.scheduling);
+    if (week.scheduling === "fixed" && day) {
+      if (!dayHasRoom(week, day)) return week;
+      const copy = copySession(
+        {
+          ...base,
+          fixedDay: day,
+          fixedTime: undefined,
+          moment: suggestedMoment(week, day) ?? undefined,
+        },
+        taken,
+      );
+      copied += 1;
+      return fillMoments({ ...week, sessions: [...week.sessions, copy] });
+    }
+    const copy = copySession(
+      { ...base, fixedDay: undefined, fixedTime: undefined, moment: undefined },
+      taken,
+    );
+    copied += 1;
+    return { ...week, sessions: [...week.sessions, copy] };
+  });
+  return copied ? { plan: { ...plan, weeks }, copied } : { plan, copied: 0 };
 }
 
 // Une semaine pleine (14 séances, D-164) n'en reçoit plus : le brouillon serait refusé.
