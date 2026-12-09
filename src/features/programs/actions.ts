@@ -49,6 +49,8 @@ import {
   type StartProgramInput,
 } from "./schemas";
 import { learnWordSchema } from "./learned-word-schema";
+import { savedFicheInputSchema, type SavedFiche } from "./saved-fiches-schema";
+import { listSavedFiches } from "./saved-fiches";
 import { startAimDefaults } from "./template-use";
 import { getProgramTemplate, getSessionTemplate } from "./templates";
 
@@ -909,6 +911,54 @@ export async function learnWord(
   );
   if (error) return fail("FAILED", "Coory n'a pas pu retenir ce mot. Réessaie.");
   return { ok: true, key: parsed.data.key };
+}
+
+// « Mes fiches enregistrées » (tranche 6) : garder une fiche du PDF pour d'autres programmes, la relire
+// depuis la feuille « Fiches du PDF », l'oublier. Le programme garde sa propre copie dans son plan.
+export async function readSavedFiches(organizationId: string): Promise<SavedFiche[]> {
+  const { membership } = await requireOrgAccess(organizationId);
+  try {
+    return await listSavedFiches(membership.organizationId);
+  } catch {
+    return [];
+  }
+}
+
+export async function saveFiche(
+  organizationId: string,
+  input: unknown,
+): Promise<ActionResult<{ id: string }>> {
+  const { user, membership } = await requireOrgAccess(organizationId);
+  const parsed = savedFicheInputSchema.safeParse(input, fr);
+  if (!parsed.success) return invalid(parsed.error);
+  const supabase = await createClient();
+  const { data, error } = await supabase
+    .from("saved_fiches")
+    .insert({
+      organization_id: membership.organizationId,
+      title: parsed.data.title,
+      body: parsed.data.text,
+      created_by: user.id,
+    })
+    .select("id")
+    .single();
+  if (error || !data) return fail("FAILED", "La fiche n'a pas pu être gardée. Réessaie.");
+  return { ok: true, id: data.id };
+}
+
+export async function deleteSavedFiche(organizationId: string, id: string): Promise<ActionResult> {
+  const { membership } = await requireOrgAccess(organizationId);
+  if (!z.uuid().safeParse(id).success) return fail("NOT_FOUND", "Fiche introuvable.");
+  const supabase = await createClient();
+  const { data, error } = await supabase
+    .from("saved_fiches")
+    .delete()
+    .eq("organization_id", membership.organizationId)
+    .eq("id", id)
+    .select("id");
+  if (error) return fail("FAILED", "La fiche n'a pas pu être supprimée. Réessaie.");
+  if (!data || data.length === 0) return fail("NOT_FOUND", "Fiche introuvable.");
+  return { ok: true };
 }
 
 // « Dupliquer dans Mes modèles » (un modèle Coory, ou un des siens).
