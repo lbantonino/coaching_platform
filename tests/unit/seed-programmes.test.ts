@@ -4,7 +4,7 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 
 import { programDraftSchema, programPlanSchema } from "@/domain/training/program-plan";
-import { parseProgramSession } from "@/domain/training/program-session";
+import { readStoredSession } from "@/domain/training/blocks/from-v2";
 import { publishedSessionSchema, sessionBodySchema } from "@/domain/training/session-v2";
 
 // Les documents v2 du seed (partie <programmes-v2>, D-155) doivent rester valides pour l'application :
@@ -59,7 +59,7 @@ describe("seed : programmes au schéma v2", () => {
     for (const doc of documents.filter(isPublishedSession)) {
       expect(publishedSessionSchema.safeParse(doc).error).toBeUndefined();
       // Et les écrans savent l'afficher.
-      expect(parseProgramSession(doc)).not.toBeNull();
+      expect(readStoredSession(doc)).not.toBeNull();
     }
   });
   it("le bloc 2 d'Inès commence le lundi qui suit son bloc 1 (pas de chevauchement, C-8)", () => {

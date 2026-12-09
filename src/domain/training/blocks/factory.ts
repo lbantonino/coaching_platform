@@ -31,42 +31,6 @@ export type InsertKind =
   | "fortime"
   | "text";
 
-export const INSERTS: { kind: InsertKind; icon: string; label: string; description: string }[] = [
-  { kind: "step", icon: "plus", label: "Étape", description: "Course ou sport, durée ou distance" },
-  { kind: "warmup", icon: "flame", label: "Échauffement", description: "15 min en zone 1" },
-  { kind: "recovery", icon: "pause", label: "Récupération", description: "2 min" },
-  {
-    kind: "repeat",
-    icon: "repeat",
-    label: "Répétition",
-    description: "Un bloc répété ; on peut en mettre un dans un autre",
-  },
-  {
-    kind: "exercise",
-    icon: "dumbbell",
-    label: "Exercice",
-    description: "Séries, répétitions, charge, repos",
-  },
-  { kind: "superset", icon: "link-2", label: "Superset", description: "2 exercices enchaînés" },
-  { kind: "triset", icon: "link-2", label: "Triset", description: "3 exercices enchaînés" },
-  { kind: "circuit", icon: "rotate-cw", label: "Circuit", description: "Des tours d'exercices" },
-  { kind: "emom", icon: "timer", label: "EMOM", description: "Chaque minute, pendant…" },
-  { kind: "amrap", icon: "timer", label: "AMRAP", description: "Le plus de tours possible en…" },
-  { kind: "fortime", icon: "timer", label: "For time", description: "Le plus vite possible" },
-  { kind: "text", icon: "sticky-note", label: "Note", description: "Une consigne, un conseil" },
-];
-
-// L'interface ouvre d'abord le choix des exercices (2 pour un superset, 3 pour un triset).
-export const NEEDS_EXERCISES: ReadonlySet<InsertKind> = new Set<InsertKind>([
-  "exercise",
-  "superset",
-  "triset",
-  "circuit",
-  "emom",
-  "amrap",
-  "fortime",
-]);
-
 export type PickedExercise = { exerciseId?: string; name: string; timed?: boolean };
 export type InsertContext = { sport: Sport; sportName?: string; aims: AimDefaults };
 

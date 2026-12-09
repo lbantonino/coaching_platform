@@ -12,7 +12,6 @@ import {
 } from "@/domain/training/plan-edit";
 import { programDraftSchema, type Week } from "@/domain/training/program-plan";
 import { validateForPublish, type PublishContext } from "@/domain/training/program-publication";
-import { parseProgramSession } from "@/domain/training/program-session";
 import {
   defaultWeekIndex,
   firstFreeMonday,
@@ -81,6 +80,8 @@ describe("C1 : jusqu'à 14 séances par semaine dès la création", () => {
   });
 });
 
+// Depuis la tranche 7, une séance v2 publiée se lit en blocs (readStoredSession, le chemin des écrans
+// et des PDF) : plus aucune traduction dans la forme v1.
 describe("C2 : une séance v2 publiée n'est jamais écartée par les plafonds de la v1", () => {
   it("échauffement de 250 caractères", () => {
     const session = strengthSession(EXERCISE, {
@@ -99,7 +100,7 @@ describe("C2 : une séance v2 publiée n'est jamais écartée par les plafonds d
       },
     });
     expect(session.content.discipline === "strength" && session.content.warmup?.length).toBe(250);
-    expect(parseProgramSession(published(session))).not.toBeNull();
+    expect(readStoredSession(published(session))).not.toBeNull();
   });
   it("11 exercices avec une consigne (22 lignes dans une étape)", () => {
     const session = strengthSession(EXERCISE, {
@@ -115,9 +116,8 @@ describe("C2 : une séance v2 publiée n'est jamais écartée par les plafonds d
         })),
       },
     });
-    const display = parseProgramSession(published(session));
-    expect(display).not.toBeNull();
-    expect(display?.steps[0]?.lines).toHaveLength(22);
+    const read = readStoredSession(published(session));
+    expect(read?.content.items.filter((block) => block.t === "exercise")).toHaveLength(11);
   });
   it("course de 31 étapes", () => {
     const session = runningSession({
@@ -131,7 +131,8 @@ describe("C2 : une séance v2 publiée n'est jamais écartée par les plafonds d
         })),
       },
     });
-    expect(parseProgramSession(published(session))?.steps).toHaveLength(31);
+    const read = readStoredSession(published(session));
+    expect(read?.content.items.filter((block) => block.t === "step")).toHaveLength(31);
   });
   it("Hyrox : un bloc de 11 lignes en 3 tours", () => {
     const session = hyroxSession({
@@ -153,8 +154,11 @@ describe("C2 : une séance v2 publiée n'est jamais écartée par les plafonds d
         ],
       },
     });
-    const display = parseProgramSession(published(session));
-    expect(display?.steps[0]?.repeat?.lines).toHaveLength(11);
+    const group = readStoredSession(published(session))?.content.items.find(
+      (block) => block.t === "group",
+    );
+    expect(group?.t === "group" && group.times).toBe(3);
+    expect(group?.t === "group" && group.items).toHaveLength(11);
   });
 });
 

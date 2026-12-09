@@ -1,61 +1,16 @@
 import { describe, expect, it } from "vitest";
 
-import { parseProgramSession, upgradeV1Session } from "@/domain/training/program-session";
+import { upgradeV1Session } from "@/domain/training/program-session";
 import {
   formatClock,
   formatMeters,
   formatSeconds,
   sessionHeadline,
   sessionStats,
-  sessionSteps,
 } from "@/domain/training/session-view";
 
-import { hyroxSession, runningSession, strengthSession, v2 } from "./fixtures/program-v2";
+import { v2 } from "./fixtures/program-v2";
 import { hyrox, running, strength } from "./pdf-fixtures";
-
-const EXERCISE = "8a5f1c3e-3a4b-5c6d-8e9f-0a1b2c3d4e5f";
-
-// Séances publiées en v2 (avant la tranche 2, qui publie en blocs) : les valeurs du sportif y sont
-// figées comme le faisait l'ancienne publication (Women Open : sled push 102 kg ; FC max 192 : Z2
-// = 129-142 bpm). Elles restent en base et doivent rester lisibles.
-function frozenV2Hyrox() {
-  const session = hyroxSession();
-  if (session.content.discipline !== "hyrox") throw new Error("fixture");
-  return {
-    ...session,
-    schemaVersion: 2 as const,
-    content: {
-      ...session.content,
-      items: session.content.items.map((item) =>
-        item.kind === "block"
-          ? {
-              ...item,
-              lines: item.lines.map((line) =>
-                line.kind === "station" ? { ...line, loadKg: 102 } : line,
-              ),
-            }
-          : item,
-      ),
-    },
-  };
-}
-
-function frozenV2Running() {
-  const session = runningSession();
-  if (session.content.discipline !== "running") throw new Error("fixture");
-  return {
-    ...session,
-    schemaVersion: 2 as const,
-    content: {
-      ...session.content,
-      items: session.content.items.map((item) =>
-        item.kind === "step" && item.target?.kind === "hr"
-          ? { ...item, target: { ...item.target, bpmFrom: 129, bpmTo: 142 } }
-          : item,
-      ),
-    },
-  };
-}
 
 describe("formats d'affichage", () => {
   it("écrit les durées, temps cibles et distances comme les écrans", () => {
@@ -72,67 +27,7 @@ describe("formats d'affichage", () => {
   });
 });
 
-describe("sessionSteps (une info par ligne, format de la v1)", () => {
-  it("Running : étapes et « Répéter N fois », lignes lisibles par la page d'une séance", () => {
-    const steps = sessionSteps(runningSession());
-    expect(steps[0]).toMatchObject({
-      title: "Échauffement",
-      badge: "15 min",
-      lines: ["15 min @6:15 min/km"],
-    });
-    expect(steps[1]).toMatchObject({
-      title: "Répéter 5 fois",
-      badge: "5 × 2 min",
-      repeat: {
-        times: 5,
-        lines: ["Course rapide 2 min @5:00–5:10 min/km", "2 min de récupération (trot)"],
-      },
-    });
-    expect(steps[2]?.lines).toEqual(["10 min · Z2"]);
-  });
-  it("Musculation : échauffement, exercices sur une ligne chacun, superset répété", () => {
-    const steps = sessionSteps(strengthSession(EXERCISE));
-    expect(steps[0]).toEqual({ title: "Échauffement", lines: ["Mobilité hanches et épaules"] });
-    expect(steps[1]?.lines[0]).toBe("Back squat · 2 × 6 · 70 % · repos 2:30");
-    expect(steps[2]).toMatchObject({
-      title: "Superset",
-      badge: "3 tours",
-      lines: ["Repos 1:30 min en fin de tour"],
-      repeat: { times: 3, lines: ["Pompes · 12", "Tirage bûcheron unilatéral · 10 · 14 kg"] },
-    });
-  });
-  it("Hyrox : bloc en tours, station avec sa charge une fois figée", () => {
-    // Une ANCIENNE publication v2 (avant la tranche 2) : la charge officielle y était figée en kg.
-    const steps = sessionSteps(frozenV2Hyrox());
-    expect(steps[0]).toMatchObject({
-      title: "Circuit",
-      badge: "5 tours",
-      lines: ["Repos 1 min entre les tours"],
-      repeat: {
-        times: 5,
-        lines: ["Run 600 m @5:45 min/km", "Sled push 25 m · 102 kg", "Transition 30 s"],
-      },
-    });
-  });
-});
-
-describe("parseProgramSession (v1 et v2)", () => {
-  it("lit une séance v2 publiée dans la forme des écrans", () => {
-    // Une ANCIENNE publication v2 (avant la tranche 2), telle qu'enregistrée en base.
-    const display = parseProgramSession(JSON.parse(JSON.stringify(frozenV2Running())));
-    expect(display).toMatchObject({
-      title: "Endurance rapide",
-      discipline: "running",
-      sessionType: "Fractionné",
-      durationMinutes: 45,
-      coachTips: "Garde les 2 min de trot vraiment lentes.",
-    });
-    // FC max connue : la plage en bpm de la zone est figée à la publication.
-    expect(display?.steps[2]?.lines).toEqual(["10 min · Z2 · 129-142 bpm"]);
-  });
-  it("écarte une séance v2 mal formée", () => {
-    expect(parseProgramSession({ schemaVersion: 2, title: "Incomplète" })).toBeNull();
-  });
+describe("reprise d'une séance v1", () => {
   it("reprend une séance v1 sans perte (blocs texte) et la relit à l'identique", () => {
     const v1 = {
       title: "Circuit Hyrox",
@@ -163,12 +58,13 @@ describe("parseProgramSession (v1 et v2)", () => {
         time: "10:00",
       }),
     );
-    expect(upgraded.content.discipline).toBe("hyrox");
-    const published = { schemaVersion: 2, ...upgraded };
-    const display = parseProgramSession(JSON.parse(JSON.stringify(published)));
-    expect(display?.steps.map((step) => step.title)).toEqual(["Échauffement", "Circuit"]);
-    expect(display?.steps[1]?.repeat).toEqual(v1.steps[1]?.repeat);
-    expect(display?.withCoach).toEqual(v1.withCoach);
+    if (upgraded.content.discipline !== "hyrox") throw new Error("hyrox attendu");
+    const items = upgraded.content.items.map((item) =>
+      item.kind === "text" ? { title: item.title, repeat: item.repeat } : null,
+    );
+    expect(items.map((item) => item?.title)).toEqual(["Échauffement", "Circuit"]);
+    expect(items[1]?.repeat).toEqual(v1.steps[1]?.repeat);
+    expect(upgraded.withCoach?.coachSessionId).toBe(v1.withCoach.sessionId);
   });
 });
 
@@ -227,14 +123,6 @@ describe("séance de musculation reprise de la v1", () => {
     expect(upgraded.content.cooldown).toBe("5 min · Étirements doux");
     expect(upgraded.content.items).toHaveLength(1);
     expect(upgraded.content.items[0]).toMatchObject({ kind: "text", title: "Circuit" });
-    const display = parseProgramSession(
-      JSON.parse(JSON.stringify({ schemaVersion: 2, ...upgraded })),
-    );
-    expect(display?.steps.map((step) => step.title)).toEqual([
-      "Échauffement",
-      "Circuit",
-      "Retour au calme",
-    ]);
   });
 
   it("un bloc « Échauffement » au milieu de la séance reste un bloc (l'ordre ne change pas)", () => {

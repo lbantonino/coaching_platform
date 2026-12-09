@@ -1,8 +1,7 @@
 import { z } from "zod";
 
 import { DISCIPLINES } from "./discipline";
-import { publishedSessionSchema, type PublishedSession, type SessionDraft } from "./session-v2";
-import { sessionSteps } from "./session-view";
+import type { SessionDraft } from "./session-v2";
 
 // Contenu d'une séance de programme (D-46) : un objet STRUCTURÉ, pas un grand champ de texte libre
 // (CLAUDE.md). Il est figé dans la publication (publication_sessions.session_json) et relu ici à
@@ -45,32 +44,11 @@ export const programSessionSchema = z.object({
 export type ProgramSessionContent = z.infer<typeof programSessionSchema>;
 export type ProgramSessionStep = z.infer<typeof stepSchema>;
 
-// Tranche 2 (D-155, 09/11/2026) : les séances publiées depuis l'éditeur sont au schéma v2, STRUCTURÉ
-// (session-v2.ts). Les écrans lisent toujours cette forme v1 « à afficher » : une séance v2 y est
-// traduite en lignes (session-view.ts). Les publications v1 déjà figées ne sont jamais réécrites.
-export function sessionToDisplay(session: PublishedSession): ProgramSessionContent {
-  return {
-    title: session.title,
-    discipline: session.content.discipline,
-    sessionType: session.sessionType,
-    durationMinutes: session.durationMinutes,
-    ...(session.objective ? { objective: session.objective } : {}),
-    ...(session.coachTip ? { coachTips: session.coachTip } : {}),
-    steps: sessionSteps(session),
-    ...(session.withCoach ? { withCoach: { sessionId: session.withCoach.coachSessionId } } : {}),
-  };
-}
-
-// Contenu d'une séance publiée, v1 ou v2 ; null s'il est mal formé (écarté plutôt qu'affiché de travers).
-// Une séance v2 n'est validée QUE par son propre schéma (publishedSessionSchema) : sa traduction en
-// lignes n'est pas revalidée avec les plafonds de la v1 (30 étapes, 20 lignes de 200 caractères…),
-// sinon une séance publiée valide (échauffement de 250 caractères, 11 exercices, course de 31
-// étapes) disparaissait de la fiche et du PDF (revue MVP du 13/11, C2).
+// Contenu d'une séance v1 (publiée avant l'éditeur) ; null s'il est mal formé (écarté plutôt
+// qu'affiché de travers). Les séances v2 et v3 ont leurs propres schémas de lecture (session-v2.ts) ;
+// depuis la tranche 7, plus aucune n'est traduite dans cette forme v1 (program-upgrade.ts ne passe
+// ici que les séances sans numéro de schéma).
 export function parseProgramSession(value: unknown): ProgramSessionContent | null {
-  if (typeof value === "object" && value !== null && "schemaVersion" in value) {
-    const parsed = publishedSessionSchema.safeParse(value);
-    return parsed.success ? sessionToDisplay(parsed.data) : null;
-  }
   const parsed = programSessionSchema.safeParse(value);
   return parsed.success ? parsed.data : null;
 }

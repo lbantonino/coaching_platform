@@ -1,13 +1,12 @@
 import { describe, expect, it } from "vitest";
 
 import {
-  INSERTS,
   makeInsert,
-  NEEDS_EXERCISES,
   SPORT_CHOICES,
   sportStep,
   stationStep,
   type PickedExercise,
+  type InsertKind,
 } from "@/domain/training/blocks/factory";
 import { blockSchema, type Exercise, type Group, type Step } from "@/domain/training/blocks/schema";
 
@@ -24,28 +23,23 @@ const strengthCtx = {
 const squat: PickedExercise = { exerciseId: "8a5f1c3e-3a4b-5c6d-8e9f-0a1b2c3d4e5f", name: "Squat" };
 const fentes: PickedExercise = { name: "Fentes" };
 const gainage: PickedExercise = { name: "Gainage", timed: true };
+// Les douze blocs du menu « Ajouter ».
+const KINDS: InsertKind[] = [
+  "step",
+  "warmup",
+  "recovery",
+  "repeat",
+  "exercise",
+  "superset",
+  "triset",
+  "circuit",
+  "emom",
+  "amrap",
+  "fortime",
+  "text",
+];
 
 describe("les blocs à ajouter", () => {
-  it("douze choix, dans l'ordre de la maquette", () => {
-    expect(INSERTS.map((insert) => insert.label)).toEqual([
-      "Étape",
-      "Échauffement",
-      "Récupération",
-      "Répétition",
-      "Exercice",
-      "Superset",
-      "Triset",
-      "Circuit",
-      "EMOM",
-      "AMRAP",
-      "For time",
-      "Note",
-    ]);
-    expect([...NEEDS_EXERCISES].sort()).toEqual(
-      ["amrap", "circuit", "emom", "exercise", "fortime", "superset", "triset"].sort(),
-    );
-  });
-
   it("étape de course : 10 min à 5:45 /km ; en zones : Zone 2", () => {
     expect(makeInsert("step", runCtx)[0]).toMatchObject({
       t: "step",
@@ -153,7 +147,7 @@ describe("les blocs à ajouter", () => {
 
   it("chaque bloc fabriqué passe le schéma", () => {
     for (const ctx of [runCtx, hrCtx, bikeCtx, strengthCtx]) {
-      for (const { kind } of INSERTS) {
+      for (const kind of KINDS) {
         for (const block of makeInsert(kind, ctx, [squat, fentes, gainage], "Gainage 3 x 45 s")) {
           expect(blockSchema.safeParse(block).success, `${ctx.sport} ${kind}`).toBe(true);
         }

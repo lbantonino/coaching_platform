@@ -1,7 +1,7 @@
 import type { Discipline } from "../discipline";
 import type { ProgramPlan } from "../program-plan";
 import type { HyroxDivision } from "../session-ids";
-import type { AnySessionContent, SessionBody, SessionContent } from "../session-v2";
+import type { AnySessionContent, SessionBody } from "../session-v2";
 import { reid } from "./edit";
 import { blocksOfSession } from "./from-v2";
 import {
@@ -18,12 +18,6 @@ import {
 
 export function isBlocksContent(content: AnySessionContent): content is SessionContentV3 {
   return "format" in content && content.format === "blocks";
-}
-
-// Le contenu v2 d'une séance, ou null si elle est déjà en blocs : pour le code v2 qui reste jusqu'à
-// son remplacement (anciens éditeurs, assistant IA).
-export function v2Content(content: AnySessionContent): SessionContent | null {
-  return isBlocksContent(content) ? null : content;
 }
 
 // La discipline d'une séance, pour sa couleur, son libellé et la colonne `discipline` des modèles.
@@ -68,12 +62,6 @@ export function templateBlocks(
         : { ...block, sport: content.sport };
     });
   return { ...content, items: pin(items) };
-}
-
-// Ancienne forme (v2) seulement : pour les écrans pas encore passés aux blocs (tranche 2).
-export type V2Session<T extends SessionBody> = T & { content: SessionContent };
-export function v2Session<T extends SessionBody>(session: T): V2Session<T> | null {
-  return isBlocksContent(session.content) ? null : (session as V2Session<T>);
 }
 
 // --- En-tête de la séance (tranche 2) -----------------------------------------

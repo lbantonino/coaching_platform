@@ -1,13 +1,14 @@
 import type { ProgramDraft } from "@/domain/training/program-plan";
-import { v2Session, type V2Session } from "@/domain/training/blocks/session";
-import type { SessionBody, SessionDraft } from "@/domain/training/session-v2";
+import { isBlocksContent } from "@/domain/training/blocks/session";
+import type { SessionBody, SessionContent, SessionDraft } from "@/domain/training/session-v2";
 
 // Une séance à l'ancienne forme (v2) : le brouillon accepte aussi les blocs depuis la tranche 2.
+// (L'aide v2Session de l'application est partie à la tranche 7 : seuls les tests la gardent.)
+type V2Session<T extends SessionBody> = T & { content: SessionContent };
 export type V2Draft = V2Session<SessionDraft>;
 export function v2<T extends SessionBody>(session: T): V2Session<T> {
-  const found = v2Session(session);
-  if (!found) throw new Error("séance v2 attendue");
-  return found;
+  if (isBlocksContent(session.content)) throw new Error("séance v2 attendue");
+  return session as V2Session<T>;
 }
 
 // Données de test des programmes v2 (D-155), inventées, dans l'esprit des maquettes.

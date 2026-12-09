@@ -2,7 +2,6 @@
 // Les modèles eux-mêmes sont dans modeles.ts ; le test tests/unit/modeles-coory.test.ts les valide
 // avec les schémas de l'app et réécrit leur partie de supabase/content/modeles_coory.sql.
 import { paceRangeFromVma } from "@/domain/training/aims";
-import { withEstimatedDuration } from "@/domain/training/session-duration";
 import type {
   RunRepeat,
   RunStep,
@@ -12,6 +11,8 @@ import type {
   StrengthExercise,
   StrengthSet,
 } from "@/domain/training/session-v2";
+
+import { withEstimatedDurationV2 } from "./duree-v2";
 
 type StrengthSuperset = Extract<StrengthContent["items"][number], { kind: "superset" }>;
 
@@ -212,7 +213,7 @@ export type SessionText = {
 };
 
 export function session(key: string, text: SessionText, content: SessionContent): SessionDraft {
-  return withEstimatedDuration({
+  return withEstimatedDurationV2({
     title: text.title,
     sessionType: text.sessionType,
     durationMinutes: 30,

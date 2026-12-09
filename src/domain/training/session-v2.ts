@@ -41,7 +41,6 @@ export const textBlockSchema = z.object({
 // Running (04) : étapes et blocs « Répéter N fois ».
 // ---------------------------------------------------------------------------
 export const RUN_ROLES = ["warmup", "run", "recovery", "rest", "cooldown"] as const;
-export type RunRole = (typeof RUN_ROLES)[number];
 
 // Plage d'allure : « from » est la plus rapide (le plus petit nombre de secondes), comme les repères.
 export const paceTargetSchema = z
@@ -265,7 +264,6 @@ export const HYROX_BLOCK_FORMATS = [
   "intervals",
   "simulation",
 ] as const;
-export type HyroxBlockFormat = (typeof HYROX_BLOCK_FORMATS)[number];
 
 export const hyroxBlockSchema = z.object({
   id: itemIdSchema,
@@ -389,34 +387,15 @@ export type PublishedSessionV3 = z.infer<typeof publishedSessionV3Schema>;
 export type TextBlock = z.infer<typeof textBlockSchema>;
 export type RunStep = z.infer<typeof runStepSchema>;
 export type RunRepeat = z.infer<typeof runRepeatSchema>;
-export type RunMeasure = z.infer<typeof runMeasureSchema>;
-export type RunningContent = z.infer<typeof runningContentSchema>;
-export type StrengthSet = z.infer<typeof strengthSetSchema>;
 export type StrengthExercise = z.infer<typeof strengthExerciseSchema>;
-
-// Exercice tenu (D-166) : ses séries se comptent en secondes.
-export const isTimedExercise = (exercise: StrengthExercise) =>
-  exercise.sets.some((set) => set.seconds !== undefined);
-
-// Le volume d'une série : « 8 », « 8-10 » ; tenue : « 30 s », « 30-45 s » (séparateur au choix).
-export function setAmountText(set: StrengthSet, dash = "-"): string {
-  if (set.seconds !== undefined) {
-    return set.secondsMax !== undefined && set.secondsMax !== set.seconds
-      ? `${set.seconds}${dash}${set.secondsMax} s`
-      : `${set.seconds} s`;
-  }
-  const reps = set.repsMin ?? 0;
-  return set.repsMax !== undefined && set.repsMax !== reps
-    ? `${reps}${dash}${set.repsMax}`
-    : `${reps}`;
-}
+// Lus par les scripts des modèles Coory (scripts/modeles-coory).
+export type StrengthSet = z.infer<typeof strengthSetSchema>;
 export type StrengthContent = z.infer<typeof strengthContentSchema>;
+
 export type HyroxLine = z.infer<typeof hyroxLineSchema>;
 export type HyroxBlock = z.infer<typeof hyroxBlockSchema>;
-export type HyroxContent = z.infer<typeof hyroxContentSchema>;
 export type SessionContent = z.infer<typeof sessionContentSchema>;
 export type AnySessionContent = z.infer<typeof anySessionContentSchema>;
-export type SessionDiscipline = SessionContent["discipline"];
 export type SessionBody = z.infer<typeof sessionBodySchema>;
 export type SessionDraft = z.infer<typeof sessionDraftSchema>;
 export type PublishedSession = z.infer<typeof publishedSessionSchema>;
