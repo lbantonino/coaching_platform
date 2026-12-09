@@ -4,9 +4,19 @@ import path from "node:path";
 import { v2, type V2Draft } from "./fixtures/program-v2";
 import { describe, expect, it } from "vitest";
 
-import { programDraftSchema, programPlanSchema } from "@/domain/training/program-plan";
+import { isBlocksContent } from "@/domain/training/blocks/session";
+import {
+  programDraftSchema,
+  programPlanSchema,
+  type ProgramPlan,
+} from "@/domain/training/program-plan";
 import { resizePlan } from "@/domain/training/program-upgrade";
-import type { RunStep, SessionDraft } from "@/domain/training/session-v2";
+import {
+  sessionBodySchema,
+  type RunStep,
+  type SessionBody,
+  type SessionDraft,
+} from "@/domain/training/session-v2";
 
 import {
   GENERATED_TEMPLATES,
@@ -14,6 +24,7 @@ import {
   SECTION_START,
   generatedSection,
 } from "../../scripts/modeles-coory/modeles";
+import { handWrittenInBlocks } from "../../scripts/modeles-coory/vers-blocs";
 
 // Les 7 modèles Coory générés (D-177, liste validée par Antonino le 14/11/2026). Ce test les valide
 // avec les règles de l'app, et vérifie que leur partie de supabase/content/modeles_coory.sql est à
@@ -145,6 +156,29 @@ describe("modèles Coory générés", () => {
     expect(step?.target).toMatchObject({ fromSecPerKm: 291, toSecPerKm: 291 });
   });
 
+  it("tous les modèles Coory de modeles_coory.sql sont en blocs, valides pour l'app", () => {
+    // Tranche 5 : chaque séance (des programmes et des modèles de séance) est écrite en blocs.
+    const rows = readFileSync(sqlPath, "utf8")
+      .split("\n")
+      .flatMap((line) => {
+        const json = /'(\{.*\})'(::jsonb)?, null\),?$/.exec(line)?.[1];
+        return json ? [JSON.parse(json.replaceAll("''", "'")) as Record<string, unknown>] : [];
+      });
+    expect(rows).toHaveLength(14);
+    for (const row of rows) {
+      const program = "weeks" in row;
+      const parsed = program ? programPlanSchema.safeParse(row) : sessionBodySchema.safeParse(row);
+      expect(parsed.error, String(row.title)).toBeUndefined();
+      const list = program
+        ? (row as unknown as ProgramPlan).weeks.flatMap((week) => week.sessions)
+        : [row as unknown as SessionBody];
+      for (const session of list)
+        expect(isBlocksContent(session.content), `${String(row.title)} · ${session.title}`).toBe(
+          true,
+        );
+    }
+  });
+
   it("leur partie de modeles_coory.sql est à jour (sinon : npm run content:modeles)", () => {
     const sql = readFileSync(sqlPath, "utf8");
     const start = sql.indexOf(SECTION_START);
@@ -155,7 +189,8 @@ describe("modèles Coory générés", () => {
         start >= 0 && end > start
           ? sql.slice(0, start) + expected + sql.slice(end + SECTION_END.length)
           : `${sql.trimEnd()}\n\n${expected}\n`;
-      writeFileSync(sqlPath, next);
+      // Les modèles écrits à la main passent en blocs eux aussi (tranche 5 ; sans effet ensuite).
+      writeFileSync(sqlPath, handWrittenInBlocks(next, SECTION_START));
       return;
     }
     expect(start, "partie générée absente de modeles_coory.sql").toBeGreaterThanOrEqual(0);

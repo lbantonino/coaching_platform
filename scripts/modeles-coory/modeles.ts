@@ -24,6 +24,7 @@ import {
   warmup,
   zone,
 } from "./briques";
+import { planInBlocks } from "./vers-blocs";
 
 export type CooryTemplate = { id: string; plan: ProgramPlan };
 
@@ -805,7 +806,7 @@ const sqlText = (value: string) => `'${value.replace(/'/g, "''")}'`;
 export function generatedSection(templates: CooryTemplate[] = GENERATED_TEMPLATES): string {
   const rows = templates.map(
     ({ id, plan: p }) =>
-      `  ('${id}', null, 'coory', ${sqlText(p.title)}, '${p.discipline}', ${p.weeks.length}, ${p.sessionsPerWeek}, ${sqlText(JSON.stringify(p))}::jsonb, null)`,
+      `  ('${id}', null, 'coory', ${sqlText(p.title)}, '${p.discipline}', ${p.weeks.length}, ${p.sessionsPerWeek}, ${sqlText(JSON.stringify(planInBlocks(p)))}::jsonb, null)`,
   );
   return [
     SECTION_START,
