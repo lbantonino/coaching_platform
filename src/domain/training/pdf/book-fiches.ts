@@ -254,7 +254,8 @@ function weekCharge(exercise: Exercise, maxes: Record<string, number>): string {
   if (!set || set.pct === undefined) return "–";
   const max = exercise.exerciseId ? maxes[exercise.exerciseId] : undefined;
   const kg = set.kg ?? (max ? kgFromPercent(max, set.pct) : undefined);
-  return `${nf(set.pct)} %${kg !== undefined ? ` · ${nf(kg)} kg` : ""}`;
+  // Espaces insécables : la cellule se coupe au « · », jamais entre un nombre et son unité.
+  return `${nf(set.pct)}${NBSP}%${kg !== undefined ? ` · ${nf(kg)}${NBSP}kg` : ""}`;
 }
 
 const sameExercise = (a: Exercise, b: Exercise) =>
@@ -316,8 +317,8 @@ function forceFiche(
       text: `Charges semaine par semaine${source.athleteName ? "" : " (en % du max)"}`,
     });
     if (format === "a4") {
-      // Une colonne par semaine ; au-delà de 12 semaines, le tableau se coupe en morceaux égaux
-      // (relecture finale de la tranche 6, I4 : 16 semaines = 2 × 8, illisible en un seul).
+      // Une colonne par semaine ; au-delà de 8 semaines, le tableau se coupe en morceaux égaux
+      // (relecture finale de la tranche 6, I4 : 16 semaines en un seul tableau étaient illisibles).
       for (const part of evenChunks(perWeek, A4_WEEKS_PER_TABLE)) {
         blocks.push({
           kind: "table",
@@ -345,8 +346,9 @@ function forceFiche(
   };
 }
 
-// Au plus 12 semaines par tableau A4 des charges ; les morceaux ont la même taille (13 -> 7 + 6).
-const A4_WEEKS_PER_TABLE = 12;
+// Au plus 8 semaines par tableau A4 des charges (lisible même en demi-largeur, quand la fiche est à
+// côté d'une autre) ; les morceaux ont la même taille (12 -> 6 + 6, 9 -> 5 + 4).
+const A4_WEEKS_PER_TABLE = 8;
 function evenChunks<T>(items: readonly T[], max: number): T[][] {
   const count = Math.max(1, Math.ceil(items.length / max));
   const size = Math.ceil(items.length / count);

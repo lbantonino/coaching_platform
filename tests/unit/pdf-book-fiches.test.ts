@@ -113,7 +113,8 @@ describe("fiches du livre (téléphone)", () => {
     expect(charges?.head).toEqual(["Semaine", "Squat", "Développé couché"]);
     expect(charges?.rows).toHaveLength(8);
     expect(charges?.rows[3]?.[0]?.text).toBe("S4 (allégée)");
-    expect(charges?.rows[1]?.[1]?.text).toBe("62,5 % · 53 kg");
+    // Le nombre et son unité ne se séparent pas : en demi-largeur A4, la cellule se coupe au « · ».
+    expect(charges?.rows[1]?.[1]?.text).toBe(`62,5${NB}% · 53${NB}kg`);
   });
 
   it("sans sportif : les charges restent en % du max", () => {
@@ -123,7 +124,7 @@ describe("fiches du livre (téléphone)", () => {
       kind: "kicker",
       text: "Charges semaine par semaine (en % du max)",
     });
-    expect(tables(fiche)[1]?.rows[0]?.[1]?.text).toBe("60 %");
+    expect(tables(fiche)[1]?.rows[0]?.[1]?.text).toBe(`60${NB}%`);
   });
 
   it("Hyrox : stations, volumes et charges officiels, catégorie par défaut", () => {
@@ -290,13 +291,24 @@ describe("fiches A4", () => {
     expect(charges.rows.map((row) => row[0]?.text)).toEqual(["Squat", "Développé couché"]);
   });
 
-  // Relecture finale de la tranche 6 (I4) : au-delà de 12 semaines, une colonne par semaine devient
-  // illisible sur A4 ; le tableau se coupe en morceaux égaux de 12 semaines au plus.
-  it("charges en A4 sur 16 semaines : deux tableaux de 8 semaines", () => {
-    const sixteen = Array.from({ length: 16 }, (_, i) =>
+  // Relecture finale de la tranche 6 (I4) : au-delà de 8 semaines, une colonne par semaine devient
+  // illisible sur A4 (la fiche peut être en demi-largeur) ; le tableau se coupe en morceaux égaux.
+  const weeksOfForce = (count: number) =>
+    Array.from({ length: count }, (_, i) =>
       week(i + 1, [on(force(`w${i}-b`, 60 + i * 2.5), "wed")]),
     );
-    const pdf = pdfBook(book({ weeks: sixteen, reperes }), "a4");
+  it("charges en A4 sur 12 semaines : deux tableaux de 6 semaines", () => {
+    const pdf = pdfBook(book({ weeks: weeksOfForce(12), reperes }), "a4");
+    const fiche = fichesOf(pdf.pages).find((item) => item.kind === "force")!;
+    expect(
+      tables(fiche)
+        .slice(1)
+        .map((table) => table.head.length - 1),
+    ).toEqual([6, 6]);
+  });
+
+  it("charges en A4 sur 16 semaines : deux tableaux de 8 semaines", () => {
+    const pdf = pdfBook(book({ weeks: weeksOfForce(16), reperes }), "a4");
     const fiche = fichesOf(pdf.pages).find((item) => item.kind === "force")!;
     const charges = tables(fiche).slice(1);
     expect(charges.map((table) => table.head)).toEqual([
