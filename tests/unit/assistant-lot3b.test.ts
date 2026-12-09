@@ -1,6 +1,9 @@
 import { v2 } from "./fixtures/program-v2";
 import { describe, expect, it } from "vitest";
 
+import { blocksOfSession } from "@/domain/training/blocks/from-v2";
+import { toBlocksSession } from "@/domain/training/blocks/session";
+
 import {
   programDraftSchema,
   programPlanSchema,
@@ -62,7 +65,10 @@ describe("voir_brouillon : lecture d'un programme", () => {
   it("le détail de 1 ou 2 semaines : le contenu complet de leurs séances", () => {
     const detail = weekDetail(hybrid, [2, 3]);
     expect(detail.map((week) => week.semaine)).toEqual([2, 3]);
-    expect(detail[0]?.seances[1]?.content).toEqual(hybrid.weeks[1]?.sessions[1]?.content);
+    // Tranche 7 : en blocs (une séance v2 est convertie), objectif et conseil compris.
+    expect(detail[0]?.seances[1]?.content).toEqual(
+      toBlocksSession(hybrid.weeks[1]!.sessions[1]!).content,
+    );
   });
 
   it("jamais plus de 2 semaines détaillées à la fois", () => {
@@ -98,10 +104,15 @@ describe("moteur des opérations (même logique que l'éditeur)", () => {
       content: { ...force.content, items },
     };
     const result = run([{ op: "modifier_seance", cle: force.key, seance }]);
+    // Tranche 7 : la séance réécrite entre en blocs ; sa durée est recalculée sur les blocs.
     expect(result.lines).toEqual([
+      expect.stringMatching(/^Semaine 1 · Force · Full body A : durée \d+ → \d+ min$/),
       "Semaine 1 · Force · Full body A : Back squat → Presse à cuisses",
     ]);
-    expect(result.plan.weeks[0]!.sessions[1]!.content).toEqual(seance.content);
+    // Une carte v2 garde l'objectif et le conseil qu'elle ne réécrit pas (ils passent en blocs texte).
+    expect(result.plan.weeks[0]!.sessions[1]!.content).toEqual(
+      blocksOfSession({ ...force, ...seance }),
+    );
     expect(result.plan.weeks[0]!.sessions[0]).toEqual(draft.weeks[0]!.sessions[0]);
     expect(programDraftSchema.safeParse(result.plan).success).toBe(true);
   });
@@ -762,7 +773,7 @@ describe("relecture n°2 : « modifier une séance » dit ce qui change vraiment
 
     expect(result.lines).toEqual([
       expect.stringMatching(/^Semaine 1 · Force · Full body A : durée \d+ → \d+ min$/),
-      "Semaine 1 · Force · Full body A : Back squat : 3 × 6-8 · repos 2:30 → 1 × 1-8 · 200 kg · repos 2:30",
+      "Semaine 1 · Force · Full body A : Back squat : 3 séries · 6-8 reps · Repos 2 min 30 / série → 1 série · 1-8 reps · 200 kg · Repos 2 min 30 / série",
     ]);
   });
 
@@ -777,7 +788,11 @@ describe("relecture n°2 : « modifier une séance » dit ce qui change vraiment
     expect(renamed.lines).toContain(
       "Semaine 1 · Force · Full body A : titre « Force · Full body A » → « Full body lourd »",
     );
+    // Tranche 7 : le conseil est un bloc texte, la carte montre sa nouvelle ligne.
     expect(renamed.lines).toContain("Semaine 1 · Force · Full body A : conseil du coach réécrit");
+    expect(renamed.lines).not.toContain(
+      "Semaine 1 · Force · Full body A : autres réglages modifiés",
+    );
     const items = content.items.map((item, i) =>
       i === 0 && item.kind === "exercise"
         ? { ...item, exerciseId: "e9844c81-7922-5862-b902-f3daa687154f" }
@@ -786,7 +801,7 @@ describe("relecture n°2 : « modifier une séance » dit ce qui change vraiment
     const hidden = run([
       { op: "modifier_seance", cle: force.key, seance: body({ content: { ...content, items } }) },
     ]);
-    expect(hidden.lines).toEqual(["Semaine 1 · Force · Full body A : autres réglages modifiés"]);
+    expect(hidden.lines).toContain("Semaine 1 · Force · Full body A : autres réglages modifiés");
   });
 });
 

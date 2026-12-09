@@ -1,7 +1,12 @@
-import { detailLines } from "@/domain/training/blocks/cards";
-import { asBlocksContent } from "@/domain/training/blocks/from-v2";
-import { isBlocksContent, sessionDiscipline, v2Content } from "@/domain/training/blocks/session";
-import { partsText } from "@/domain/training/blocks/text";
+import { detailLines, ENVELOPE } from "@/domain/training/blocks/cards";
+import type { SessionContentV3 } from "@/domain/training/blocks/schema";
+import { blocksOfSession } from "@/domain/training/blocks/from-v2";
+import {
+  isBlocksContent,
+  sessionDiscipline,
+  toBlocksSession,
+} from "@/domain/training/blocks/session";
+import { partsText, type LinePart } from "@/domain/training/blocks/text";
 import { z } from "zod";
 
 import {
@@ -59,11 +64,12 @@ import {
   type SessionDraft,
   type Weekday,
 } from "@/domain/training/session-v2";
-import { sessionHeadline, sessionSteps } from "@/domain/training/session-view";
+import { sessionHeadline } from "@/domain/training/session-view";
 import { mondayOf } from "@/features/programs/template-use";
 
 import { appPaces } from "./paces";
 import { dayInWords } from "./rules";
+import { asAssistantSession } from "./session-contract";
 
 // Assistant IA, lot 3b (D-182, règle d'Antonino du 14/11/2026 : l'assistant fait TOUT ce que le coach
 // fait à la main) : lire un programme ou un modèle, puis le modifier par les MÊMES fonctions que
@@ -123,13 +129,13 @@ export function weekDetail(plan: AnyPlan, weeks: number[]) {
     .filter((week) => weeks.includes(week.index))
     .map((week) => ({
       semaine: week.index,
-      seances: week.sessions.map((session) => ({
+      // Tranche 7 : toujours en blocs (une séance v2 est convertie, objectif et conseil compris, en
+      // blocs texte) : Claude repart de ce contenu pour la réécrire.
+      seances: week.sessions.map(toBlocksSession).map((session) => ({
         cle: session.key,
         title: session.title,
         sessionType: session.sessionType,
         durationMinutes: session.durationMinutes,
-        ...(session.objective ? { objective: session.objective } : {}),
-        ...(session.coachTip ? { coachTip: session.coachTip } : {}),
         ...(session.fixedDay ? { jour: session.fixedDay } : {}),
         content: session.content,
       })),
@@ -263,31 +269,29 @@ const DAY_WORDS: Record<Weekday, string> = {
 const AIM_WORDS = { pace: "allure", hr: "zones de FC", kg: "kg", pct: "% du max" } as const;
 
 // « Modifier une séance » : Claude réécrit la séance ENTIÈRE ; la carte dit chaque différence, avec
-// les lignes que montrent la page d'une séance et les PDF (sessionSteps : exercice et son volume,
-// étape de course et sa cible), pour que rien ne change sans se voir (relecture n°2).
+// les lignes de détail que montrent les cartes et le PDF, pour que rien ne change sans se voir
+// (relecture n°2). Tranche 7 : avant et après se lisent en blocs (une séance v2 est convertie,
+// objectif et conseil en blocs texte), donc une réécriture à l'identique ne montre aucune différence.
 // Les allures écrites comme dans l'app (« 400 m · 5:00 /km », 16/11), jamais « @5:00 min/km ».
-function viewLines(session: Pick<SessionBody, "content">): string[] {
-  const content = v2Content(session.content);
-  // Une séance déjà en blocs (tranche 2) : ses lignes de détail, comme le PDF.
-  if (!content) {
-    return detailLines(asBlocksContent(session.content))
-      .flatMap((line) =>
-        line.kind === "line"
-          ? [partsText(line.parts)]
-          : [
-              line.kind === "repeat" ? `Répéter ×${line.times}` : line.label,
-              ...line.lines.map((inner) => partsText(inner.parts)),
-            ],
-      )
-      .map(appPaces);
-  }
-  return sessionSteps({ content })
-    .flatMap((step) =>
-      step.repeat
-        ? [`${step.title} : ${step.repeat.lines.join(" + ")}`, ...step.lines]
-        : step.lines,
+function viewLines(session: Pick<SessionBody, "content" | "objective" | "coachTip">): string[] {
+  return detailLines(blocksOfSession(session))
+    .flatMap((line) =>
+      line.kind === "line"
+        ? [cardText(line.parts)]
+        : [
+            line.kind === "repeat" ? `Répéter ×${line.times}` : line.label,
+            ...line.lines.map((inner) => cardText(inner.parts)),
+          ],
     )
     .map(appPaces);
+}
+
+// « Back squat · Échauffement : 1 série · … » : le nom (en gras sur la carte) séparé du reste, pour
+// que la carte dise « Back squat → Presse à cuisses » quand seul l'exercice change.
+function cardText(parts: LinePart[]): string {
+  const [first, ...rest] = parts;
+  const tail = partsText(rest).trim();
+  return first?.tone === "strong" && tail ? `${first.text.trim()} · ${tail}` : partsText(parts);
 }
 
 // Deux lignes « Nom · volume » : seulement ce qui change (« Back squat → Presse à cuisses »,
@@ -304,14 +308,16 @@ function pairLine(was: string, now: string): string {
   return `${was} → ${now}`;
 }
 
-const textChange = (label: string, was?: string, now?: string) =>
-  (was ?? "") === (now ?? "")
-    ? null
-    : now
-      ? `${label} ${was ? "réécrit" : "ajouté"}`
-      : `${label} retiré`;
-
 const MAX_CHANGE_LINES = 6;
+
+const envelopeText = (content: SessionContentV3, id: string): string | null => {
+  const block = content.items.find((item) => item.t === "text" && item.id === id);
+  return block?.t === "text" ? [block.title ?? "", ...block.lines].join("\n") : null;
+};
+const withoutEnvelope = (content: SessionContentV3): SessionContentV3 => ({
+  ...content,
+  items: content.items.filter((item) => !(item.t === "text" && ENVELOPE.has(item.id))),
+});
 
 function changeLines(before: SessionDraft, after: SessionDraft): string[] {
   const out: string[] = [];
@@ -322,10 +328,19 @@ function changeLines(before: SessionDraft, after: SessionDraft): string[] {
   if (before.durationMinutes !== after.durationMinutes) {
     out.push(`durée ${before.durationMinutes} → ${after.durationMinutes} min`);
   }
-  const objective = textChange("objectif", before.objective, after.objective);
-  if (objective) out.push(objective);
-  const tip = textChange("conseil du coach", before.coachTip, after.coachTip);
-  if (tip) out.push(tip);
+  // L'objectif et le conseil : des blocs texte « objective » et « tip », que les lignes de détail ne
+  // montrent pas (les cartes les affichent à part).
+  const blocksBefore = blocksOfSession(before);
+  const blocksAfter = blocksOfSession(after);
+  for (const [id, label] of [
+    ["objective", "objectif"],
+    ["tip", "conseil du coach"],
+  ] as const) {
+    const was = envelopeText(blocksBefore, id);
+    const now = envelopeText(blocksAfter, id);
+    if (was !== now)
+      out.push(`${label} ${now === null ? "retiré" : was === null ? "ajouté" : "réécrit"}`);
+  }
   const was = viewLines(before);
   const now = viewLines(after);
   const removed = was.filter((line) => !now.includes(line));
@@ -336,7 +351,12 @@ function changeLines(before: SessionDraft, after: SessionDraft): string[] {
   added.slice(pairs).forEach((line) => out.push(`ajouté : ${line}`));
   // Un réglage qu'aucune ligne ne montre (exercice de la Bibliothèque relié, détail d'une série) :
   // signalé quand même, jamais « inchangée » à tort.
-  if (out.length === 0 && JSON.stringify(before.content) !== JSON.stringify(after.content)) {
+  // Tranche 7 : même quand la durée change aussi (recalculée sur les blocs).
+  if (
+    removed.length === 0 &&
+    added.length === 0 &&
+    JSON.stringify(withoutEnvelope(blocksBefore)) !== JSON.stringify(withoutEnvelope(blocksAfter))
+  ) {
     out.push("autres réglages modifiés");
   }
   if (out.length === 0) out.push("inchangée");
@@ -407,12 +427,17 @@ export function applyProgramEdits<T extends AnyPlan>(
       case "modifier_seance": {
         const found = find(edit.cle);
         if (!found) return noSession(edit.cle);
-        // Tranche 2 : l'assistant n'écrit pas encore les blocs (tranche 7) ; l'éditeur s'en charge.
-        if (isBlocksContent(found.session.content)) {
-          return fail("Cette séance est au nouveau format en blocs : modifie-la dans l'éditeur.");
-        }
         const label = labelOf(found.week.index);
-        const next: SessionDraft = { ...found.session, ...placedBody(edit.seance, found.session) };
+        // Tranche 7 : la séance entre en blocs. Écrite en blocs, elle porte son objectif et son conseil
+        // (blocs texte lus avec voir_brouillon) : l'ancienne enveloppe ne compte plus. Écrite en v2
+        // (carte préparée avant), elle garde l'objectif et le conseil qu'elle ne réécrit pas, comme avant.
+        const kept: SessionDraft = { ...found.session };
+        if (isBlocksContent(edit.seance.content)) {
+          delete kept.objective;
+          delete kept.coachTip;
+        }
+        const converted = asAssistantSession({ ...kept, ...edit.seance });
+        const next: SessionDraft = { ...converted, ...placedBody(converted, found.session) };
         current = replaceSession(current, next);
         for (const change of changeLines(found.session, next)) {
           lines.push(`Semaine ${label} · ${found.session.title} : ${change}`);
@@ -430,7 +455,7 @@ export function applyProgramEdits<T extends AnyPlan>(
             `La semaine ${edit.semaine} est « dans l'ordre » : passe-la d'abord en jours fixes (organisation_semaine), comme dans l'éditeur.`,
           );
         }
-        const body = placedBody(edit.seance);
+        const body = placedBody(asAssistantSession(edit.seance));
         const added = addSession(current, at, body);
         if (!added.key) return fail(`La semaine ${edit.semaine} est pleine (14 séances).`);
         let day: Weekday | undefined;
@@ -869,7 +894,7 @@ export function describeProgramEdits(plan: AnyPlan, edits: ProgramEdit[]): strin
 const SESSION_FORMAT = {
   type: "object",
   description:
-    "La séance COMPLÈTE, au format exact d'une séance de creer_programme (sans ref, fixedDay, fixedTime ni moment) : pour modifier, repars de son contenu lu avec voir_brouillon (semaines) et change seulement ce qui est demandé.",
+    "La séance COMPLÈTE, au format en blocs d'une séance de creer_programme (sans ref, fixedDay, fixedTime ni moment) : pour modifier, repars de son contenu en blocs lu avec voir_brouillon (semaines) et change seulement ce qui est demandé.",
 };
 export const programEditsToolSchema = (() => {
   const json = z.toJSONSchema(programEditSchema.array().min(1).max(MAX_PROGRAM_EDITS), {

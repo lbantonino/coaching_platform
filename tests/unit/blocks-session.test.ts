@@ -132,18 +132,21 @@ describe("l'assistant et une séance en blocs (tranche 2)", () => {
     ),
   };
 
-  it("modifier une séance en blocs est refusé : l'éditeur s'en charge", () => {
+  // Tranche 7 : l'assistant écrit les blocs ; une séance v2 d'une carte en attente entre en blocs.
+  it("modifier une séance en blocs est accepté, et la séance reste en blocs", () => {
+    const bodyOfRun: Omit<SessionDraft, "key"> = { ...runningSession() };
+    delete (bodyOfRun as Partial<SessionDraft>).key;
     const result = applyProgramEdits(plan, [
       {
         op: "modifier_seance",
         cle: "w1-run",
-        seance: { ...runningSession(), title: "Autre titre" },
+        seance: { ...bodyOfRun, title: "Autre titre" },
       },
     ]);
-    expect(result).toEqual({
-      ok: false,
-      error: "Cette séance est au nouveau format en blocs : modifie-la dans l'éditeur.",
-    });
+    if (!result.ok) throw new Error(result.error);
+    const saved = result.plan.weeks[0]!.sessions[0]!;
+    expect(saved.title).toBe("Autre titre");
+    expect(isBlocksContent(saved.content)).toBe(true);
   });
 
   it("la carte décrit des blocs ligne par ligne (séance v2 réécrite en blocs)", () => {
@@ -152,7 +155,10 @@ describe("l'assistant et une séance en blocs (tranche 2)", () => {
       { op: "modifier_seance", cle: "w2-run", seance: { ...body, title: "Endurance" } },
     ]);
     if (!result.ok) throw new Error(result.error);
-    expect(result.lines.join("\n")).toContain("→ 15 min à 6:15 /km");
+    // Tranche 7 : avant (v2) et après (blocs) se lisent en blocs : seul le titre change.
+    expect(result.lines).toEqual([
+      "Semaine 2 · Endurance rapide : titre « Endurance rapide » → « Endurance »",
+    ]);
   });
 });
 
