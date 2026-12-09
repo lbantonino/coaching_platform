@@ -8,7 +8,6 @@ import { book, easyRun, force, intervals, on, week } from "./pdf-book-fixtures";
 
 // Le livre du PDF (tranche 6, maquette v18) : sommaire, une page par semaine, jours et séances.
 
-const NB = " ";
 
 describe("bookSession", () => {
   it("étiquette de la discipline, titre et total « ≈ 70 min · 11,8 km »", () => {
