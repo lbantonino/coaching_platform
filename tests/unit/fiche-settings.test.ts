@@ -63,6 +63,21 @@ describe("interrupteurs des fiches", () => {
 });
 
 describe("publicationReperes", () => {
+  // Relecture finale de la tranche 6 (I1) : la catégorie Hyrox et le sexe qui ont servi aux charges
+  // des cartes sont figés avec les repères, pour la fiche Hyrox du PDF.
+  it("fige la catégorie Hyrox et le sexe utilisés pour les charges", () => {
+    const reperes = publicationReperes(
+      {
+        hrMax: null,
+        maxByExercise: new Map(),
+        hyroxDivision: "men_open",
+        sex: "male",
+      },
+      new Map(),
+    );
+    expect(reperes).toMatchObject({ hyroxDivision: "men_open", sex: "male" });
+  });
+
   it("garde VMA, FTP, FC max et les max reliés, triés par nom", () => {
     const squat = "11111111-1111-4111-8111-111111111111";
     const bench = "22222222-2222-4222-8222-222222222222";

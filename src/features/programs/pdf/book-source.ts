@@ -60,7 +60,7 @@ export async function draftBookInput(
         athleteName: athlete?.displayName ?? null,
         version: null,
         startDate: draft.startDate,
-        hyroxDivision: draft.goal?.hyroxDivision ?? null,
+        hyroxDivision: context.hyroxDivision,
       },
       publication,
       reperes,

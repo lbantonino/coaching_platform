@@ -354,13 +354,12 @@ function hyroxFiche(source: FicheContentSource): Pick<BookFiche, "lead" | "block
         session.content.hyroxDivision &&
         written(session.content),
     );
-  const division: HyroxDivision =
-    forced?.content.hyroxDivision ?? source.hyroxDivision ?? "women_open";
-  const origin = forced
-    ? `, fixée dans ${quoted(forced.title)}`
-    : source.hyroxDivision
-      ? ""
-      : " (par défaut)";
+  // La catégorie figée avec les repères est celle des charges des cartes (relecture finale de la
+  // tranche 6, I1) ; une version plus ancienne n'a que celle de l'objectif.
+  const known = source.reperes?.hyroxDivision ?? source.hyroxDivision;
+  const division: HyroxDivision = forced?.content.hyroxDivision ?? known ?? "women_open";
+  const sex = source.reperes?.sex ?? null;
+  const origin = forced ? `, fixée dans ${quoted(forced.title)}` : known ? "" : " (par défaut)";
   const rows = HYROX_STATIONS.map((station): FicheCell[] => {
     const rule = HYROX_STATION_RULES[station];
     const sled = station === "sled_push" || station === "sled_pull";
@@ -369,7 +368,7 @@ function hyroxFiche(source: FicheContentSource): Pick<BookFiche, "lead" | "block
       : sled && rule.meters
         ? `${SLED_LENGTHS} × ${formatDistance(rule.meters / SLED_LENGTHS)}`
         : formatDistance(rule.meters ?? 0);
-    const kg = officialLoadKg(station, division, null);
+    const kg = officialLoadKg(station, division, sex);
     const load =
       kg === null ? "–" : station === "farmers_carry" ? `2 × ${nf(kg)} kg` : `${nf(kg)} kg`;
     return [{ text: hyroxStationLabels[station], strong: true }, { text: volume }, { text: load }];

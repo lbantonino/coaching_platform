@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import type { AimContext } from "../program-publication";
+import { HYROX_DIVISIONS } from "../session-ids";
 
 // Les fiches du PDF (tranche 6, maquette v18) : les fiches automatiques (une par séance de
 // musculation différente, Hyrox, Repères) s'allument ou se coupent ; le coach ajoute les siennes en
@@ -83,6 +84,10 @@ export const publishedReperesSchema = z.object({
   maxes: z
     .array(z.object({ exerciseId: z.string(), name: z.string(), kg: z.number().positive() }))
     .max(200),
+  // La catégorie Hyrox et le sexe qui ont servi aux charges des cartes (objectif du programme, sinon
+  // catégorie du sportif) : la fiche Hyrox les reprend. Absents d'une version plus ancienne.
+  hyroxDivision: z.enum(HYROX_DIVISIONS).optional().catch(undefined),
+  sex: z.enum(["female", "male", "unspecified"]).optional().catch(undefined),
 });
 
 export type PublishedReperes = z.infer<typeof publishedReperesSchema>;
@@ -102,5 +107,7 @@ export function publicationReperes(
     ftpWatts: ctx.ftpWatts ?? null,
     hrMax: ctx.hrMax,
     maxes,
+    ...(ctx.hyroxDivision ? { hyroxDivision: ctx.hyroxDivision } : {}),
+    ...(ctx.sex ? { sex: ctx.sex } : {}),
   };
 }

@@ -152,6 +152,24 @@ describe("fiches du livre (téléphone)", () => {
     expect(tables(fiche)[0]!.rows[1]?.[2]?.text).toBe("202 kg");
   });
 
+  // Relecture finale de la tranche 6 (I1) : la fiche lit la catégorie et le sexe figés avec les
+  // repères, ceux qui ont servi aux charges des cartes (objectif, sinon catégorie du sportif).
+  it("Hyrox : la catégorie figée du sportif, celle des cartes", () => {
+    const frozen = { ...reperes, hyroxDivision: "men_open" as const, sex: "male" as const };
+    const pdf = pdfBook(book({ weeks: eight(), reperes: frozen }), "phone");
+    const fiche = fichesOf(pdf.pages).find((item) => item.kind === "hyrox")!;
+    expect(fiche.lead).toBe("Stations dans l'ordre de la course · catégorie Open Hommes");
+    expect(tables(fiche)[0]!.rows[1]?.[2]?.text).toBe("152 kg");
+  });
+
+  it("Hyrox : en Relais, les charges suivent le sexe du sportif", () => {
+    const frozen = { ...reperes, hyroxDivision: "relay" as const, sex: "female" as const };
+    const pdf = pdfBook(book({ weeks: eight(), reperes: frozen }), "phone");
+    const fiche = fichesOf(pdf.pages).find((item) => item.kind === "hyrox")!;
+    expect(fiche.lead).toBe("Stations dans l'ordre de la course · catégorie Relais");
+    expect(tables(fiche)[0]!.rows[1]?.[2]?.text).toBe("102 kg");
+  });
+
   it("Repères : allures, watts et charges", () => {
     const pdf = pdfBook(book({ weeks: eight(), reperes }), "phone");
     const fiche = fichesOf(pdf.pages).find((item) => item.kind === "reperes")!;

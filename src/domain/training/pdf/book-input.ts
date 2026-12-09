@@ -108,7 +108,7 @@ export function previewBookInput(
       athleteName,
       version: null,
       startDate: dated ? plan.startDate : null,
-      hyroxDivision: draft.goal?.hyroxDivision ?? null,
+      hyroxDivision: ctx.hyroxDivision,
     },
     buildPublication(draft, ctx),
     null,
