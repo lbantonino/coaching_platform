@@ -1,3 +1,5 @@
+import { spawnSync } from "node:child_process";
+
 import { expect, test, type Page } from "@playwright/test";
 
 import { draftSaved, menuEntry, openProgramSession, startProgram } from "./helpers";
@@ -218,4 +220,47 @@ test("« Personnaliser » un modèle Coory : la copie s'ouvre et s'écrit, l'ori
   ).toBeVisible();
   await expect(writer(page)).toHaveCount(0);
   await expect(page.getByText(name)).toHaveCount(0);
+});
+
+// Relecture finale du lot 1 (M5, regradé) : « Personnaliser » depuis la page d'un modèle de séance
+// Coory ouvrait la copie par-dessus l'original, dont la copie renvoyait à l'original (la boucle du
+// point 5 du 10/12). La copie prend sa place : son retour mène à la liste.
+test("10/12 : après « Personnaliser » un modèle de séance Coory, le retour mène à la liste", async ({
+  page,
+}) => {
+  await login(page);
+  await page.goto(`/coach/o/${ORG}/programmes?onglet=modeles-seance&source=coory`);
+  // Un clic avant l'hydratation de la liste se perd : il est refait tant que le modèle ne s'ouvre pas.
+  const card = page
+    .getByRole("article", { name: "Sortie longue" })
+    .filter({ visible: true })
+    .getByRole("button", { name: "Sortie longue" });
+  await expect(async () => {
+    await card.click({ timeout: 2_000 });
+    await expect(page).toHaveURL(new RegExp(`/modeles/${LONG_RUN}$`), { timeout: 2_000 });
+  }).toPass();
+  await page.getByRole("button", { name: "Personnaliser" }).filter({ visible: true }).click();
+  await expect(page).toHaveURL(/\/modeles\/[0-9a-f-]{36}$/);
+  await expect(page).not.toHaveURL(new RegExp(LONG_RUN));
+  const copy = new URL(page.url()).pathname.split("/").pop() ?? "";
+  try {
+    // Le retour : chemin de l'en-tête sur ordinateur, barre du haut sur téléphone.
+    await page
+      .locator("a, button")
+      .filter({ has: page.locator(".lucide-arrow-left") })
+      .filter({ visible: true })
+      .first()
+      .click();
+    await expect(page).toHaveURL(/\/programmes\?onglet=modeles-seance/);
+  } finally {
+    // La copie porte le titre du modèle Coory : rangée aussitôt, pour ne pas doubler « Sortie longue ».
+    spawnSync(
+      "docker",
+      ["exec", "-i", "supabase_db_coaching-platform", "psql", "-U", "postgres", "-tA", "-q"],
+      {
+        input: `update public.session_templates set archived_at = now() where id = '${copy}';`,
+        encoding: "utf8",
+      },
+    );
+  }
 });

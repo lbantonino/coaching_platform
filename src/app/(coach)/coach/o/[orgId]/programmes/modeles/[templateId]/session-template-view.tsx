@@ -4,6 +4,7 @@ import { Copy, Lock } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useTransition } from "react";
 
+import { markReplace } from "@/components/layout/back-link";
 import { SessionDetail } from "@/components/programs/session-detail";
 import { useToast } from "@/components/ui/toast";
 import type { SessionBody } from "@/domain/training/session-v2";
@@ -34,7 +35,11 @@ export function SessionTemplateView({
       const result = await duplicateTemplate(organizationId, "session", templateId);
       if (!result.ok) return toast(result.message);
       toast(`« ${title} » copiée dans tes modèles : modifie-la à ta façon.`);
-      router.push(`${base}/modeles/${result.templateId}`);
+      // La copie prend la place du modèle Coory (relecture finale du lot 1) : son retour mène à la
+      // liste, pas à l'original.
+      const href = `${base}/modeles/${result.templateId}`;
+      markReplace(href);
+      router.replace(href);
     });
 
   return (

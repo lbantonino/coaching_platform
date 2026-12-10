@@ -82,7 +82,12 @@ export function NavigationMemory() {
       if (current && current.split("?")[0] !== pathname) {
         const replaced = sessionStorage.getItem(REPLACE) === pathname;
         sessionStorage.removeItem(REPLACE);
-        const moved = arrive(readStack(), { left: current, arrived: next, replaced });
+        const moved = arrive(readStack(), {
+          left: current,
+          arrived: next,
+          replaced,
+          popped: poppedTo === pathname,
+        });
         sessionStorage.setItem(STACK, JSON.stringify(moved.stack));
         // Une copie qui remplace l'original garde sa place dans l'historique : FORWARD ne change pas.
         if (!(replaced && moved.adjacent)) {
@@ -131,6 +136,7 @@ function previousPage() {
       left: current,
       arrived: here(),
       replaced: sessionStorage.getItem(REPLACE) === path,
+      popped: poppedTo === path,
     }).stack;
   }
   const target = backTarget(stack, here());

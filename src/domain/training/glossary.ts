@@ -95,8 +95,12 @@ export const GLOSSARY: GlossaryEntry[] = [
     term: "Tempo",
     meaning:
       "La vitesse du mouvement, en secondes : descente, pause en bas, montée, pause en haut.",
-    // « Tempo 3-1-1-0 » ; pas l'« allure tempo » de la course.
-    pattern: new RegExp("(?<![\\p{L}\\p{N}])tempo\\s?\\d", "iu"),
+    // « Tempo 3-1-1-0 », « tempo 3110 » : 3 ou 4 chiffres (ou X), comme la saisie de l'éditeur ; jamais
+    // l'« allure tempo » de la course (« Tempo 20 min », « tempo 3 × 10 min », « Tempo 100 m »).
+    pattern: new RegExp(
+      "(?<![\\p{L}\\p{N}])tempo\\s?\\d[-\\s]?[\\dx][-\\s]?[\\dx](?:[-\\s]?[\\dx])?(?![\\p{L}\\p{N}])(?!\\s?(?:m|km|min|s|sec)(?![\\p{L}]))",
+      "iu",
+    ),
   },
   {
     term: "SDT",

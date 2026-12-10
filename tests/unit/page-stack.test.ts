@@ -52,6 +52,24 @@ describe("arrive", () => {
     expect(stack).toEqual([]);
   });
 
+  it("geste de retour vers une page absente de la pile : rien n'est empilé (relecture finale, I1)", () => {
+    // Programmes → Départ → « Commencer » (brouillon P) → geste de retour sur le Départ.
+    const programmes = "/programmes";
+    const depart = "/programmes/nouveau";
+    const onP = walk([programmes, depart, "/programmes/p"]);
+    expect(onP).toEqual([programmes]);
+    const back = arrive(onP, {
+      left: "/programmes/p",
+      arrived: depart,
+      replaced: false,
+      popped: true,
+    });
+    expect(back).toEqual({ stack: [programmes], adjacent: false });
+    // « Commencer » à nouveau : la flèche du nouveau brouillon mène à Programmes, pas à P.
+    const onP2 = arrive(back.stack, { left: depart, arrived: "/programmes/p2", replaced: false });
+    expect(backTarget(onP2.stack, "/programmes/p2")).toBe(programmes);
+  });
+
   it("n'empile jamais une page de création", () => {
     expect(arrive([], { left: "/programmes/nouveau", arrived: "/p", replaced: false })).toEqual({
       stack: [],

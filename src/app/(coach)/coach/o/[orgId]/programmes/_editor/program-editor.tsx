@@ -1404,7 +1404,10 @@ export function ProgramEditor({ meta }: { meta: EditorMeta }) {
           error={publishError}
           onConfirm={publish}
           onSee={(index) => {
-            closePublish();
+            // « Voir » mène au problème que la date choisie a pu créer (chevauchement, rendez-vous du
+            // coach hors de sa semaine) : la date reste celle choisie (relecture finale du lot 1).
+            startBeforePublish.current = null;
+            setSheet(null);
             revealWeek(index);
           }}
           start={{

@@ -29,6 +29,12 @@ describe("glossaryFor", () => {
     ).toEqual(["/500 m", "FTP", "W", "RPE", "% max", "Tempo"]);
   });
 
+  it("« Tempo » : la cadence d'un exercice, jamais l'allure tempo de la course (relecture, I2)", () => {
+    expect(terms(["Tempo 20 min", "Footing tempo 3 × 10 min", "Tempo 100 m"])).toEqual([]);
+    expect(terms(["Squat 4 × 8 · Tempo 3-1-1-0"])).toEqual(["Tempo"]);
+    expect(terms(["tempo 3110"])).toEqual(["Tempo"]);
+  });
+
   it("« % FC max » est la fréquence cardiaque, pas une charge", () => {
     expect(terms(["à 70–80 % FC max"])).toEqual(["FC"]);
   });
