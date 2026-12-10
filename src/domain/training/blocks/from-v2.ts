@@ -25,6 +25,7 @@ import {
   type TextBlock3,
 } from "./schema";
 import { formatDuration } from "./text";
+import { appPaces } from "../pace-text";
 
 // Lecture des séances v1 et v2 au format en blocs (v3), sans perte : chaque nombre et chaque texte
 // de la séance d'origine se retrouve dans les blocs (tests/unit/blocks-no-loss.test.ts). Rien n'est
@@ -98,20 +99,20 @@ const textOf = (id: string, title: string, line: string): TextBlock3 => ({
 // --- Blocs texte ------------------------------------------------------------
 // « Fractionné » + « 6 × 1000 m » -> « Fractionné · 6 × 1000 m » ; les lignes répétées vont dans
 // un groupe Répéter, les autres lignes à sa suite.
+// Les allures s'écrivent « 5:15 /km », jamais « @5:15 min/km » (règle du 16/11, capture du 10/12).
 function textBlock(block: TextBlock): Block[] {
   const title = block.badge ? `${block.title} · ${block.badge}` : block.title;
-  if (!block.repeat) return [{ id: block.id, t: "text", title, lines: block.lines }];
+  const lines = block.lines.map(appPaces);
+  if (!block.repeat) return [{ id: block.id, t: "text", title, lines }];
   const group: Group = {
     id: block.id,
     t: "group",
     format: "repeat",
     times: block.repeat.times,
     title,
-    items: [{ id: `${block.id}-r`, t: "text", lines: block.repeat.lines }],
+    items: [{ id: `${block.id}-r`, t: "text", lines: block.repeat.lines.map(appPaces) }],
   };
-  return block.lines.length > 0
-    ? [group, { id: `${block.id}-n`, t: "text", lines: block.lines }]
-    : [group];
+  return lines.length > 0 ? [group, { id: `${block.id}-n`, t: "text", lines }] : [group];
 }
 
 // --- Hyrox ------------------------------------------------------------------

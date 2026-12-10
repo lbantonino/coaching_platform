@@ -555,7 +555,8 @@ describe("blocs texte", () => {
         format: "repeat",
         times: 6,
         title: "Fractionné · 6 × 1000 m",
-        items: [{ id: "t1-r", t: "text", lines: ["1000 m @4:10 min/km"] }],
+        // Les allures réécrites à la règle du 16/11 (capture du 10/12).
+        items: [{ id: "t1-r", t: "text", lines: ["1000 m · 4:10 /km"] }],
       },
       { id: "t1-n", t: "text", lines: ["Récup 2 min"] },
     ]);

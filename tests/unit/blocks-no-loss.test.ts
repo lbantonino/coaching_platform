@@ -6,6 +6,7 @@ import { describe, expect, it } from "vitest";
 import { GENERATED_TEMPLATES } from "../../scripts/modeles-coory/modeles";
 import { blocksOfSession, readStoredSession } from "@/domain/training/blocks/from-v2";
 import { blocksContentSchema, type SessionContentV3 } from "@/domain/training/blocks/schema";
+import { appPaces } from "@/domain/training/pace-text";
 import type { SessionBody } from "@/domain/training/session-v2";
 
 import { hyroxSession, runningSession, strengthSession } from "./fixtures/program-v2";
@@ -76,8 +77,11 @@ function missing(raw: Record<string, unknown>, content: SessionContentV3): strin
     if (at === -1) lost.push(`nombre ${number}`);
     else pool.splice(at, 1);
   }
+  // Une allure ancienne (« @6:15 min/km ») se garde réécrite à la règle du 16/11 (« 6:15 /km »).
   for (const text of before.texts) {
-    if (!after.texts.some((candidate) => candidate.includes(text))) lost.push(`texte « ${text} »`);
+    const kept = (candidate: string) =>
+      candidate.includes(text) || candidate.includes(appPaces(text));
+    if (!after.texts.some(kept)) lost.push(`texte « ${text} »`);
   }
   return lost;
 }

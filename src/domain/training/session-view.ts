@@ -63,13 +63,13 @@ export const formatKg = (kg: number) => `${String(kg).replace(".", ",")} kg`;
 
 export const ergLabels = { skierg: "SkiErg", rowing: "Rameur", bike: "Bike" } as const;
 
-// « Run 600 m @5:45 min/km », « Sled push 25 m · 102 kg », « Farmers carry 200 m · 2 × 16 kg »,
-// « SkiErg 1 km @2:10 min/500 m », « Transition 30 s ».
+// « Run 600 m · 5:45 /km », « Sled push 25 m · 102 kg », « Farmers carry 200 m · 2 × 16 kg »,
+// « SkiErg 1 km · 2:10 /500 m », « Transition 30 s » (allures : règle du 16/11).
 export function hyroxLine(line: HyroxLine): string {
   const target = (seconds?: number) => (seconds ? ` · ${formatClock(seconds)}` : "");
   switch (line.kind) {
     case "run":
-      return `Run ${formatMeters(line.meters)}${line.paceSecPerKm ? ` @${formatPace(line.paceSecPerKm)} min/km` : ""}${target(line.targetSec)}`;
+      return `Run ${formatMeters(line.meters)}${line.paceSecPerKm ? ` · ${formatPace(line.paceSecPerKm)} /km` : ""}${target(line.targetSec)}`;
     case "station": {
       const amount =
         line.meters !== undefined
@@ -83,7 +83,7 @@ export function hyroxLine(line: HyroxLine): string {
             ? ` · 2 × ${formatKg(line.loadKg)}`
             : ` · ${formatKg(line.loadKg)}`
           : "";
-      const pace = line.pacePer500m ? ` @${formatPace(line.pacePer500m)} min/500 m` : "";
+      const pace = line.pacePer500m ? ` · ${formatPace(line.pacePer500m)} /500 m` : "";
       return `${hyroxStationLabels[line.station]}${amount}${load}${pace}${target(line.targetSec)}`;
     }
     case "erg": {
@@ -93,7 +93,7 @@ export function hyroxLine(line: HyroxLine): string {
           : line.seconds !== undefined
             ? ` ${formatSeconds(line.seconds)}`
             : "";
-      const pace = line.pacePer500m ? ` @${formatPace(line.pacePer500m)} min/500 m` : "";
+      const pace = line.pacePer500m ? ` · ${formatPace(line.pacePer500m)} /500 m` : "";
       return `${ergLabels[line.machine]}${amount}${pace}${target(line.targetSec)}`;
     }
     case "transition":
