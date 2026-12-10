@@ -24,7 +24,7 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useMemo, useState, useTransition } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from "react";
 
 import { BackGuardProvider, BackLink, markReplace } from "@/components/layout/back-link";
 import { MobileBarTitle, MobileBarTool } from "@/components/layout/mobile-bar";
@@ -520,6 +520,17 @@ export function ProgramEditor({ meta }: { meta: EditorMeta }) {
   const nextVersion = (meta.publication?.number ?? 0) + 1;
   const sessionCount = plan.weeks.reduce((total, item) => total + item.sessions.length, 0);
 
+  // Q1 du 10/12 : « Annuler » dans « Publier » ne change rien. La date d'avant le premier changement
+  // dans la fenêtre, remise à la fermeture sans publication (null : rien à remettre).
+  const startBeforePublish = useRef<string | null>(null);
+  const closePublish = () => {
+    const before = startBeforePublish.current;
+    startBeforePublish.current = null;
+    if (before)
+      update((current) => (isDraft(current) ? { ...current, startDate: before } : current));
+    setSheet(null);
+  };
+
   const publish = () => {
     if (target.kind !== "program") return;
     setPublishError(null);
@@ -536,6 +547,7 @@ export function ProgramEditor({ meta }: { meta: EditorMeta }) {
         return setSheet("publish-athlete");
       }
       if (!result.ok) return setPublishError(result.issues?.[0] ?? result.message);
+      startBeforePublish.current = null;
       setSheet(null);
       toast(`Programme publié (version ${result.number}).`, {
         action: meta.athleteHref
@@ -1410,7 +1422,7 @@ export function ProgramEditor({ meta }: { meta: EditorMeta }) {
       {draft ? (
         <PublishSheet
           open={sheet === "publish"}
-          onClose={() => setSheet(null)}
+          onClose={closePublish}
           version={nextVersion}
           weeks={plan.weeks.length}
           sessions={sessionCount}
@@ -1419,14 +1431,16 @@ export function ProgramEditor({ meta }: { meta: EditorMeta }) {
           error={publishError}
           onConfirm={publish}
           onSee={(index) => {
-            setSheet(null);
+            closePublish();
             revealWeek(index);
           }}
           start={{
             date: draft.startDate,
             today: meta.today,
-            onChange: (startDate) =>
-              update((current) => (isDraft(current) ? { ...current, startDate } : current)),
+            onChange: (startDate) => {
+              startBeforePublish.current ??= draft.startDate;
+              update((current) => (isDraft(current) ? { ...current, startDate } : current));
+            },
           }}
         />
       ) : null}

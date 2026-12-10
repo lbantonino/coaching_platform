@@ -91,3 +91,39 @@ test("Publier : le lundi choisi dans la fenêtre devient le début du programme"
     sql(`delete from public.athlete_profiles where id = '${athleteId}';`);
   }
 });
+
+// Q1 du 10/12 : « Annuler » ne change rien. Un autre lundi choisi dans la fenêtre, puis « Annuler » :
+// le brouillon garde la date d'avant.
+test("Publier : « Annuler » remet la date de début d'avant", async ({ page }, testInfo) => {
+  const suffix = `${testInfo.project.name}-${Date.now()}-annuler`;
+  const { athleteId, programId } = draftWithAthlete(suffix);
+  try {
+    await login(page);
+    await page.goto(`/coach/o/${ORG}/programmes/${programId}`);
+    await expect(page.getByRole("region", { name: "Semaine 1", exact: true })).toBeVisible();
+    const open = () =>
+      page.getByRole("button", { name: "Publier" }).filter({ visible: true }).first().click();
+    await open();
+    const sheet = page.getByRole("dialog", { name: /^Publier le programme/ });
+    const start = sheet.getByRole("combobox", { name: "Date de début" });
+    await expect(start).toHaveValue("2027-01-18");
+    const second = await start.locator("option").nth(1).getAttribute("value");
+    await start.selectOption(second ?? "");
+    await expect(start).toHaveValue(second ?? "");
+    await sheet.getByRole("button", { name: "Annuler" }).click();
+    await expect(sheet).toBeHidden();
+
+    await open();
+    await expect(start).toHaveValue("2027-01-18");
+    await sheet.getByRole("button", { name: "Annuler" }).click();
+    await expect
+      .poll(() =>
+        sql(
+          `select draft_json->>'startDate' from public.program_drafts where program_id = '${programId}';`,
+        ),
+      )
+      .toBe("2027-01-18");
+  } finally {
+    sql(`delete from public.athlete_profiles where id = '${athleteId}';`);
+  }
+});
