@@ -1,6 +1,6 @@
 "use client";
 
-import { Minus, Plus } from "lucide-react";
+import { ChevronRight, Minus, Plus } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 
@@ -8,8 +8,12 @@ import { useToast } from "@/components/ui/toast";
 import { startProgram } from "@/features/programs/actions";
 import type { StartOption } from "@/features/programs/start";
 
-// Départ (tranche 5, maquette v18, startHtml) : un seul écran, tout facultatif. « Partir de » (page
-// blanche, un modèle de programme ou un ancien programme du sportif), l'organisation de la semaine,
+import { ofName, originOf, StartPicker } from "./start-picker";
+
+// Départ (tranche 5, maquette v18, startHtml) : un seul écran, tout facultatif. « Partir de » : deux
+// cases depuis le 10/12 (point 9), « Page blanche » et « Un modèle de programme » ; la seconde ouvre
+// la fenêtre des modèles (les miens, ceux de Coory, les anciens programmes du sportif), puis montre
+// le choix et rouvre la fenêtre pour en changer. Ensuite l'organisation de la semaine,
 // le nombre de séances par semaine et de semaines ; « Commencer » crée le brouillon (ou le modèle de
 // programme) et ouvre l'éditeur. Le sportif se choisit à la fin, au moment de publier.
 
@@ -44,9 +48,12 @@ export function StartForm({
   const [weeks, setWeeks] = useState(initial.weeksCount);
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
+  const [picking, setPicking] = useState(false);
+  const picked = options.find((item) => item.id === choice) ?? null;
 
   // Choisir un modèle (ou un ancien programme) reprend son rythme et son organisation (maquette).
   const choose = (id: string) => {
+    setPicking(false);
     setChoice(id);
     const option = options.find((item) => item.id === id);
     if (!option) return;
@@ -129,23 +136,40 @@ export function StartForm({
               Tu écris toutes les séances toi-même
             </span>
           </button>
-          {options.map((option) => (
-            <button
-              key={option.id}
-              type="button"
-              aria-pressed={choice === option.id}
-              onClick={() => choose(option.id)}
-              className={choiceClass}
-            >
-              <span className="text-[12px] leading-[1.3] font-semibold text-accent-text">
-                {option.origin}
+          <button
+            type="button"
+            aria-pressed={picked !== null}
+            aria-haspopup="dialog"
+            onClick={() => setPicking(true)}
+            className={`${choiceClass} relative pr-11 lg:col-span-2`}
+          >
+            <strong className="text-[14.5px] leading-[1.35] font-bold text-text">
+              Un modèle de programme
+            </strong>
+            {picked ? (
+              <>
+                <span className="text-[12px] leading-[1.3] font-semibold text-accent-text">
+                  {originOf(picked, athlete?.firstName ?? null)}
+                </span>
+                <span className="text-[14.5px] leading-[1.35] font-semibold [overflow-wrap:anywhere] text-text">
+                  {picked.title}
+                </span>
+                <span className="text-[12.5px] leading-[1.4] text-muted">{picked.detail}</span>
+              </>
+            ) : (
+              <span className="text-[12.5px] leading-[1.4] text-muted">
+                {athlete
+                  ? `Un de tes modèles, un modèle Coory ou un ancien programme ${ofName(athlete.firstName)}`
+                  : "Un de tes modèles ou un modèle Coory"}
               </span>
-              <strong className="text-[14.5px] leading-[1.35] font-bold text-text">
-                {option.title}
-              </strong>
-              <span className="text-[12.5px] leading-[1.4] text-muted">{option.detail}</span>
-            </button>
-          ))}
+            )}
+            <ChevronRight
+              aria-hidden
+              size={18}
+              strokeWidth={2}
+              className="absolute top-1/2 right-4 -translate-y-1/2 text-faint"
+            />
+          </button>
         </div>
       </section>
 
@@ -254,6 +278,14 @@ export function StartForm({
           Commencer
         </button>
       </div>
+      <StartPicker
+        open={picking}
+        onClose={() => setPicking(false)}
+        options={options}
+        athleteFirstName={athlete?.firstName ?? null}
+        chosen={choice}
+        onChoose={choose}
+      />
     </div>
   );
 }

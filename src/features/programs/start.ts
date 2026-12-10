@@ -12,6 +12,8 @@ import { listTemplates } from "./templates";
 
 export type StartOption = {
   kind: "template" | "copy";
+  // D'où vient le choix : le menu de la fenêtre des modèles (10/12, point 9) le filtre.
+  from: "mine" | "coory" | "copy";
   id: string;
   title: string;
   // Petite ligne au-dessus du titre : « Modèle Coory », « Mon modèle », « Son programme ».
@@ -35,6 +37,7 @@ export async function loadStartTemplates(organizationId: string): Promise<StartO
   const cards = await listTemplates(organizationId, { kind: "program" });
   const options = cards.map((card): StartOption => ({
     kind: "template",
+    from: card.source === "coory" ? "coory" : "mine",
     id: card.id,
     title: card.title,
     origin: card.source === "coory" ? "Modèle Coory" : "Mon modèle",
@@ -45,8 +48,8 @@ export async function loadStartTemplates(organizationId: string): Promise<StartO
   }));
   // Mes modèles d'abord (maquette : « Mes modèles », puis « Modèles Coory »).
   return [
-    ...options.filter((option) => option.origin === "Mon modèle"),
-    ...options.filter((option) => option.origin !== "Mon modèle"),
+    ...options.filter((option) => option.from === "mine"),
+    ...options.filter((option) => option.from !== "mine"),
   ];
 }
 
@@ -72,6 +75,7 @@ export async function loadStartCopies(
     const weeks = Math.min(52, Math.max(1, row.weeks_count));
     return {
       kind: "copy",
+      from: "copy",
       id: row.id,
       title: row.title,
       origin: "Son programme",

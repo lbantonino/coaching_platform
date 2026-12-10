@@ -291,3 +291,74 @@ test("« Enregistrer comme modèle » depuis « Publier pour qui ? »", async ({
   await page.goto(`/coach/o/${ORG}/programmes?onglet=modeles`);
   await expect(page.locator("main article").filter({ hasText: `Modèle ${stamp}` })).toHaveCount(1);
 });
+
+// 10/12 (point 9) : « Partir de » n'a que deux cases. « Un modèle de programme » ouvre la fenêtre des
+// modèles (un menu, une recherche, des lignes) ; le choix s'affiche dans la case, avec son rythme, et
+// la case rouvre la fenêtre pour en changer.
+const INES = "da000000-0000-4000-8000-000000000003";
+test("Départ : Page blanche ou un modèle, choisi dans une fenêtre", async ({ page }) => {
+  await login(page);
+  await page.goto(`/coach/o/${ORG}/programmes/nouveau`);
+  const source = page.getByRole("region", { name: "Partir de" });
+  await expect(source.getByRole("button")).toHaveCount(2);
+  const blank = source.getByRole("button", { name: /^Page blanche/ });
+  const model = source.getByRole("button", { name: /^Un modèle de programme/ });
+  await expect(blank).toHaveAttribute("aria-pressed", "true");
+  await expect(model).toHaveAttribute("aria-pressed", "false");
+
+  await model.click();
+  const picker = page.getByRole("dialog", { name: "Un modèle de programme" });
+  await expect(picker).toBeVisible();
+  // Sans sportif, le menu n'a pas « Programmes de … ».
+  const menu = picker.getByRole("combobox", { name: "Afficher" });
+  await expect(menu.locator("option")).toHaveText(["Tous", "Mes modèles", "Modèles Coory"]);
+  await menu.selectOption({ label: "Modèles Coory" });
+  await expect(picker.getByRole("list").getByRole("button")).toHaveCount(11);
+  await picker.getByRole("searchbox", { name: "Rechercher un modèle" }).fill("10 KM");
+  const row = picker.getByRole("button", { name: /^Préparation 10 km/ });
+  await expect(row).toHaveCount(1);
+  await row.click();
+  await expect(picker).toBeHidden();
+  await expect(model).toHaveAttribute("aria-pressed", "true");
+  await expect(model).toContainText("Préparation 10 km");
+  await expect(blank).toHaveAttribute("aria-pressed", "false");
+  // Le rythme du modèle : 8 semaines de 4 séances.
+  await expect(page.getByRole("textbox", { name: "Nombre de semaines" })).toHaveValue("8 semaines");
+  await expect(page.getByRole("button", { name: "4", exact: true })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  // La case rouvre la fenêtre ; une recherche sans résultat le dit.
+  await model.click();
+  await picker.getByRole("searchbox", { name: "Rechercher un modèle" }).fill("zzz introuvable");
+  await expect(picker).toContainText("Aucun modèle ne correspond à « zzz introuvable ».");
+  await picker.getByRole("button", { name: "Fermer" }).click();
+  await expect(model).toContainText("Préparation 10 km");
+
+  // ?modele=<id> : la case arrive remplie.
+  await page.goto(`/coach/o/${ORG}/programmes/nouveau?modele=${TEN_K}`);
+  await expect(
+    page.getByRole("region", { name: "Partir de" }).getByRole("button", {
+      name: /^Un modèle de programme/,
+    }),
+  ).toContainText("Préparation 10 km");
+
+  // ?depart=copie avec un sportif : son dernier programme, et le menu « Programmes d'Inès ».
+  const last = sql(
+    `select title from public.programs where athlete_id = '${INES}' order by start_date desc limit 1;`,
+  );
+  await page.goto(`/coach/o/${ORG}/programmes/nouveau?sportif=${INES}&depart=copie`);
+  const copied = page
+    .getByRole("region", { name: "Partir de" })
+    .getByRole("button", { name: /^Un modèle de programme/ });
+  await expect(copied).toHaveAttribute("aria-pressed", "true");
+  await expect(copied).toContainText(last);
+  await expect(copied).toContainText("Programme d'Inès");
+  await copied.click();
+  await expect(
+    page
+      .getByRole("dialog", { name: "Un modèle de programme" })
+      .getByRole("combobox", { name: "Afficher" })
+      .locator("option"),
+  ).toHaveText(["Tous", "Mes modèles", "Modèles Coory", "Programmes d'Inès"]);
+});
