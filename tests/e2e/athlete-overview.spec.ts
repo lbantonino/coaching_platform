@@ -114,11 +114,20 @@ test("la fiche propose « Créer un programme », le menu « ••• » et les
   const firstWeek = page.getByRole("region", { name: "Semaine 1", exact: true });
   await expect(firstWeek).toContainText("26 oct. – 1 nov. · 2 avec le coach · 3 libres");
   await expect(firstWeek.getByRole("listitem").filter({ hasText: "Renfo Hyrox" })).toContainText(
-    /Avec le coach · .* · 07:00/,
+    /Avec le coach, .* · 07:00/,
   );
-  await expect(firstWeek.getByRole("listitem").filter({ hasText: "Circuit Hyrox" })).toContainText(
-    /Avec le coach · Sam 31 · 10:00/,
-  );
+  // 10/12 (Q14) : le rendez-vous est un bandeau plein en tête de la carte, qui ne la dépasse pas.
+  const circuit = firstWeek.getByRole("listitem").filter({ hasText: "Circuit Hyrox" });
+  const banner = circuit.getByRole("link", { name: "Avec le coach, Sam 31 · 10:00" });
+  await expect(banner).toBeVisible();
+  const [card, band] = [
+    await circuit.locator("div.\\@container").boundingBox(),
+    await banner.boundingBox(),
+  ];
+  if (!card || !band) throw new Error("carte ou bandeau invisible");
+  expect(band.y - card.y).toBeLessThanOrEqual(1);
+  expect(band.x).toBeGreaterThanOrEqual(card.x - 0.5);
+  expect(band.x + band.width).toBeLessThanOrEqual(card.x + card.width + 0.5);
   await expect(
     firstWeek.getByRole("list", { name: "Séances de la semaine 1" }).getByRole("listitem"),
   ).toHaveCount(5);

@@ -1,6 +1,6 @@
 "use client";
 
-import { ChevronDown, ChevronRight, Ellipsis, Plus } from "lucide-react";
+import { ChevronDown, ChevronRight, Ellipsis, Plus, UserRound } from "lucide-react";
 import type { ReactNode } from "react";
 
 import { asBlocksContent } from "@/domain/training/blocks/from-v2";
@@ -125,12 +125,15 @@ export function WeekHead({
 // Une ligne de séance (vue liste) : le jour (« LUN 1 ») ou le numéro (« N° 2 »), la barre de la
 // discipline, le titre, puis « Matin · ≈ 50 min · 10,6 km ». Relecture de la tranche 4 : la ligne a
 // le même « ⋯ » que la case (44 px de large, toute la hauteur), à la place du chevron.
+// Une séance avec le coach (10/12) : en tête de la deuxième ligne, le même noir plein que le bandeau
+// de la case (le titre garde toute la largeur).
 export function SessionRow({
   session,
   week,
   position,
   days,
   current,
+  coach,
   onOpen,
   onMenu,
 }: {
@@ -139,6 +142,8 @@ export function SessionRow({
   position: number;
   days: AgendaDay[];
   current: boolean;
+  // « Sam 7 · 10:00 » (SessionTile).
+  coach?: string;
   onOpen: () => void;
   onMenu?: () => void;
 }) {
@@ -178,7 +183,18 @@ export function SessionRow({
           <span className="truncate text-[14px] leading-[1.25] font-semibold text-text">
             {name}
           </span>
-          <span className="truncate text-[12.5px] leading-[1.3] text-muted">{sub}</span>
+          {coach ? (
+            <span className="flex min-w-0 items-center gap-1.5">
+              <span className="flex h-5 shrink-0 items-center gap-1 rounded-[5px] bg-cta px-1.5 text-[11.5px] leading-none font-semibold whitespace-nowrap text-on-cta tabular-nums">
+                <UserRound aria-hidden size={12} strokeWidth={2.2} className="shrink-0" />
+                <span className="sr-only">Avec le coach, </span>
+                {coach}
+              </span>
+              <span className="truncate text-[12.5px] leading-[1.3] text-muted">{sub}</span>
+            </span>
+          ) : (
+            <span className="truncate text-[12.5px] leading-[1.3] text-muted">{sub}</span>
+          )}
         </span>
         {onMenu ? null : (
           <ChevronRight aria-hidden size={16} strokeWidth={2} className="shrink-0 text-faint" />
@@ -240,6 +256,7 @@ export function WeekCard(props: WeekCardProps) {
             position={i + 1}
             days={days}
             current={session.key === selected}
+            coach={props.coachLabel(session)}
             onOpen={() => onOpen(session.key)}
             onMenu={props.onSessionMenu ? () => props.onSessionMenu?.(session.key) : undefined}
           />

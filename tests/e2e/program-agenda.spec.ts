@@ -368,3 +368,36 @@ test("jours fixes : une séance sans jour reste dans la semaine", async ({ page 
   await expect(weekRegion(page, 1).getByText("Sans jour", { exact: true })).toBeVisible();
   await expect(tile(weekRegion(page, 1), "Endurance")).toBeVisible();
 });
+
+// 10/12 (Q14, choix a d'Antonino) : une séance avec le coach porte un bandeau plein en tête de sa
+// case, « Sam 31 · 10:00 », qui ne dépasse pas de la case et n'est pas coupé.
+const ORG = "0a000000-0000-4000-8000-0000000000a1";
+const HYROX_PROGRAM = "f1000000-0000-4000-8000-000000000001";
+test("la séance avec le coach : un bandeau « Sam 31 · 10:00 » en tête de sa case", async ({
+  page,
+}, testInfo) => {
+  await login(page);
+  await page.goto(`/coach/o/${ORG}/programmes/${HYROX_PROGRAM}`);
+  const week = weekRegion(page, 1);
+  if (testInfo.project.name === "telephone") {
+    // La liste (vue du téléphone par défaut) : le même noir plein, sur la deuxième ligne.
+    await expect(sessions(week).filter({ hasText: "Circuit Hyrox" })).toContainText(
+      "Avec le coach, Sam 31 · 10:00",
+    );
+    await chooseView(page, "De gauche à droite");
+  }
+  const card = tile(week, "Circuit Hyrox");
+  await expect(card).toHaveAccessibleDescription(/Avec le coach, Sam 31 · 10:00/);
+  const banner = card.locator("span").filter({ hasText: /^Avec le coach, Sam 31 · 10:00$/ });
+  await expect(banner).toHaveCount(1);
+  const [outer, band] = [await card.boundingBox(), await banner.boundingBox()];
+  if (!outer || !band) throw new Error("case ou bandeau invisible");
+  expect(band.x).toBeGreaterThanOrEqual(outer.x);
+  expect(band.x + band.width).toBeLessThanOrEqual(outer.x + outer.width + 0.5);
+  expect(band.y - outer.y).toBeLessThanOrEqual(2);
+  // Le texte tient sur la ligne (pas de « … »).
+  const cut = await banner
+    .locator("span.truncate")
+    .evaluate((node) => node.scrollWidth > node.clientWidth);
+  expect(cut).toBe(false);
+});

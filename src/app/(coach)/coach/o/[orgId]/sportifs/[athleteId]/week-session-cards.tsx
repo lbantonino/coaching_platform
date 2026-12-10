@@ -45,7 +45,7 @@ export type WeekSessionView = {
   when: string | null;
   // Rendez-vous réel du coach (« Mar 3 · 07:00 », « Rendez-vous supprimé ») et la séance de l'agenda
   // à cette date (B18), null quand elle n'existe plus.
-  coach: { label: string; today: boolean; href: string | null } | null;
+  coach: { label: string; href: string | null } | null;
   // « Semaine 2 · 2 nov. – 8 nov. · au jour choisi par Inès ».
   context: string;
   // Le détail en cartes (blockCards, D-187).
@@ -183,10 +183,40 @@ export function WeekSessionCards({
               <div
                 // Ordinateur : toutes les cartes d'une semaine ont la hauteur de la plus haute (la
                 // colonne de la grille s'étire, la carte la remplit ; aucune taille écrite en dur).
+                // Le trait de la carte ouverte est dessiné PAR-DESSUS (::after) : le bandeau du coach
+                // ne le cache pas.
                 className={`@container relative flex w-full min-w-0 flex-col gap-2 rounded-[14px] p-4 transition-[box-shadow] duration-150 lg:flex-1 lg:p-3.5 ${styles.tint} ${
-                  isOpen ? "inset-ring-[1.5px] inset-ring-violet lg:shadow-lift" : ""
+                  isOpen
+                    ? "after:pointer-events-none after:absolute after:inset-0 after:z-20 after:rounded-[inherit] after:inset-ring-[1.5px] after:inset-ring-violet lg:shadow-lift"
+                    : ""
                 }`}
               >
+                {session.coach
+                  ? (() => {
+                      // Séance avec le coach (10/12, choix a d'Antonino) : un bandeau plein en tête de
+                      // carte, noir en clair et blanc en sombre, comme dans l'éditeur. B18 : il ouvre
+                      // la séance de l'agenda à cette date, au-dessus du bouton qui couvre la carte.
+                      const bannerClass =
+                        "relative z-10 -mx-4 -mt-4 mb-1 flex min-h-9 min-w-0 items-center gap-1.5 rounded-t-[14px] bg-cta px-4 py-2 text-[12px] leading-[1.3] font-semibold text-on-cta lg:-mx-3.5 lg:-mt-3.5 lg:min-h-8 lg:px-3.5";
+                      const bannerText = (
+                        <>
+                          <UserRound aria-hidden size={13} strokeWidth={2.2} className="shrink-0" />
+                          <span className="sr-only">Avec le coach, </span>
+                          <span className="min-w-0">{session.coach.label}</span>
+                        </>
+                      );
+                      return session.coach.href ? (
+                        <Link
+                          href={session.coach.href}
+                          className={`${bannerClass} underline-offset-2 hover:underline`}
+                        >
+                          {bannerText}
+                        </Link>
+                      ) : (
+                        <span className={bannerClass}>{bannerText}</span>
+                      );
+                    })()
+                  : null}
                 <div className="flex items-center gap-2">
                   <span
                     aria-hidden
@@ -265,35 +295,6 @@ export function WeekSessionCards({
                     )}
                   </span>
                 ) : null}
-                {session.coach
-                  ? (() => {
-                      const coachClass = `flex items-center gap-1.5 pt-1 text-[12px] leading-[1.4] font-medium lg:mt-auto ${
-                        session.coach.today ? "text-violet-text" : "text-text"
-                      }`;
-                      const coachText = (
-                        <>
-                          <UserRound aria-hidden size={13} strokeWidth={2} className="shrink-0" />
-                          {/* « Avec le coach » sur téléphone, « Coach » sur ordinateur (maquettes 2c). */}
-                          <span className="min-w-0">
-                            <span className="lg:hidden">Avec le </span>
-                            <span className="lg:capitalize">coach</span> · {session.coach.label}
-                          </span>
-                        </>
-                      );
-                      // B18 : la ligne ouvre la séance de l'agenda à cette date ; au-dessus du bouton
-                      // qui couvre la carte (z-10).
-                      return session.coach.href ? (
-                        <Link
-                          href={session.coach.href}
-                          className={`${coachClass} relative z-10 min-h-8 self-start hover:underline`}
-                        >
-                          {coachText}
-                        </Link>
-                      ) : (
-                        <span className={coachClass}>{coachText}</span>
-                      );
-                    })()
-                  : null}
               </div>
               {/* Téléphone : le détail se déplie en place. */}
               {isOpen ? (

@@ -166,7 +166,6 @@ function WeekCard({
         label: `${dayShortLabel(session.coachDate, today)}${session.time ? ` · ${session.time}` : ""}${
           session.coach.moved ? " · déplacée" : ""
         }`,
-        today: session.coachDate === today,
         href: `${sessionPath}?date=${session.coachDate}&${back}`,
       });
     } else {
@@ -175,7 +174,6 @@ function WeekCard({
           session.coach.status === "deleted"
             ? "Rendez-vous supprimé"
             : "Pas de rendez-vous cette semaine",
-        today: false,
         href: session.coach.status === "deleted" ? null : `${sessionPath}?${back}`,
       });
     }

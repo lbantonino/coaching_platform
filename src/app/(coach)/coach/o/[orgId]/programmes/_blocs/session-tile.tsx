@@ -1,6 +1,6 @@
 "use client";
 
-import { Ellipsis, Route, Timer, User, X } from "lucide-react";
+import { Ellipsis, Route, Timer, UserRound, X } from "lucide-react";
 import { useId } from "react";
 
 import { asBlocksContent } from "@/domain/training/blocks/from-v2";
@@ -16,6 +16,9 @@ import type { SessionDraft } from "@/domain/training/session-v2";
 // Sur ordinateur, « ⋯ » et « × » se posent sur le coin et n'apparaissent qu'au survol ou au clavier ;
 // au doigt, ils restent visibles, « ⋯ » sous « × », chacun avec une cible de 44 × 44 px qui ne
 // chevauche pas l'autre (relecture de la tranche 4).
+// Une séance avec le coach (10/12, choix a d'Antonino) : un bandeau plein en tête de la case, noir en
+// clair et blanc en sombre (--cta), « Sam 28 · 10:00 » ; il se voit de loin. Au doigt, « × » et « ⋯ »
+// descendent de la hauteur du bandeau pour rester à leur place à côté du contenu.
 
 const toneBar: Record<TileTone, string> = {
   run: "bg-run-fill",
@@ -113,7 +116,7 @@ export function SessionTile({
   current?: boolean;
   // Lignes au plus : 12 sur ordinateur, 8 au doigt (maquette).
   max: number;
-  // « Avec le coach · Sam 7 · 10:00 » : le jour de cette séance est verrouillé (BR-06).
+  // « Sam 7 · 10:00 » : séance avec le coach, son jour est verrouillé (BR-06).
   coach?: string;
   onOpen: () => void;
   onMenu?: () => void;
@@ -141,6 +144,17 @@ export function SessionTile({
             : "inset-ring inset-ring-line-2"
         }`}
       >
+        {coach ? (
+          // Le bandeau couvre le haut de la case, à 1 px du bord : le trait de la case l'entoure.
+          <span
+            id={`${id}-c`}
+            className="-mx-[11px] -mt-[11px] mb-[7px] flex h-7 min-w-0 items-center gap-1.5 rounded-t-[15px] bg-cta px-[11px] text-[12px] leading-none font-semibold text-on-cta tabular-nums lg:rounded-t-[12px]"
+          >
+            <UserRound aria-hidden size={13} strokeWidth={2.2} className="shrink-0" />
+            <span className="sr-only">Avec le coach, </span>
+            <span className="min-w-0 truncate">{coach}</span>
+          </span>
+        ) : null}
         {stats.clock || stats.km ? (
           <span
             id={`${id}-s`}
@@ -197,21 +211,13 @@ export function SessionTile({
             ) : null}
           </span>
         )}
-        {coach ? (
-          <span className="mt-1 inline-flex h-6 items-center gap-[5px] self-start rounded-[6px] bg-bg px-2 text-[11.5px] leading-[normal] font-medium text-text-2">
-            <User aria-hidden size={12} strokeWidth={2} className="shrink-0" />
-            <span id={`${id}-c`} className="truncate">
-              {coach}
-            </span>
-          </span>
-        ) : null}
       </button>
       {onMenu ? (
         <button
           type="button"
           onClick={onMenu}
           aria-label={`Actions de la séance « ${name} »`}
-          className={`${cornerClass} top-[50px] right-1.5 hover:text-text lg:-top-[7px] lg:right-[19px]`}
+          className={`${cornerClass} ${coach ? "top-[79px]" : "top-[50px]"} right-1.5 hover:text-text lg:-top-[7px] lg:right-[19px]`}
         >
           <Ellipsis aria-hidden size={14} strokeWidth={2} />
         </button>
@@ -221,7 +227,7 @@ export function SessionTile({
           type="button"
           onClick={onDelete}
           aria-label={`Supprimer la séance « ${name} »`}
-          className={`${cornerClass} top-1.5 right-1.5 hover:text-danger hover:inset-ring-danger lg:-top-[7px] lg:-right-[7px]`}
+          className={`${cornerClass} ${coach ? "top-[35px]" : "top-1.5"} right-1.5 hover:text-danger hover:inset-ring-danger lg:-top-[7px] lg:-right-[7px]`}
         >
           <X aria-hidden size={13} strokeWidth={2.2} />
         </button>

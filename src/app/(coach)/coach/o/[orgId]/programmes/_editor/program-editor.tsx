@@ -221,7 +221,7 @@ function coachLabel(session: SessionDraft): string | undefined {
   const date = asDate(session.withCoach.date);
   const day = weekdayShort.format(date).replace(".", "");
   const label = `${day.charAt(0).toUpperCase()}${day.slice(1)} ${dayOnly.format(date)}`;
-  return `Avec le coach · ${label}${session.withCoach.time ? ` · ${session.withCoach.time}` : ""}`;
+  return `${label}${session.withCoach.time ? ` · ${session.withCoach.time}` : ""}`;
 }
 
 const PUBLISH_EVENT = "coory:publier";
