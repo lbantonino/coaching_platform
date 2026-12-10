@@ -22,6 +22,12 @@ export function programEnd(startDate: string, weeksCount: number): string {
   return addDays(startDate, weeksCount * 7);
 }
 
+// Le dernier jour du programme, le dimanche de sa dernière semaine : la date de fin AFFICHÉE partout
+// (Q2 du 10/12 : « 14 déc. → 24 janv. » pour 6 semaines).
+export function programLastDay(startDate: string, weeksCount: number): string {
+  return addDays(startDate, weeksCount * 7 - 1);
+}
+
 export function programListStatus(
   program: { status: "draft" | "published" | "archived"; startDate: string; weeksCount: number },
   today: string,

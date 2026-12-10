@@ -424,11 +424,11 @@ test("lot 3b : modifier un programme en une carte (exercice, semaine, titre)", a
   expect(href).toMatch(/\/programmes\/fb000000-0000-4000-8000-00000000000[23]\?semaine=1$/);
   const visible = (text: string | RegExp) => page.getByText(text).filter({ visible: true }).first();
   // L'éditeur (ouvert en haut : sur téléphone, la liste des semaines) : nouveau titre, et 3 semaines dès
-  // le lundi 1er mars, qui se terminent avant le lundi 22 mars.
+  // le lundi 1er mars, qui se terminent le dimanche 21 mars (Q2 du 10/12 : le dernier jour affiché).
   const editor = (href ?? "/").split("?")[0] ?? "/";
   await page.goto(editor);
   await expect(visible("Bloc force · version 2")).toBeVisible();
-  await expect(visible(/→ 22 mars/)).toBeVisible();
+  await expect(visible(/→ 21 mars/)).toBeVisible();
   // La séance 1 de la semaine 1 : la presse à cuisses à la place du soulevé de terre.
   await page.goto(`${editor}/seances/ta-s1-1`);
   await expect(visible("Presse à cuisses")).toBeVisible();

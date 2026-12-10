@@ -23,7 +23,7 @@ import {
 } from "@/domain/training/program-plan";
 import { groupPublishIssues, type PublishIssue } from "@/domain/training/program-publication";
 import { mondayLabel, publishMondays } from "@/domain/training/publish-start";
-import { periodsOverlap, programEnd } from "@/domain/training/program-status";
+import { periodsOverlap, programLastDay } from "@/domain/training/program-status";
 
 // Fenêtres de l'éditeur de programme (D-157), faites avec les composants de l'app (les 5 écrans non
 // dessinés, décision d'Antonino du 09/11) : feuille du bas sur téléphone, fenêtre sur ordinateur.
@@ -721,7 +721,7 @@ export function DatesSheet({
     if (open) setValue(startDate);
   }
   const snapped = /^\d{4}-\d{2}-\d{2}$/.test(value) ? mondayOf(value) : startDate;
-  const end = shiftDays(programEnd(snapped, weeksCount), -1);
+  const end = programLastDay(snapped, weeksCount);
   const overlapping = others.filter((other) =>
     periodsOverlap({ startDate: snapped, weeksCount }, other),
   );

@@ -100,9 +100,9 @@ import {
   sessionsOnDay,
   setWeekFixed,
   setWeekOrdered,
-  weekMonday,
   type ScheduleScope,
 } from "@/domain/training/scheduling";
+import { programLastDay } from "@/domain/training/program-status";
 import {
   MAX_SESSIONS_PER_DAY,
   MAX_SESSIONS_PER_WEEK,
@@ -858,7 +858,7 @@ export function ProgramEditor({ meta }: { meta: EditorMeta }) {
       : null,
     draft
       ? `${dayMonth.format(asDate(draft.startDate))} → ${dayMonth.format(
-          asDate(weekMonday(draft.startDate, plan.weeks.length + 1)),
+          asDate(programLastDay(draft.startDate, plan.weeks.length)),
         )}`
       : null,
     `${plan.weeks.length} semaine${plan.weeks.length > 1 ? "s" : ""}`,
@@ -1496,7 +1496,7 @@ export function ProgramEditor({ meta }: { meta: EditorMeta }) {
           {[
             meta.athlete?.name,
             draft
-              ? `${dayMonth.format(asDate(draft.startDate))} → ${dayMonth.format(asDate(weekMonday(draft.startDate, plan.weeks.length + 1)))}`
+              ? `${dayMonth.format(asDate(draft.startDate))} → ${dayMonth.format(asDate(programLastDay(draft.startDate, plan.weeks.length)))}`
               : `${plan.weeks.length} semaines`,
           ]
             .filter(Boolean)

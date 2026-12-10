@@ -4,7 +4,7 @@ import type { ReactNode } from "react";
 
 import { Avatar } from "@/components/ui/avatar";
 import { disciplineLabels, disciplineStyles } from "@/domain/training/discipline";
-import { programEnd } from "@/domain/training/program-status";
+import { programLastDay } from "@/domain/training/program-status";
 import type { ProgramListItem } from "@/features/programs/queries";
 import type { TemplateCard as TemplateItem } from "@/features/programs/templates";
 import { formatDayMonth } from "@/lib/format";
@@ -54,10 +54,7 @@ export function ProgramCard({
   // « ⋯ » de la carte (16/11/2026) : les actions du programme sans l'ouvrir.
   menu?: ReactNode;
 }) {
-  const lastDay = programEnd(program.startDate, program.weeksCount);
-  const sunday = new Date(`${lastDay}T00:00:00Z`);
-  sunday.setUTCDate(sunday.getUTCDate() - 1);
-  const period = `${formatDayMonth(program.startDate)} → ${formatDayMonth(sunday.toISOString().slice(0, 10))}`;
+  const period = `${formatDayMonth(program.startDate)} → ${formatDayMonth(programLastDay(program.startDate, program.weeksCount))}`;
   const discipline = program.discipline;
   const progress =
     program.status === "current" && program.currentWeek

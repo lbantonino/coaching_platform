@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 
-import { sortAthletePrograms, type ProgramListStatus } from "@/domain/training/program-status";
+import {
+  programLastDay,
+  sortAthletePrograms,
+  type ProgramListStatus,
+} from "@/domain/training/program-status";
 
 // Onglet Programme de la fiche (15/11/2026) : les cartes des programmes du sportif, dans un ordre utile.
 describe("onglet Programme : l'ordre des cartes d'un sportif", () => {
@@ -26,5 +30,15 @@ describe("onglet Programme : l'ordre des cartes d'un sportif", () => {
       "ancien",
       "archive",
     ]);
+  });
+});
+
+// Q2 du 10/12 : la date de fin est le dernier jour du programme, le dimanche, partout.
+describe("programLastDay", () => {
+  it("6 semaines dès le lundi 14 déc. finissent le dimanche 24 janv.", () => {
+    expect(programLastDay("2026-12-14", 6)).toBe("2027-01-24");
+  });
+  it("une semaine finit le dimanche de la même semaine", () => {
+    expect(programLastDay("2026-12-14", 1)).toBe("2026-12-20");
   });
 });
