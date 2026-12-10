@@ -6,18 +6,23 @@ import { usePathname, useRouter } from "next/navigation";
 import { createContext, useContext, useEffect, useSyncExternalStore } from "react";
 
 import { withoutSessionWindow } from "./navigation";
+import { arrive, backTarget } from "./page-stack";
 
 // Retour « là où j'étais » (demande d'Antonino du 29/10/2026) : une séance ouverte depuis le tableau
 // de bord ramène au tableau de bord, pas à l'agenda, et la flèche porte le nom de cette page
-// (« Tableau de bord »). L'app retient la page précédente de cet onglet (sessionStorage) ; si c'est
-// une autre page de l'app, le lien y mène directement (pas « page précédente » du navigateur : les
-// onglets d'une fiche ajoutent des étapes à l'historique). Sinon (page ouverte directement, ou page
-// précédente = une sous-page comme « Modifier »), il garde sa destination et son libellé habituels.
-const PREVIOUS = "coory-previous-page";
+// (« Tableau de bord »). L'app retient les pages visitées dans cet onglet, en pile (sessionStorage,
+// page-stack.ts, 10/12/2026 : une seule page précédente faisait tourner deux pages en rond) ; le lien
+// mène directement au haut de la pile (pas « page précédente » du navigateur : les onglets d'une
+// fiche ajoutent des étapes à l'historique). Sinon (page ouverte directement, ou haut de la pile =
+// une sous-page comme « Modifier »), il garde sa destination et son libellé habituels.
+const STACK = "coory-page-stack";
 const CURRENT = "coory-current-page";
+// Page qui en remplace une autre (une copie ouverte à la place de l'original) : elle ne s'empile pas.
+const REPLACE = "coory-replace";
 const TITLE = "coory-page-title:";
-// La page précédente a-t-elle été quittée par une navigation normale (lien, bouton) ? « 0 » si l'on
-// est arrivé ici par le geste de retour (alors l'historique ne mène pas à elle).
+// Le haut de la pile est-il la page juste avant dans l'historique (quittée par un lien, un bouton) ?
+// « 0 » si l'on est arrivé ici par le geste de retour ou par un retour dans la pile (alors reculer
+// d'un pas dans l'historique ne mène pas à elle).
 const FORWARD = "coory-previous-forward";
 // Page à recharger en y revenant par l'historique (ses données ont pu changer entre-temps).
 const REFRESH = "coory-refresh-on-return";
@@ -28,6 +33,25 @@ const REFRESH = "coory-refresh-on-return";
 let poppedTo: string | null = null;
 
 const here = () => window.location.pathname + window.location.search;
+
+function readStack(): string[] {
+  try {
+    const stored: unknown = JSON.parse(sessionStorage.getItem(STACK) ?? "[]");
+    return Array.isArray(stored) ? stored.filter((href) => typeof href === "string") : [];
+  } catch {
+    return [];
+  }
+}
+
+// Une copie va s'ouvrir à la place de la page affichée (« Dupliquer dans Mes modèles ») : elle la
+// remplace dans la pile, et son retour mène là où menait celui de l'original.
+export function markReplace(href: string) {
+  try {
+    sessionStorage.setItem(REPLACE, href.split("?")[0] ?? href);
+  } catch {
+    // Stockage bloqué : la copie s'empile comme une page ordinaire.
+  }
+}
 
 // Titre de la page affichée : son h1 visible. Next garde la page quittée cachée dans le DOM
 // (display: none), d'où le filtre ; le titre masqué visuellement sur téléphone (sr-only) compte.
@@ -56,8 +80,14 @@ export function NavigationMemory() {
       const current = sessionStorage.getItem(CURRENT);
       const next = here();
       if (current && current.split("?")[0] !== pathname) {
-        sessionStorage.setItem(PREVIOUS, current);
-        sessionStorage.setItem(FORWARD, poppedTo === pathname ? "0" : "1");
+        const replaced = sessionStorage.getItem(REPLACE) === pathname;
+        sessionStorage.removeItem(REPLACE);
+        const moved = arrive(readStack(), { left: current, arrived: next, replaced });
+        sessionStorage.setItem(STACK, JSON.stringify(moved.stack));
+        // Une copie qui remplace l'original garde sa place dans l'historique : FORWARD ne change pas.
+        if (!(replaced && moved.adjacent)) {
+          sessionStorage.setItem(FORWARD, moved.adjacent && poppedTo !== pathname ? "1" : "0");
+        }
       }
       sessionStorage.setItem(CURRENT, next);
       poppedTo = null;
@@ -91,28 +121,22 @@ export function NavigationMemory() {
 
 // Page précédente vers laquelle revenir, ou null pour garder le lien habituel. À l'arrivée sur la
 // page, la flèche peut se lire avant que NavigationMemory ait noté le changement : la page « en
-// cours » enregistrée est alors encore la précédente.
+// cours » enregistrée est alors encore la précédente, et la pile se calcule comme après l'arrivée.
 function previousPage() {
   const path = window.location.pathname;
   const current = sessionStorage.getItem(CURRENT);
-  const stored =
-    current && current.split("?")[0] !== path ? current : sessionStorage.getItem(PREVIOUS);
-  const previous = stored ? withoutSessionWindow(stored) : null;
-  const previousPath = previous?.split("?")[0];
-  // Une page de création (« Créer un exercice », « Nouveau sportif »…) n'est jamais une destination de
-  // retour : après l'enregistrement, revenir sur un formulaire vide n'a pas de sens.
-  // « …/nouveau-programme » aussi (revue MVP du 13/11, C8 : l'assistant depuis la fiche).
-  const creation = /\/(nouveau|nouvelle)(-[a-z]+)?$/.test(previousPath ?? "");
-  if (
-    !previous ||
-    !previousPath ||
-    creation ||
-    previousPath === path ||
-    previousPath.startsWith(`${path}/`)
-  ) {
-    return null;
+  let stack = readStack();
+  if (current && current.split("?")[0] !== path) {
+    stack = arrive(stack, {
+      left: current,
+      arrived: here(),
+      replaced: sessionStorage.getItem(REPLACE) === path,
+    }).stack;
   }
-  return { href: previous, title: sessionStorage.getItem(TITLE + previousPath) };
+  const target = backTarget(stack, here());
+  const previous = target ? withoutSessionWindow(target) : null;
+  if (!previous || previous.split("?")[0] === path) return null;
+  return { href: previous, title: sessionStorage.getItem(TITLE + previous.split("?")[0]) };
 }
 
 // Revenir à `href` en RECULANT dans l'historique quand c'est la page d'où l'on vient par une navigation

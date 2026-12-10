@@ -1,9 +1,10 @@
 "use client";
 
 import { ArrowLeft, Clock, Copy, LayoutTemplate, PenLine, Trash2, X } from "lucide-react";
+import { useRouter } from "next/navigation";
 import { useMemo, useState, useTransition } from "react";
 
-import { barBackClass, barBackIcon } from "@/components/layout/back-link";
+import { barBackClass, barBackIcon, markReplace } from "@/components/layout/back-link";
 import { MobileBarTitle } from "@/components/layout/mobile-bar";
 import { MoreMenu } from "@/components/ui/more-menu";
 import { ConfirmDialog } from "@/components/ui/overlay";
@@ -172,6 +173,7 @@ export function BlocksSessionEditor({
 }) {
   const { plan, update, organizationId, readOnly, flush } = useEditor<ProgramDraft>();
   const toast = useToast();
+  const router = useRouter();
   const [pending, startTransition] = useTransition();
   const { leave, pending: leaving, dialog: leaveDialog } = useSafeLeave();
   const [sheet, setSheet] = useState<HeadSheet | null>(null);
@@ -323,7 +325,10 @@ export function BlocksSessionEditor({
       const result = await duplicateTemplate(organizationId, "session", id);
       if (!result.ok) return toast(result.message);
       toast("Modèle dupliqué : renomme-le pour en faire une variante.");
-      leave(`${meta.base}/modeles/${result.templateId}`);
+      // La copie prend la place de l'original (10/12) : son retour mène à la liste, pas à l'original.
+      const href = `${meta.base}/modeles/${result.templateId}`;
+      markReplace(href);
+      router.replace(href);
     });
   const templateItems = template
     ? [

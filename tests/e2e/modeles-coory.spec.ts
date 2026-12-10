@@ -253,3 +253,29 @@ test("D-180 : changer la discipline d'un programme", async ({ page }, testInfo) 
   await page.goto(`/coach/o/${ORG}/programmes?discipline=hybride`);
   await expect(page.getByRole("link", { name: athlete }).first()).toBeVisible();
 });
+
+// Point 5 du 10/12 : « Dupliquer dans Mes modèles » ouvrait la copie, dont le retour menait au modèle
+// Coory, dont le retour menait à la copie, à l'infini. La copie prend maintenant la place du modèle
+// Coory : son retour mène à la liste.
+test("10/12 : après « Dupliquer dans Mes modèles », le retour mène à la liste", async ({
+  page,
+}) => {
+  await login(page);
+  await page.goto(`/coach/o/${ORG}/programmes?onglet=modeles-programme`);
+  await page.locator(`main a[href$="/modeles/${TEN_K}"]`).first().click();
+  await expect(page).toHaveURL(new RegExp(`/modeles/${TEN_K}$`));
+  await page
+    .getByRole("button", { name: "Dupliquer dans Mes modèles" })
+    .filter({ visible: true })
+    .first()
+    .click();
+  await expect(page).toHaveURL(/\/modeles\/[0-9a-f-]{36}$/);
+  await expect(page).not.toHaveURL(new RegExp(TEN_K));
+  const back = page
+    .getByRole("link")
+    .filter({ has: page.locator(".lucide-arrow-left") })
+    .filter({ visible: true })
+    .first();
+  await back.click();
+  await expect(page).toHaveURL(/\/programmes\?onglet=modeles-programme$/);
+});

@@ -26,7 +26,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState, useTransition } from "react";
 
-import { BackGuardProvider, BackLink } from "@/components/layout/back-link";
+import { BackGuardProvider, BackLink, markReplace } from "@/components/layout/back-link";
 import { MobileBarTitle, MobileBarTool } from "@/components/layout/mobile-bar";
 import { ProgramPdfButton } from "@/components/programs/program-pdf-button";
 import { SessionDetail } from "@/components/programs/session-detail";
@@ -696,8 +696,11 @@ export function ProgramEditor({ meta }: { meta: EditorMeta }) {
               startTransition(async () => {
                 await editor.flush();
                 const result = await duplicateProgram(organizationId, target.programId);
-                if (result.ok) router.push(`${meta.base}/${result.programId}`);
-                else toast(result.message);
+                if (!result.ok) return toast(result.message);
+                // La copie prend la place de l'original (10/12) : son retour mène à la liste.
+                const href = `${meta.base}/${result.programId}`;
+                markReplace(href);
+                router.replace(href);
               }),
           },
           { label: "Renommer", icon: Pencil, onSelect: () => setSheet("rename") },
@@ -750,7 +753,9 @@ export function ProgramEditor({ meta }: { meta: EditorMeta }) {
       const result = await duplicateTemplate(organizationId, "program", target.templateId);
       if (!result.ok) return toast(result.message);
       toast("Modèle dupliqué dans Mes modèles.");
-      router.push(`${meta.base}/modeles/${result.templateId}`);
+      // La copie prend la place du modèle Coory (10/12) : son retour mène à la liste, sans aller-retour.
+      markReplace(`${meta.base}/modeles/${result.templateId}`);
+      router.replace(`${meta.base}/modeles/${result.templateId}`);
     });
 
   // ---------------------------------------------------------------------------
@@ -1820,7 +1825,8 @@ export function EditorHeaderActions({
               const result = await duplicateTemplate(organizationId, "program", target.templateId);
               if (!result.ok) return toast(result.message);
               toast("Modèle dupliqué dans Mes modèles.");
-              router.push(`${base}/modeles/${result.templateId}`);
+              markReplace(`${base}/modeles/${result.templateId}`);
+              router.replace(`${base}/modeles/${result.templateId}`);
             })
           }
           className={button}
