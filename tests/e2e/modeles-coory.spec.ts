@@ -106,13 +106,14 @@ test("D-178 : « Utiliser ce modèle » depuis la carte, un Départ neuf à chaq
   await login(page);
   await page.goto(`/coach/o/${ORG}/programmes?onglet=modeles`);
 
-  // Un modèle hybride : la carte ouvre le Départ avec ce modèle choisi.
+  // Un modèle hybride : la carte ouvre le Départ avec ce modèle choisi. On vise le bouton du modèle
+  // Coory : d'autres parcours copient ces modèles dans Mes modèles, sous le même titre.
   // La page laissée (Next 16 la garde cachée) reste dans le document : on ne vise que le visible.
   await useCard(page, "Hybride : 2 running + 2 musculation", HYBRID_2);
   await expect(page).toHaveURL(new RegExp(`/programmes/nouveau\\?modele=${HYBRID_2}$`));
   await expect(
     page
-      .getByRole("button", { name: /Hybride : 2 running \+ 2 musculation/ })
+      .getByRole("button", { name: /^Modèle Coory Hybride : 2 running \+ 2 musculation/ })
       .filter({ visible: true }),
   ).toHaveAttribute("aria-pressed", "true");
   // Un autre choix, puis retour aux modèles : le 10 km repart d'un Départ neuf, avec le 10 km.
@@ -125,7 +126,7 @@ test("D-178 : « Utiliser ce modèle » depuis la carte, un Départ neuf à chaq
   await useCard(page, "Préparation 10 km", TEN_K);
   await expect(page).toHaveURL(new RegExp(`/programmes/nouveau\\?modele=${TEN_K}$`));
   await expect(
-    page.getByRole("button", { name: /Préparation 10 km/ }).filter({ visible: true }),
+    page.getByRole("button", { name: /^Modèle Coory Préparation 10 km/ }).filter({ visible: true }),
   ).toHaveAttribute("aria-pressed", "true");
   await expect(
     page.getByRole("button", { name: /^Page blanche/ }).filter({ visible: true }),

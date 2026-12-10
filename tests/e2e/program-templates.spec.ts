@@ -206,6 +206,9 @@ test("« Personnaliser » un modèle Coory : la copie s'ouvre et s'écrit, l'ori
   await menuEntry(page, "Supprimer le modèle").click();
   await page.getByRole("dialog").getByRole("button", { name: "Supprimer", exact: true }).click();
   await expect(page).toHaveURL(/onglet=modeles-seance/);
+  // Au doigt, le retour recule dans l'historique : la liste filtrée « Coory » d'où l'on venait. La
+  // première copie reste dans Mes modèles.
+  await page.goto(`/coach/o/${ORG}/programmes?onglet=modeles-seance`);
   await expect(page.getByRole("article", { name })).toHaveCount(1);
 
   // Le modèle Coory : en lecture, sans barre d'écriture, avec « Personnaliser ».
