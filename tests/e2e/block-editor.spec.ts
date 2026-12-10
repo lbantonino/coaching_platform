@@ -244,6 +244,11 @@ test("glisser une étape dans la répétition", async ({ page }, testInfo) => {
   await addFromLibrary(page, "Course à pied");
   const repId = await blocks(page).filter({ hasText: "Répéter" }).last().getAttribute("data-block");
   const stepId = await page.locator("[data-grip]").last().getAttribute("data-grip");
+  // La répétition au milieu de l'écran, comme le ferait le coach : sinon la poignée de la dernière
+  // étape peut tomber dans la marge du bas de la page (en-tête du programme sur deux lignes).
+  await page
+    .locator(`[data-block="${repId}"]`)
+    .evaluate((el) => el.scrollIntoView({ block: "center" }));
   const grip = (await page.locator(`[data-grip="${stepId}"]`).boundingBox())!;
   const body = (await page.locator(`[data-block="${repId}"] [data-group-body]`).boundingBox())!;
   await page.mouse.move(grip.x + grip.width / 2, grip.y + grip.height / 2);
