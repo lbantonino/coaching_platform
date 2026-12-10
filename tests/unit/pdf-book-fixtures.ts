@@ -179,3 +179,23 @@ export const bigForce = (key: string, count: number, title = `Force ${key}`): Bo
   time: null,
   date: null,
 });
+
+// Une séance de musculation : un EMOM de 12 minutes avec « SDT barre » (fiche « Abréviations »).
+export const sdtEmom = (key: string): BookSessionInput => ({
+  key,
+  title: "Force",
+  content: blocks("strength", [
+    {
+      id: `${key}-e`,
+      t: "group",
+      format: "emom",
+      minutes: 12,
+      items: [lift(`${key}-d`, "SDT barre", { count: 1, reps: 5 })],
+    },
+  ]),
+  durationMinutes: 30,
+  day: null,
+  moment: null,
+  time: null,
+  date: null,
+});

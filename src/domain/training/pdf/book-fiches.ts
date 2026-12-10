@@ -8,6 +8,7 @@ import {
   setLoadText,
 } from "../blocks/text";
 import type { Block, Exercise, Group, SessionContentV3 } from "../blocks/schema";
+import { glossaryFor, programTexts } from "../glossary";
 import {
   hyroxDivisionLabels,
   hyroxStationLabels,
@@ -23,10 +24,11 @@ import type { FicheSettings, PublishedReperes } from "./fiche-settings";
 
 // Les FICHES du PDF (tranche 6, maquette v18) : une par séance de musculation différente (ses
 // exercices et ses charges semaine par semaine), une Hyrox s'il y a une séance Hyrox écrite (stations,
-// volumes et charges officiels), celles du coach en texte libre, puis les Repères du sportif. Le coach
-// coupe celles qu'il ne veut pas (FicheSettings.off). Fonctions pures, testées par Vitest.
+// volumes et charges officiels), celles du coach en texte libre, les Repères du sportif, puis les
+// Abréviations (lot 1) si le programme en écrit. Le coach coupe celles qu'il ne veut pas
+// (FicheSettings.off). Fonctions pures, testées par Vitest.
 
-export type FicheKind = "force" | "hyrox" | "mine" | "reperes";
+export type FicheKind = "force" | "hyrox" | "mine" | "reperes" | "lexique";
 
 export type FicheMeta = {
   key: string;
@@ -41,12 +43,18 @@ export type FicheMeta = {
 export type FicheCell = { text: string; sub?: string; strong?: boolean };
 export type FicheBlock =
   | { kind: "kicker"; text: string }
-  | { kind: "table"; head: string[]; rows: FicheCell[][] }
+  // `grow` : la largeur relative de chaque colonne ; sans, la première est 1,6 fois plus large.
+  | { kind: "table"; head: string[]; rows: FicheCell[][]; grow?: number[] }
   | { kind: "para"; lines: string[] }
   | { kind: "list"; items: string[] }
   | { kind: "tip"; text: string };
 
 export type BookFiche = FicheMeta & { anchor: string; lead: string | null; blocks: FicheBlock[] };
+
+type FicheTable = Extract<FicheBlock, { kind: "table" }>;
+// La largeur relative d'une colonne, pour le PDF et pour l'estimation des hauteurs.
+export const columnGrow = (table: FicheTable, i: number): number =>
+  table.grow?.[i] ?? (i === 0 ? 1.6 : 1);
 
 // Ce qu'il faut pour savoir quelles fiches existent (le PDF, et la feuille « Fiches du PDF »).
 export type FicheSource = {
@@ -142,10 +150,21 @@ function autoFiches(source: FicheSource): Omit<FicheMeta, "on">[] {
       : "Allures, watts et charges, tirés du profil du sportif",
     tone: null,
   });
+  if (glossaryFor(lexiconTexts(source)).length > 0) {
+    out.push({
+      key: "abreviations",
+      kind: "lexique",
+      title: "Abréviations",
+      sub: "Les mots techniques du programme, expliqués",
+      source: "Repérées dans les séances de ce programme",
+      tone: null,
+    });
+  }
   return out;
 }
 
-// Toutes les fiches, dans l'ordre du PDF : musculation, Hyrox, celles du coach, puis les Repères.
+// Toutes les fiches, dans l'ordre du PDF : musculation, Hyrox, celles du coach, les Repères, puis
+// les Abréviations.
 export function allFiches(source: FicheSource): FicheMeta[] {
   const auto = autoFiches(source).map((fiche) => ({
     ...fiche,
@@ -161,9 +180,10 @@ export function allFiches(source: FicheSource): FicheMeta[] {
     on: fiche.on,
   }));
   return [
-    ...auto.filter((fiche) => fiche.kind !== "reperes"),
+    ...auto.filter((fiche) => fiche.kind === "force" || fiche.kind === "hyrox"),
     ...mine,
     ...auto.filter((fiche) => fiche.kind === "reperes"),
+    ...auto.filter((fiche) => fiche.kind === "lexique"),
   ];
 }
 
@@ -493,6 +513,32 @@ function reperesFiche(source: FicheContentSource): Pick<BookFiche, "lead" | "blo
   };
 }
 
+// --- Abréviations ----------------------------------------------------------------------
+// Les séances, et les fiches du coach allumées : tout ce que le coach écrit dans le PDF.
+function lexiconTexts(source: FicheSource): string[] {
+  const mine = source.fiches.mine
+    .filter((fiche) => fiche.on)
+    .flatMap((fiche) => [fiche.title, fiche.text]);
+  return [...programTexts(source.weeks), ...mine];
+}
+
+function lexiconFiche(source: FicheSource): Pick<BookFiche, "lead" | "blocks"> {
+  return {
+    lead: "Les abréviations et les mots techniques de ce programme, expliqués.",
+    blocks: [
+      {
+        kind: "table",
+        head: ["Abréviation", "Ce que ça veut dire"],
+        grow: [1, 3.2],
+        rows: glossaryFor(lexiconTexts(source)).map((entry) => [
+          { text: entry.term, strong: true },
+          { text: entry.meaning },
+        ]),
+      },
+    ],
+  };
+}
+
 // --- Le contenu d'une fiche -----------------------------------------------------------
 export function ficheContent(
   meta: FicheMeta,
@@ -510,6 +556,8 @@ export function ficheContent(
       return { ...meta, anchor, ...hyroxFiche(source) };
     case "reperes":
       return { ...meta, anchor, ...reperesFiche(source) };
+    case "lexique":
+      return { ...meta, anchor, ...lexiconFiche(source) };
     case "mine": {
       const id = meta.key.slice("mine-".length);
       const text = source.fiches.mine.find((fiche) => fiche.id === id)?.text ?? "";

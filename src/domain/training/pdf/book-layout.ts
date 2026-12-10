@@ -1,6 +1,6 @@
 import type { SessionCard } from "../blocks/cards";
 import type { BookDay, BookEntry, TocRow } from "./book";
-import type { BookFiche, FicheBlock, FicheCell } from "./book-fiches";
+import { columnGrow, type BookFiche, type FicheBlock, type FicheCell } from "./book-fiches";
 
 // La découpe des feuilles A4 (tranche 6). Une semaine trop chargée continue sur « Semaine N (suite) »,
 // jamais au milieu d'un jour ; un jour plus haut qu'une feuille est seul sur ses feuilles, coupé entre
@@ -319,10 +319,10 @@ function tableHeights(block: Extract<FicheBlock, { kind: "table" }>, columns: Co
   const wide = block.head.length > 6;
   const size = wide ? 0.8 : 1;
   const lineH = lineOf(size);
-  const total = 1.6 + Math.max(0, block.head.length - 1);
+  const total = block.head.reduce((sum, _, i) => sum + columnGrow(block, i), 0);
   const pad = em(wide ? 0.4 : 0.8);
   const chars = (i: number) =>
-    Math.floor(((WIDTH[columns] * (i === 0 ? 1.6 : 1)) / total - pad) / (em(size) * 0.56));
+    Math.floor(((WIDTH[columns] * columnGrow(block, i)) / total - pad) / (em(size) * 0.56));
   const cell = (item: FicheCell, i: number) =>
     wrapCount(item.text, chars(i)) * lineH +
     (item.sub ? wrapCount(item.sub, chars(i) * 1.1) * lineOf(size * 0.9) : 0);

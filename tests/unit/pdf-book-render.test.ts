@@ -137,4 +137,26 @@ describe("rendu du livre PDF", () => {
     const { model, pages } = await rendered("phone", book({ weeks: [week(1, [])] }));
     expect(pages.count).toBe(model.pages.length);
   }, 30_000);
+  // Toute la table des abréviations (24 mots) : la colonne des explications est large, et la fiche
+  // tient sur exactement les pages prévues (lot 1, tâche 8).
+  it.each(["phone", "a4"] as const)(
+    "%s : une fiche « Abréviations » complète tient sur les pages prévues",
+    async (format) => {
+      const all =
+        "EMOM AMRAP For time Superset Triset SDT BBJ KB DB RPE 7 RIR 2 VMA Z2 FC max 150 bpm FTP 190 W 70 % max 1RM Tempo 3-1-1-0 4:30 /km 2:00 /500 m 1:45 /100 m seuil";
+      const input = book({
+        weeks: [week(1, [on(easyRun("a"), "mon")])],
+        fiches: { off: [], mine: [{ id: "m1", title: "Mots", text: all, on: true }] },
+      });
+      const { model, pages } = await rendered(format, input);
+      const lexicon = model.pages.find(
+        (page) => page.kind === "fiche" && page.fiche.kind === "lexique",
+      );
+      expect(lexicon?.kind === "fiche" ? lexicon.fiche.blocks[0] : null).toMatchObject({
+        kind: "table",
+      });
+      expect(pages.count).toBe(model.pages.length);
+    },
+    30_000,
+  );
 });

@@ -17,7 +17,7 @@ import {
   type TocRow,
   type WeekPage,
 } from "@/domain/training/pdf/book";
-import type { BookFiche, FicheBlock } from "@/domain/training/pdf/book-fiches";
+import { columnGrow, type BookFiche, type FicheBlock } from "@/domain/training/pdf/book-fiches";
 import type { BookTone } from "@/domain/training/pdf/book-session";
 
 import { FONT, glue, pdfText, registerPdfFonts } from "./pdf-kit";
@@ -688,8 +688,8 @@ function TableView({ ctx, block }: { ctx: Ctx; block: Extract<FicheBlock, { kind
   const { em } = ctx;
   const wide = block.head.length > 6;
   const size = em(wide ? 0.8 : 1);
-  const cell = (first: boolean): Style => ({
-    flexGrow: first ? 1.6 : 1,
+  const cell = (i: number): Style => ({
+    flexGrow: columnGrow(block, i),
     flexBasis: 0,
     paddingVertical: em(0.35),
     paddingHorizontal: em(wide ? 0.2 : 0.4),
@@ -703,7 +703,7 @@ function TableView({ ctx, block }: { ctx: Ctx; block: Extract<FicheBlock, { kind
         {block.head.map((head, i) => (
           <Text
             key={i}
-            style={{ ...cell(i === 0), fontWeight: 700, color: INK_3, fontSize: size * 0.88 }}
+            style={{ ...cell(i), fontWeight: 700, color: INK_3, fontSize: size * 0.88 }}
           >
             {t(head)}
           </Text>
@@ -716,7 +716,7 @@ function TableView({ ctx, block }: { ctx: Ctx; block: Extract<FicheBlock, { kind
           style={{ flexDirection: "row", borderBottomWidth: 1, borderBottomColor: LINE }}
         >
           {row.map((item, i) => (
-            <View key={i} style={cell(i === 0)}>
+            <View key={i} style={cell(i)}>
               <Text style={{ fontWeight: item.strong ? 700 : 500 }}>{t(item.text)}</Text>
               {item.sub ? (
                 <Text style={{ color: INK_3, fontSize: size * 0.9 }}>{t(item.sub)}</Text>

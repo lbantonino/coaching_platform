@@ -17,12 +17,14 @@ import { EMPTY_FICHES } from "@/domain/training/pdf/fiche-settings";
 
 import {
   BENCH,
+  bigForce,
   blocks,
   book,
   easyRun,
   force,
   hyroxSession,
   on,
+  sdtEmom,
   SQUAT,
   week,
 } from "./pdf-book-fixtures";
@@ -60,12 +62,14 @@ const tables = (fiche: BookFiche) =>
   );
 
 describe("allFiches", () => {
-  it("une fiche par séance de musculation différente, Hyrox, puis Repères", () => {
+  it("une fiche par séance de musculation différente, Hyrox, Repères, puis Abréviations", () => {
     const fiches = allFiches(book({ weeks: eight() }));
+    // Le footing en Z2 et la charge à « 70 % max » donnent la fiche « Abréviations ».
     expect(fiches.map((fiche) => fiche.key)).toEqual([
       "force-force-et-gainage",
       "hyrox",
       "reperes",
+      "abreviations",
     ]);
     expect(fiches[0]).toMatchObject({
       title: "Force et gainage",
@@ -91,6 +95,7 @@ describe("allFiches", () => {
       ["hyrox", false],
       ["mine-a1", true],
       ["reperes", true],
+      ["abreviations", true],
     ]);
     expect(fiches[2]?.title).toBe("Fiche sans titre");
   });
@@ -237,8 +242,9 @@ describe("fiches du livre (téléphone)", () => {
       ["Hyrox", 11],
       ["Avant", 12],
       ["Repères", 13],
+      ["Abréviations", 14],
     ]);
-    expect(pdf.pages.filter((page) => page.kind === "fiche")).toHaveLength(4);
+    expect(pdf.pages.filter((page) => page.kind === "fiche")).toHaveLength(5);
   });
 });
 
@@ -263,7 +269,7 @@ describe("ficheParagraphs", () => {
 });
 
 describe("fiches A4", () => {
-  it("deux fiches côte à côte par feuille, les Repères seules", () => {
+  it("deux fiches côte à côte par feuille, les Repères puis les Abréviations seules", () => {
     const pdf = pdfBook(
       book({
         weeks: eight(),
@@ -278,9 +284,9 @@ describe("fiches A4", () => {
       sheets.map((page) =>
         page.kind === "fiches" ? page.fiches.map((fiche) => fiche.key) : [page.fiche.key],
       ),
-    ).toEqual([["force-force-et-gainage", "hyrox"], ["mine-a1"], ["reperes"]]);
+    ).toEqual([["force-force-et-gainage", "hyrox"], ["mine-a1"], ["reperes"], ["abreviations"]]);
     const cover = pdf.pages[0] as CoverPage;
-    expect(cover.fiches.map((row) => row.page)).toEqual([10, 10, 11, 12]);
+    expect(cover.fiches.map((row) => row.page)).toEqual([10, 10, 11, 12, 13]);
   });
 
   it("charges semaine par semaine en A4 : une ligne par exercice, une colonne par semaine", () => {
@@ -349,5 +355,73 @@ describe("fiche de musculation sans exercice", () => {
     ]);
     const first = (pdf.pages[1] as WeekPage).days[0]!.sessions[0]!;
     expect(first.link).toBeNull();
+  });
+});
+
+// La fiche « Abréviations » (lot 1, tâche 8) : la dernière, allumée par défaut, seulement si le
+// programme écrit au moins une abréviation ou un mot technique de la table.
+describe("fiche Abréviations", () => {
+  const sdtWeeks = () => [week(1, [on(sdtEmom("a"), "mon")])];
+  const plainWeeks = () => [week(1, [on(bigForce("a", 2), "mon")])];
+
+  it("la dernière fiche, après les Repères, allumée par défaut", () => {
+    const fiches = allFiches(book({ weeks: sdtWeeks() }));
+    expect(fiches.map((fiche) => fiche.key)).toEqual(["force-force", "reperes", "abreviations"]);
+    expect(fiches.at(-1)).toMatchObject({
+      kind: "lexique",
+      title: "Abréviations",
+      tone: null,
+      on: true,
+    });
+  });
+
+  it("un programme sans abréviation n'a pas de fiche « Abréviations »", () => {
+    const fiches = allFiches(book({ weeks: plainWeeks() }));
+    expect(fiches.map((fiche) => fiche.key)).toEqual(["force-force-a", "reperes"]);
+    const pdf = pdfBook(book({ weeks: plainWeeks() }), "phone");
+    expect(fichesOf(pdf.pages).map((fiche) => fiche.key)).not.toContain("abreviations");
+  });
+
+  it('se coupe comme les autres : off: ["abreviations"]', () => {
+    const source = book({ weeks: sdtWeeks(), fiches: { off: ["abreviations"], mine: [] } });
+    expect(allFiches(source).find((fiche) => fiche.key === "abreviations")?.on).toBe(false);
+    const pdf = pdfBook(source, "phone");
+    expect(fichesOf(pdf.pages).map((fiche) => fiche.key)).not.toContain("abreviations");
+  });
+
+  it("un tableau « Abréviation » / « Ce que ça veut dire », dans l'ordre de la table", () => {
+    const pdf = pdfBook(book({ weeks: sdtWeeks() }), "phone");
+    const fiche = fichesOf(pdf.pages).find((item) => item.kind === "lexique")!;
+    expect(fiche.lead).toBe("Les abréviations et les mots techniques de ce programme, expliqués.");
+    const [table] = tables(fiche);
+    expect(table?.head).toEqual(["Abréviation", "Ce que ça veut dire"]);
+    expect(table?.rows.map((row) => row[0]?.text)).toEqual(["SDT", "EMOM"]);
+    expect(table?.rows[0]?.[0]?.strong).toBe(true);
+    expect(table?.rows[1]?.[1]?.text).toMatch(/^Every minute on the minute/);
+    // La colonne des explications est la plus large.
+    expect(table?.grow).toEqual([1, 3.2]);
+  });
+
+  it("une fiche du coach allumée compte aussi ; coupée, non", () => {
+    const mine = (on: boolean) => ({
+      off: [],
+      mine: [{ id: "m1", title: "Échauffement", text: "5 min à RPE 4", on }],
+    });
+    const keys = (on: boolean) =>
+      allFiches(book({ weeks: plainWeeks(), fiches: mine(on) })).map((fiche) => fiche.key);
+    expect(keys(true)).toEqual(["force-force-a", "mine-m1", "reperes", "abreviations"]);
+    expect(keys(false)).not.toContain("abreviations");
+  });
+
+  it("A4 : seule sur la dernière feuille, après les Repères", () => {
+    const pdf = pdfBook(book({ weeks: sdtWeeks() }), "a4");
+    const sheets = pdf.pages.filter(
+      (page): page is FichePage | FichesPage => page.kind === "fiche" || page.kind === "fiches",
+    );
+    expect(
+      sheets.map((page) =>
+        page.kind === "fiches" ? page.fiches.map((fiche) => fiche.key) : [page.fiche.key],
+      ),
+    ).toEqual([["force-force"], ["reperes"], ["abreviations"]]);
   });
 });

@@ -312,7 +312,7 @@ function a4Sheets(page: WeekPage, options: LayoutOptions): WeekPage[] {
 
 // Les fiches allumées, rangées en pages : une par page au téléphone ; en A4, deux côte à côte par
 // feuille quand elles y tiennent, sinon seule sur toute la largeur, sur plusieurs feuilles si elle est
-// longue ; les Repères sur la leur.
+// longue ; les Repères, puis les Abréviations, chacune sur la sienne.
 function fichePages(
   fiches: BookFiche[],
   format: BookFormat,
@@ -332,7 +332,9 @@ function fichePages(
   if (format === "phone") return fiches.map((fiche) => sheet(fiche, fiche.blocks, 0));
   const alone = (fiche: BookFiche) =>
     splitFiche(fiche, options).map((blocks, i) => sheet(fiche, blocks, i));
-  const paired = fiches.filter((fiche) => fiche.kind !== "reperes");
+  // Les Repères, puis les Abréviations : chacune seule sur sa feuille, à la fin.
+  const last = (fiche: BookFiche) => fiche.kind === "reperes" || fiche.kind === "lexique";
+  const paired = fiches.filter((fiche) => !last(fiche));
   const pages: (FichePage | FichesPage)[] = [];
   for (let i = 0; i < paired.length;) {
     const fiche = paired[i]!;
@@ -352,8 +354,7 @@ function fichePages(
       i += 1;
     }
   }
-  const reperes = fiches.find((fiche) => fiche.kind === "reperes");
-  if (reperes) pages.push(...alone(reperes));
+  for (const fiche of fiches.filter(last)) pages.push(...alone(fiche));
   return pages;
 }
 
