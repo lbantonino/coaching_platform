@@ -148,7 +148,7 @@ async function Program({
         }
       : null,
     athleteHref: athleteId
-      ? `/coach/o/${organizationId}/sportifs/${athleteId}?onglet=programme`
+      ? `/coach/o/${organizationId}/sportifs/${athleteId}`
       : null,
     today: todayIsoInBrussels(),
     templateSource: null,

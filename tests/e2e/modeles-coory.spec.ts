@@ -1,3 +1,5 @@
+import { spawnSync } from "node:child_process";
+
 import { expect, test, type Page } from "@playwright/test";
 
 import {
@@ -272,6 +274,7 @@ test("10/12 : après « Dupliquer dans Mes modèles », le retour mène à la li
     .click();
   await expect(page).toHaveURL(/\/modeles\/[0-9a-f-]{36}$/);
   await expect(page).not.toHaveURL(new RegExp(TEN_K));
+  const copy = new URL(page.url()).pathname.split("/").pop() ?? "";
   const back = page
     .getByRole("link")
     .filter({ has: page.locator(".lucide-arrow-left") })
@@ -279,4 +282,15 @@ test("10/12 : après « Dupliquer dans Mes modèles », le retour mène à la li
     .first();
   await back.click();
   await expect(page).toHaveURL(/\/programmes\?onglet=modeles-programme$/);
+  // La copie porte le titre du modèle Coory (aucun marqueur à nettoyer) : on la range aussitôt, pour
+  // ne pas doubler « Préparation 10 km » dans les autres parcours.
+  const archived = spawnSync(
+    "docker",
+    ["exec", "-i", "supabase_db_coaching-platform", "psql", "-U", "postgres", "-tA", "-q"],
+    {
+      input: `update public.program_templates set archived_at = now() where id = '${copy}';`,
+      encoding: "utf8",
+    },
+  );
+  expect(archived.status).toBe(0);
 });

@@ -14,6 +14,9 @@ const COACH = "a0000000-0000-4000-8000-00000000000a";
 const SOURCE = "f1000000-0000-4000-8000-000000000021";
 const COORY_TEN_K = "7a000000-0000-4000-8000-000000000002";
 const LEA = "da000000-0000-4000-8000-000000000015";
+// Programme publié d'Inès (démo) : « Prépa Hyrox Bruxelles · bloc 1 ».
+const INES = "da000000-0000-4000-8000-000000000003";
+const HYROX = "f1000000-0000-4000-8000-000000000001";
 
 async function login(page: Page) {
   await page.goto("/login");
@@ -207,4 +210,44 @@ test("un programme parti d'un modèle garde ses fiches du PDF", async ({ page },
     ),
   ).toContain("reperes");
   sql(`update public.programs set title = 'Fiches ${stamp}' where id = '${program}';`);
+});
+
+// 10/12 (point 8) : la carte du programme porte « Fiche du sportif », « Aperçu du PDF » et « ⋯ » ;
+// « Télécharger » vit dans l'aperçu (la version publiée, au format choisi ; désactivé avant la
+// publication) ; plus de bouton d'aperçu dans l'en-tête ni dans la barre du téléphone.
+test("la carte : Fiche du sportif, Aperçu du PDF, ⋯ ; « Télécharger » dans l'aperçu", async ({
+  page,
+}, testInfo) => {
+  const draft = draftProgram(`Télécharger ${testInfo.project.name}-${Date.now()}`);
+  await login(page);
+  await page.goto(`/coach/o/${ORG}/programmes/${draft}`);
+  // Un seul « Aperçu du PDF » à l'écran : celui de la carte.
+  await expect(
+    page.getByRole("button", { name: "Aperçu du PDF", exact: true }).filter({ visible: true }),
+  ).toHaveCount(1);
+  await expect(
+    page.getByRole("button", { name: "Plus d'actions sur le programme" }).filter({ visible: true }),
+  ).toHaveCount(1);
+  // Sans sportif, pas de fiche à ouvrir.
+  await expect(
+    page.getByRole("link", { name: "Fiche du sportif" }).filter({ visible: true }),
+  ).toHaveCount(0);
+  let preview = await openPreview(page);
+  await expect(preview.getByRole("button", { name: "Télécharger" })).toBeDisabled();
+  await expect(preview).toContainText("Publie le programme pour télécharger le PDF.");
+
+  // Publié : « Télécharger » donne la version publiée, au format choisi.
+  await page.goto(`/coach/o/${ORG}/programmes/${HYROX}`);
+  preview = await openPreview(page);
+  const download = preview.getByRole("link", { name: "Télécharger" });
+  await expect(download).toHaveAttribute(
+    "href",
+    new RegExp(`/programmes/${HYROX}/pdf\\?telecharger$`),
+  );
+  await preview.getByRole("button", { name: "A4" }).click();
+  await expect(download).toHaveAttribute("href", /\/pdf\?format=a4&telecharger$/);
+  await preview.getByRole("button", { name: "Fermer" }).click();
+  // « Fiche du sportif » : la fiche, sur sa vue d'ensemble.
+  await page.getByRole("link", { name: "Fiche du sportif" }).filter({ visible: true }).click();
+  await expect(page).toHaveURL(new RegExp(`/sportifs/${INES}$`));
 });

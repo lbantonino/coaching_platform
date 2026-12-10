@@ -7,8 +7,6 @@ import {
   CalendarClock,
   CalendarDays,
   Copy,
-  Eye,
-  FileDown,
   FileText,
   Flag,
   History,
@@ -16,19 +14,17 @@ import {
   Lock,
   Pencil,
   Plus,
-  Printer,
   Shapes,
-  Smartphone,
   Trash2,
   Upload,
+  UserRound,
 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from "react";
 
 import { BackGuardProvider, BackLink, markReplace } from "@/components/layout/back-link";
-import { MobileBarTitle, MobileBarTool } from "@/components/layout/mobile-bar";
-import { ProgramPdfButton } from "@/components/programs/program-pdf-button";
+import { MobileBarTitle } from "@/components/layout/mobile-bar";
 import { SessionDetail } from "@/components/programs/session-detail";
 import { Avatar } from "@/components/ui/avatar";
 import { MoreMenu, type MoreMenuItem } from "@/components/ui/more-menu";
@@ -229,9 +225,6 @@ const PUBLISH_EVENT = "coory:publier";
 const ATHLETE_EVENT = "coory:pour-qui";
 const SAVE_TEMPLATE_EVENT = "coory:enregistrer-modele";
 
-// « Aperçu du PDF » (tranche 6) : l'en-tête (ordinateur) ouvre la fenêtre de l'éditeur.
-const PREVIEW_EVENT = "coory:apercu-pdf";
-
 const isDraft = (plan: ProgramPlan | ProgramDraft): plan is ProgramDraft => "startDate" in plan;
 
 type SerializedContext = NonNullable<EditorMeta["publishContext"]>;
@@ -392,10 +385,6 @@ export function ProgramEditor({ meta }: { meta: EditorMeta }) {
   const openPreview = useCallback(() => {
     void flush().finally(() => setPdfView("preview"));
   }, [flush]);
-  useEffect(() => {
-    window.addEventListener(PREVIEW_EVENT, openPreview);
-    return () => window.removeEventListener(PREVIEW_EVENT, openPreview);
-  }, [openPreview]);
 
   const currentWeek = draft
     ? Math.floor((Date.parse(meta.today) - Date.parse(draft.startDate)) / (7 * 86_400_000)) + 1
@@ -551,7 +540,7 @@ export function ProgramEditor({ meta }: { meta: EditorMeta }) {
       setSheet(null);
       toast(`Programme publié (version ${result.number}).`, {
         action: meta.athleteHref
-          ? { label: "Voir", onClick: () => router.push(meta.athleteHref as string) }
+          ? { label: "Voir", onClick: () => router.push(`${meta.athleteHref}?onglet=programme`) }
           : undefined,
       });
       router.refresh();
@@ -739,25 +728,14 @@ export function ProgramEditor({ meta }: { meta: EditorMeta }) {
           },
         ];
 
-  // Téléphone : le PDF (version publiée, un seul fichier depuis D-211) dans « ··· », la ligne des
-  // boutons étant pleine ; deux formats depuis la tranche 6.
-  const pdfBase = target.kind === "program" ? `${meta.base}/${target.programId}/pdf` : null;
-  const phoneMenuItems: MoreMenuItem[] =
-    pdfBase && meta.publication
-      ? [
-          {
-            label: "PDF au format téléphone",
-            icon: Smartphone,
-            onSelect: () => window.open(pdfBase, "_blank", "noopener"),
-          },
-          {
-            label: "PDF A4 à imprimer",
-            icon: Printer,
-            onSelect: () => window.open(`${pdfBase}?format=a4`, "_blank", "noopener"),
-          },
-          ...menuItems,
-        ]
-      : menuItems;
+  // « Télécharger » (10/12, point 8) : dans l'aperçu, la version PUBLIÉE au format choisi ; avant la
+  // publication, le bouton attend (null). Un modèle n'a pas de fichier à télécharger (undefined).
+  const download =
+    target.kind === "program"
+      ? meta.publication
+        ? { base: `${meta.base}/${target.programId}/pdf`, version: meta.publication.number }
+        : null
+      : undefined;
 
   const copyCoory = () =>
     target.kind === "template" &&
@@ -1110,61 +1088,56 @@ export function ProgramEditor({ meta }: { meta: EditorMeta }) {
     );
   };
 
-  const programActions = (phone: boolean) =>
-    readOnly && target.kind === "program" ? null : readOnly ? (
-      <button
-        type="button"
-        onClick={copyCoory}
-        disabled={pending}
+  // Carte du programme (ordinateur, 10/12, point 8) : « Fiche du sportif » (avec un sportif), « Aperçu
+  // du PDF », « ⋯ ». Un modèle : « Aperçu du PDF » et « ⋯ » ; un modèle Coory : l'aperçu seul (sa copie
+  // est dans l'en-tête).
+  const previewButton = (phone: boolean) => (
+    <button
+      type="button"
+      onClick={openPreview}
+      className={
+        phone
+          ? `${phoneButtonBase} flex-1 bg-surface px-2.5 text-text inset-ring inset-ring-field-ring`
+          : smallButton
+      }
+    >
+      {phone ? null : <FileText aria-hidden size={13} strokeWidth={2} />}
+      Aperçu du PDF
+    </button>
+  );
+  const athleteLink = (phone: boolean) =>
+    target.kind === "program" && meta.athleteHref ? (
+      <Link
+        href={meta.athleteHref}
         className={
           phone
-            ? "inline-flex h-11 flex-1 items-center justify-center gap-2 rounded-[12px] bg-cta px-4 text-[14.5px] font-semibold text-on-cta"
-            : "inline-flex h-8 items-center gap-1.5 rounded-[9px] bg-cta px-3.5 text-[12.5px] font-semibold text-on-cta"
+            ? `${phoneButtonBase} flex-1 bg-surface px-2.5 text-text inset-ring inset-ring-field-ring`
+            : smallButton
         }
       >
-        <Copy aria-hidden size={13} strokeWidth={2} />
-        Dupliquer dans Mes modèles
-      </button>
+        {phone ? null : <UserRound aria-hidden size={13} strokeWidth={2} />}
+        Fiche du sportif
+      </Link>
+    ) : null;
+  const moreMenu = (
+    <MoreMenu
+      label={
+        target.kind === "program"
+          ? "Plus d'actions sur le programme"
+          : "Plus d'actions sur le modèle"
+      }
+      title={plan.title}
+      items={menuItems}
+    />
+  );
+  const programActions = () =>
+    readOnly ? (
+      previewButton(false)
     ) : (
       <>
-        {target.kind === "program" ? (
-          <>
-            <Link
-              href={meta.athleteHref ?? "#"}
-              aria-disabled={!meta.publication}
-              className={`${phone ? "inline-flex h-11 items-center gap-2 rounded-[12px] bg-surface px-3.5 text-[14px] font-semibold text-text inset-ring inset-ring-field-ring" : smallButton} ${meta.publication ? "" : "pointer-events-none text-faint"}`}
-            >
-              <Eye aria-hidden size={phone ? 16 : 13} strokeWidth={2} />
-              Aperçu
-            </Link>
-            {phone ? null : meta.publication ? (
-              // PDF tiré de la version PUBLIÉE (phase 5) : le brouillon en cours n'y est pas.
-              <ProgramPdfButton
-                base={`${meta.base}/${target.programId}/pdf`}
-                className={smallButton}
-              />
-            ) : (
-              <button
-                type="button"
-                disabled
-                title="Publie le programme pour générer le PDF."
-                className={smallButton}
-              >
-                <FileDown aria-hidden size={13} strokeWidth={2} />
-                PDF
-              </button>
-            )}
-          </>
-        ) : null}
-        <MoreMenu
-          label={
-            target.kind === "program"
-              ? "Plus d'actions sur le programme"
-              : "Plus d'actions sur le modèle"
-          }
-          title={plan.title}
-          items={menuItems}
-        />
+        {athleteLink(false)}
+        {previewButton(false)}
+        {moreMenu}
       </>
     );
   const sheets = (
@@ -1538,38 +1511,33 @@ export function ProgramEditor({ meta }: { meta: EditorMeta }) {
           ) : (
             <UnarchiveButton phone />
           )
+        ) : target.kind === "program" ? (
+          <button
+            type="button"
+            onClick={() => window.dispatchEvent(new CustomEvent(PUBLISH_EVENT))}
+            className={`${phoneButton} bg-cta text-on-cta`}
+          >
+            Publier
+          </button>
         ) : (
           <>
-            {target.kind === "program" ? (
-              <>
-                <button
-                  type="button"
-                  onClick={() => window.dispatchEvent(new CustomEvent(PUBLISH_EVENT))}
-                  className={`${phoneButton} bg-cta text-on-cta`}
-                >
-                  Publier
-                </button>
-                <Link
-                  href={meta.athleteHref ?? "#"}
-                  aria-disabled={!meta.publication}
-                  className={`${phoneButton} bg-surface inset-ring inset-ring-field-ring ${meta.publication ? "text-text" : "pointer-events-none text-faint"}`}
-                >
-                  Aperçu
-                </Link>
-              </>
-            ) : null}
-            <MoreMenu
-              label={
-                target.kind === "program"
-                  ? "Plus d'actions sur le programme"
-                  : "Plus d'actions sur le modèle"
-              }
-              title={plan.title}
-              items={phoneMenuItems}
-            />
+            {previewButton(true)}
+            {moreMenu}
           </>
         )}
       </div>
+      {/* Programme (10/12, point 8) : « Publier » en pleine largeur, puis la fiche, l'aperçu et « ⋯ ».
+          Modèle Coory : l'aperçu sous « Utiliser » et « Dupliquer ». */}
+      {target.kind === "program" && !readOnly ? (
+        <div className="flex gap-2">
+          {athleteLink(true)}
+          {previewButton(true)}
+          {moreMenu}
+        </div>
+      ) : null}
+      {target.kind === "template" && readOnly ? (
+        <div className="flex gap-2">{previewButton(true)}</div>
+      ) : null}
     </>
   );
 
@@ -1585,18 +1553,6 @@ export function ProgramEditor({ meta }: { meta: EditorMeta }) {
           <BackLink href={backHref} label={backLabel} variant="bar" />
         </BackGuardProvider>
       </MobileBarTitle>
-      {readOnly && target.kind === "program" ? null : (
-        <MobileBarTool>
-          <button
-            type="button"
-            aria-label="Aperçu du PDF"
-            onClick={openPreview}
-            className="grid size-10 place-items-center rounded-xl text-text-2"
-          >
-            <FileText aria-hidden size={18} strokeWidth={1.9} />
-          </button>
-        </MobileBarTool>
-      )}
 
       {/* Ordinateur : la carte du programme. */}
       <section className={`${card} hidden items-center gap-3.5 py-4 pr-[18px] pl-5 lg:flex`}>
@@ -1618,7 +1574,7 @@ export function ProgramEditor({ meta }: { meta: EditorMeta }) {
         </div>
         {saveLabel}
         {statePill}
-        {readOnly ? null : programActions(false)}
+        {readOnly && target.kind === "program" ? null : programActions()}
       </section>
 
       {/* Téléphone : l'en-tête du programme. */}
@@ -1693,6 +1649,7 @@ export function ProgramEditor({ meta }: { meta: EditorMeta }) {
         onFormat={setPreviewFormat}
         ficheCount={fiches.filter((fiche) => fiche.on).length}
         onFiches={readOnly ? undefined : openFiches}
+        download={download}
       />
       {readOnly ? null : (
         <>
@@ -1801,21 +1758,7 @@ export function EditorHeaderActions({
     "inline-flex h-8 items-center gap-1.5 rounded-[9px] bg-cta px-3.5 text-[12.5px] font-semibold text-on-cta transition-[scale,background-color] duration-150 hover:bg-cta-hover active:scale-[0.97] disabled:opacity-60 max-lg:hidden";
   const secondary =
     "inline-flex h-8 items-center gap-1.5 rounded-[9px] bg-surface px-3.5 text-[12.5px] font-semibold text-text inset-ring inset-ring-field-ring transition-[scale,background-color] duration-150 hover:bg-surface-2 active:scale-[0.97] max-lg:hidden";
-  // « Aperçu du PDF » (tranche 6) : programme, modèle, modèle Coory ; la fenêtre vit dans l'éditeur.
-  // Programme : sous 1440 px, l'icône seule (nommée), pour que le chemin de l'en-tête reste lisible à
-  // côté de « Pour qui ? », « Enregistrer comme modèle » et « Publier ».
-  const preview = (compact: boolean) => (
-    <button
-      type="button"
-      aria-label="Aperçu du PDF"
-      title="Aperçu du PDF"
-      onClick={() => window.dispatchEvent(new CustomEvent(PREVIEW_EVENT))}
-      className={`${secondary} ${compact ? "max-[1439px]:px-2.5" : ""}`}
-    >
-      <FileText aria-hidden size={13} strokeWidth={2} className="shrink-0" />
-      <span className={compact ? "max-[1439px]:sr-only" : undefined}>Aperçu du PDF</span>
-    </button>
-  );
+  // (10/12, point 8 : « Aperçu du PDF » a quitté l'en-tête pour la carte du programme.)
   // « Utiliser » un modèle de programme (revue MVP du 13/11, C25 ; D-178 ; tranche 5) : le Départ,
   // avec ce modèle choisi.
   const use =
@@ -1830,7 +1773,6 @@ export function EditorHeaderActions({
     return (
       <span className="flex items-center gap-2 max-lg:hidden">
         {use}
-        {preview(false)}
         <button
           type="button"
           disabled={pending}
@@ -1853,12 +1795,7 @@ export function EditorHeaderActions({
   }
   if (editor.readOnly && target.kind === "program") return <UnarchiveButton phone={false} />;
   if (target.kind === "template")
-    return (
-      <span className="flex items-center gap-2 max-lg:hidden">
-        {use}
-        {preview(false)}
-      </span>
-    );
+    return <span className="flex items-center gap-2 max-lg:hidden">{use}</span>;
   if (editor.readOnly) return null;
   return (
     <span className="flex min-w-0 items-center gap-2 max-lg:hidden">
@@ -1869,7 +1806,6 @@ export function EditorHeaderActions({
           onOpen={() => window.dispatchEvent(new CustomEvent(ATHLETE_EVENT))}
         />
       ) : null}
-      {preview(true)}
       <button
         type="button"
         onClick={() => window.dispatchEvent(new CustomEvent(SAVE_TEMPLATE_EVENT))}

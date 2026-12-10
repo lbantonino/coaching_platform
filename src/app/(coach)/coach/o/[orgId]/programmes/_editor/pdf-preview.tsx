@@ -1,6 +1,6 @@
 "use client";
 
-import { Files, Printer, Smartphone } from "lucide-react";
+import { Download, Files, Printer, Smartphone } from "lucide-react";
 import { useId } from "react";
 
 import { PdfLink } from "@/components/programs/pdf-link";
@@ -22,10 +22,15 @@ const NOTES: Record<PreviewFormat, string> = {
 const segment =
   "flex h-11 items-center justify-center gap-1.5 rounded-[10px] px-2.5 text-[14px] leading-[normal] font-semibold whitespace-nowrap text-muted transition-[color,background-color,box-shadow,scale] duration-150 active:scale-[0.98] aria-pressed:bg-dlg-segment-active aria-pressed:text-text aria-pressed:shadow-[0_1px_3px_rgba(23,21,29,0.12)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-dlg-accent md:h-[38px] md:gap-2 md:px-3.5";
 
+const downloadClass =
+  "inline-flex h-11 items-center justify-center gap-2 rounded-[12px] bg-surface px-3.5 text-[14px] font-semibold text-text inset-ring inset-ring-field-ring transition-[scale,background-color] duration-150 enabled:hover:bg-surface-2 enabled:active:scale-[0.98] disabled:text-faint max-md:w-full md:h-[38px] md:text-[13.5px] [&[href]]:hover:bg-surface-2 [&[href]]:active:scale-[0.98]";
+
 // « Aperçu du PDF » (tranche 6, maquette v18) : le PDF tel que la publication le produira, calculé
 // depuis le brouillon enregistré (ou le modèle). Ordinateur : le fichier dans un cadre, rechargé à
 // chaque enregistrement (`revision`) ; téléphone : « Ouvrir l'aperçu » dans le lecteur du téléphone.
 // `onFiches` absent (modèle Coory, lecture seule) : pas de réglage des fiches.
+// « Télécharger » (10/12, point 8) : le PDF PUBLIÉ au format choisi (`download`) ; avant la
+// publication (null), le bouton attend, avec la raison écrite dessous ; un modèle (undefined) n'en a pas.
 export function PdfPreview({
   open,
   onClose,
@@ -35,6 +40,7 @@ export function PdfPreview({
   onFormat,
   ficheCount,
   onFiches,
+  download,
 }: {
   open: boolean;
   onClose: () => void;
@@ -45,8 +51,11 @@ export function PdfPreview({
   onFormat: (format: PreviewFormat) => void;
   ficheCount: number;
   onFiches?: () => void;
+  // « …/programmes/[programId]/pdf » et le numéro de la version publiée.
+  download?: { base: string; version: number } | null;
 }) {
   const titleId = useId();
+  const reasonId = useId();
   const desktop = useDesktop();
   const file = `${href}?format=${format === "a4" ? "a4" : "telephone"}&v=${revision}`;
   return (
@@ -101,6 +110,29 @@ export function PdfPreview({
         <p className="max-w-[78ch] text-[13.5px] leading-[1.5] text-pretty text-muted">
           {NOTES[format]}
         </p>
+        {download === undefined ? null : (
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 max-md:order-last">
+            {download ? (
+              <a
+                href={`${download.base}?${format === "a4" ? "format=a4&" : ""}telecharger`}
+                className={downloadClass}
+              >
+                <Download aria-hidden size={15} strokeWidth={1.9} className="shrink-0" />
+                Télécharger
+              </a>
+            ) : (
+              <button type="button" disabled aria-describedby={reasonId} className={downloadClass}>
+                <Download aria-hidden size={15} strokeWidth={1.9} className="shrink-0" />
+                Télécharger
+              </button>
+            )}
+            <span id={reasonId} className="text-[13px] leading-[1.4] text-muted">
+              {download
+                ? `Version publiée v${download.version}, ${format === "a4" ? "A4" : "téléphone"}.`
+                : "Publie le programme pour télécharger le PDF."}
+            </span>
+          </div>
+        )}
         {desktop ? (
           open ? (
             <iframe
